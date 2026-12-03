@@ -11,6 +11,8 @@
 #include "Engine/Component/UActorComponent.h"
 #include "Engine/Component/USceneComponent.h"
 #include "Engine/UWorld.h"
+#include "Engine/EngineStats.h"
+#include "Core/Stats.h"
 #include "Core/Math/FMatrix.h"
 #include "Core/Math/FTransform.h"
 #include "Core/Math/FBox.h"
@@ -125,6 +127,22 @@ namespace Engine {
     }
 
     /**
+     * @brief 포즈 전용 갱신이 필요함을 표시하고 프레임 말 갱신을 예약합니다.
+     */
+    void Engine::UPrimitiveComponent::MarkRenderPoseDirty() {
+        mRenderPoseDirty = true;
+
+        QueueUpdate();
+    }
+
+    /**
+     * @brief 기본 프리미티브는 포즈 전용 갱신을 지원하지 않습니다.
+     */
+    bool Engine::UPrimitiveComponent::SendRenderPose(Engine::FSceneInterface&) {
+        return false;
+    }
+
+    /**
      * @brief 같은 컴포넌트를 중복 예약하지 않고 월드의 갱신 큐에 넣습니다.
      */
     void Engine::UPrimitiveComponent::QueueUpdate() {
@@ -157,24 +175,54 @@ namespace Engine {
 
             mRenderStateDirty = false;
             mRenderTransformDirty = false;
+            mRenderPoseDirty = false;
 
             return;
         }
 
         Engine::FSceneInterface* Scene{GetWorld()->GetScene()};
 
-        if (mRenderStateDirty || !mRenderStateCreated) {
+        bool Rebuild{mRenderStateDirty || !mRenderStateCreated};
+
+        if (!Rebuild && mRenderPoseDirty) {
+            // 포즈만 바뀌면 프록시를 유지하고 스키닝 행렬만 바꿉니다. 지원하지 않거나 실패하면 전체 재생성으로 되돌립니다.
+            bool Updated{};
+
+            {
+                const Core::FScopedStatTimer StatTimer{Engine::EngineStats::PoseUpdateTime};
+                Updated = SendRenderPose(*Scene);
+            }
+
+            if (Updated) {
+                Engine::EngineStats::PoseUpdates.Add();
+            } else {
+                Rebuild = true;
+            }
+        } else if (!Rebuild && mRenderTransformDirty) {
+            // 변환만 바뀌면 기존 프록시의 리소스를 재사용하고 월드 행렬과 경계만 갱신합니다.
+            {
+                const Core::FScopedStatTimer StatTimer{Engine::EngineStats::TransformUpdateTime};
+                Scene->UpdatePrimitiveTransform(GetGuid(), GetWorldMatrix(), GetWorldBounds());
+            }
+
+            Engine::EngineStats::TransformUpdates.Add();
+        }
+
+        if (Rebuild) {
             // 씬에 소유권을 넘겨 등록 이후에도 Landscape 같은 프록시의 파생 타입을 유지합니다.
-            Scene->AddPrimitive(CreateSceneProxy());
+            {
+                const Core::FScopedStatTimer StatTimer{Engine::EngineStats::ProxyRebuildTime};
+                Scene->AddPrimitive(CreateSceneProxy());
+            }
+
+            Engine::EngineStats::ProxyRebuilds.Add();
 
             mRenderStateCreated = true;
-        } else if (mRenderTransformDirty) {
-            // 변환만 바뀌면 기존 프록시의 리소스를 재사용하고 월드 행렬과 경계만 갱신합니다.
-            Scene->UpdatePrimitiveTransform(GetGuid(), GetWorldMatrix(), GetWorldBounds());
         }
 
         mRenderStateDirty = false;
         mRenderTransformDirty = false;
+        mRenderPoseDirty = false;
     }
 
     /**

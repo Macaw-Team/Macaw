@@ -348,6 +348,13 @@ namespace Engine {
         std::unique_ptr<Engine::FPrimitiveSceneProxy> CreateSceneProxy() const override;
 
         /**
+         * @brief 프록시를 유지한 채 스키닝 행렬, 월드 행렬, 경계만 장면에 반영합니다.
+         * @param[in] Scene 반영할 렌더 장면입니다.
+         * @return 반영했으면 true이며, 포즈가 무효이거나 천 데이터가 있으면 false입니다.
+         */
+        bool SendRenderPose(Engine::FSceneInterface& Scene) override;
+
+        /**
          * @brief 에셋과 포즈가 준비되었는지 검사합니다.
          * @return 표시 가능한 경우 true입니다.
          */

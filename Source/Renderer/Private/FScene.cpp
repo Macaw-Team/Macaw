@@ -15,6 +15,8 @@
 #include "Asset/UTexture2D.h"
 #include "Asset/USkeletalMesh.h"
 #include "FObjectConstants.h"
+#include "RendererStats.h"
+#include "Core/Stats.h"
 #include "Engine/Landscape/FLandscapeComponentSceneProxy.h"
 #include "Engine/Landscape/ULandscapeComponent.h"
 #include "FScenePrimitive.h"
@@ -22,8 +24,66 @@
 #include "Core/Base/ErrorHandler.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace Renderer {
+
+    namespace {
+        /**
+         * @brief 아핀 스키닝 행렬의 법선 변환(위치 행렬 상단 3x3의 역전치)을 여인자로 직접 계산합니다.
+         * @param[in] Skin 바인드 위치를 현재 메시 공간으로 옮기는 아핀 행렬입니다.
+         * @param[out] Normal 셰이더가 쓰는 상단 3x3에 역전치가 들어가며 나머지는 단위 행렬입니다.
+         * @return 위치 행렬이 유한하고 상단 3x3이 가역이면 true입니다.
+         * @note 일반 4x4 역행렬(TryInverse) 후 전치한 것과 같은 상단 3x3을 만듭니다. 셰이더는 (float3x3)만 읽습니다.
+         */
+        bool MakeNormalMatrix(const FMatrix& Skin, FMatrix& Normal) {
+            const float A00{Skin(0, 0)}, A01{Skin(0, 1)}, A02{Skin(0, 2)};
+            const float A10{Skin(1, 0)}, A11{Skin(1, 1)}, A12{Skin(1, 2)};
+            const float A20{Skin(2, 0)}, A21{Skin(2, 1)}, A22{Skin(2, 2)};
+
+            // 이동 성분이 유한한지도 확인합니다. 이전 경로는 4x4 전체를 검사했습니다.
+            if (!std::isfinite(Skin(3, 0) + Skin(3, 1) + Skin(3, 2))) {
+                return false;
+            }
+
+            const float C00{A11 * A22 - A12 * A21};
+            const float C01{A12 * A20 - A10 * A22};
+            const float C02{A10 * A21 - A11 * A20};
+            const float Determinant{A00 * C00 + A01 * C01 + A02 * C02};
+
+            if (!std::isfinite(Determinant) || Determinant == 0.0f) {
+                return false;
+            }
+
+            const float Scale{1.0f / Determinant};
+            const float N00{C00 * Scale};
+            const float N01{C01 * Scale};
+            const float N02{C02 * Scale};
+            const float N10{(A02 * A21 - A01 * A22) * Scale};
+            const float N11{(A00 * A22 - A02 * A20) * Scale};
+            const float N12{(A01 * A20 - A00 * A21) * Scale};
+            const float N20{(A01 * A12 - A02 * A11) * Scale};
+            const float N21{(A02 * A10 - A00 * A12) * Scale};
+            const float N22{(A00 * A11 - A01 * A10) * Scale};
+
+            if (!std::isfinite(N00 + N01 + N02 + N10 + N11 + N12 + N20 + N21 + N22)) {
+                return false;
+            }
+
+            Normal = FMatrix::Identity();
+            Normal(0, 0) = N00;
+            Normal(0, 1) = N01;
+            Normal(0, 2) = N02;
+            Normal(1, 0) = N10;
+            Normal(1, 1) = N11;
+            Normal(1, 2) = N12;
+            Normal(2, 0) = N20;
+            Normal(2, 1) = N21;
+            Normal(2, 2) = N22;
+
+            return true;
+        }
+    }
 
     /**
      * @brief FScene의 초기 상태와 전달받은 의존성을 구성합니다.
@@ -290,6 +350,52 @@ namespace Renderer {
     }
 
     /**
+     * @brief 프록시를 교체하지 않고 스키닝 행렬만 바꿉니다.
+     */
+    bool Renderer::FScene::UpdateSkeletalPose(const Core::FGuid& Id, const FMatrix& World, const FBox& Bounds, const Core::TArray<FMatrix>& SkinMatrices, Core::FRevision Revision) {
+        const auto Position{mIndices.find(Id)};
+
+        if (Position == mIndices.end() || !Revision.IsValid()) {
+            return false;
+        }
+
+        Renderer::FScenePrimitive& Primitive{mPrimitives[Position->second]};
+        auto* Skinned{dynamic_cast<Engine::FSkeletalMeshSceneProxy*>(Primitive.mProxy.get())};
+
+        // 정점 처리 방식이 바뀌거나 본이 부족하면 AddPrimitive의 전체 경로가 필요합니다.
+        if (Skinned == nullptr || Skinned->GetVertexFactoryType() != Engine::EVertexFactoryType::Skinned) {
+            return false;
+        }
+
+        const Asset::USkeletalMesh* SkeletalMesh{Skinned->GetSkeletalMesh()};
+
+        if (SkeletalMesh == nullptr || SkinMatrices.size() < SkeletalMesh->GetSkinMatrixCount() || !Primitive.mSkinBuffer.IsCreated()) {
+            return false;
+        }
+
+        const bool WorldChanged{Primitive.mProxy->mWorld != World};
+
+        Skinned->SetPose(SkinMatrices, Revision);
+        Primitive.mProxy->mBounds = Bounds;
+
+        if (WorldChanged) {
+            // 월드 행렬이 바뀌면 객체 상수와 함께 올립니다. Upload가 스키닝도 올립니다.
+            Primitive.mProxy->mWorld = World;
+
+            Upload(Primitive);
+        } else if (!UploadSkinning(Primitive, Skinned)) {
+            return false;
+        }
+
+        // 프록시 교체가 그림자 캐시를 무효화하던 것을 포즈 경로에서도 유지합니다.
+        if (IsShadowCaster(*Primitive.mProxy)) {
+            mCasterRevision = Core::FRevision::Next();
+        }
+
+        return true;
+    }
+
+    /**
      * @brief 식별자에 해당하는 프리미티브와 관련 GPU 리소스를 제거합니다.
      */
     void Renderer::FScene::RemovePrimitive(const Core::FGuid& Id) {
@@ -439,19 +545,23 @@ namespace Renderer {
             return true;
         }
 
+        const Core::FScopedStatTimer StatTimer{Renderer::RendererStats::SkinUploadTime};
+
         // 각 본의 위치 변환과 법선 역전치를 함께 올려 비균일 스케일도 처리합니다.
         // 한 원소의 배치(행렬 2개)는 Skinning.hlsl의 FSkinBone과 일치해야 합니다.
-        Core::TArray<Core::TStaticArray<FMatrix, 2>> Bones{};
+        // 임시 배열은 재사용해 매 프레임 할당하지 않습니다.
+        Core::TArray<Core::TStaticArray<FMatrix, 2>>& Bones{mSkinScratch};
+        Bones.clear();
         Bones.reserve(Skinned->GetSkinMatrices().size());
 
         for (const FMatrix& Skin : Skinned->GetSkinMatrices()) {
-            FMatrix Inverse{};
+            FMatrix Normal{};
 
-            if (!Skin.IsFinite() || !Skin.TryInverse(Inverse) || !Inverse.IsFinite()) {
+            if (!MakeNormalMatrix(Skin, Normal)) {
                 return false;
             }
 
-            Bones.push_back({Skin, Inverse.Transposed()});
+            Bones.push_back({Skin, Normal});
         }
 
         if (Bones.empty() || Bones.size() > 100000) {
@@ -465,6 +575,8 @@ namespace Renderer {
         }
 
         Primitive.mUploadedPoseRevision = Skinned->GetPoseRevision();
+        Renderer::RendererStats::SkinUploads.Add();
+        Renderer::RendererStats::SkinUploadBytes.Add(static_cast<double>(Bones.size() * sizeof(Core::TStaticArray<FMatrix, 2>)));
 
         return true;
     }

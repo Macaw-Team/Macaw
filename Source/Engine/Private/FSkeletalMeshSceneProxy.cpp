@@ -32,6 +32,11 @@ Core::FRevision FSkeletalMeshSceneProxy::GetPoseRevision() const {
     return mPoseRevision;
 }
 
+void FSkeletalMeshSceneProxy::SetPose(const Core::TArray<FMatrix>& SkinMatrices, Core::FRevision PoseRevision) {
+    mSkinMatrices = SkinMatrices;
+    mPoseRevision = PoseRevision;
+}
+
 void FSkeletalMeshSceneProxy::SetClothData(const Core::TMap<Index_t, PhysicsRuntime::FClothSimulData>& SimData, float BlendWeight, Core::FRevision Revision) {
     mClothSimData = SimData;
     mClothBlendWeight = BlendWeight;

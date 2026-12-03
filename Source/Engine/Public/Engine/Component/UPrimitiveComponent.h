@@ -35,6 +35,7 @@ namespace Engine {
     class UVehicleMovementComponent;
     struct FHitResult;
     struct FPrimitiveSceneProxy;
+    class FSceneInterface;
 
     /**
      * @brief 렌더링과 충돌에 쓰이는 기하 형태를 가진 컴포넌트의 기반 클래스입니다.
@@ -117,6 +118,11 @@ namespace Engine {
         void MarkRenderTransformDirty();
 
         /**
+         * @brief 포즈만 바뀌었음을 표시하고 갱신을 예약합니다. 파생 클래스가 포즈 전용 갱신을 지원하지 않으면 프록시를 다시 만듭니다.
+         */
+        void MarkRenderPoseDirty();
+
+        /**
          * @brief 누적된 렌더 상태 또는 변환 변경을 연결된 장면에 반영합니다.
          */
         void SendRenderUpdates();
@@ -144,6 +150,13 @@ namespace Engine {
          * @return 현재 상태를 담은 프록시입니다.
          */
         virtual std::unique_ptr<Engine::FPrimitiveSceneProxy> CreateSceneProxy() const;
+
+        /**
+         * @brief 프록시를 다시 만들지 않고 포즈 변경을 장면에 반영합니다.
+         * @param[in] Scene 반영할 렌더 장면입니다.
+         * @return 반영했으면 true이며 false이면 호출자가 프록시를 다시 만듭니다. 기본 구현은 항상 false입니다.
+         */
+        virtual bool SendRenderPose(Engine::FSceneInterface& Scene);
 
         /**
          * @brief 월드 공간의 축 정렬 경계 상자를 반환합니다.
@@ -498,6 +511,11 @@ namespace Engine {
          * @brief 변환 업로드가 필요한지 여부입니다.
          */
         bool mRenderTransformDirty{};
+
+        /**
+         * @brief 포즈 전용 갱신이 필요한지 여부입니다.
+         */
+        bool mRenderPoseDirty{};
 
         /**
          * @brief 월드 갱신 큐에 이미 등록되었는지 여부입니다.

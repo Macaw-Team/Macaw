@@ -16,6 +16,9 @@
 #include "Engine/EPrimitiveType.h"
 #include "Engine/FSkeletalMeshSceneProxy.h"
 #include "Engine/UWorld.h"
+#include "Engine/EngineStats.h"
+#include "Engine/FSceneInterface.h"
+#include "Core/Stats.h"
 #include "Engine/Animation/UAnimSingleNodeInstance.h"
 #include "Engine/Animation/UAnimGraphInstance.h"
 #include "Engine/Animation/FAnimNode_AssetPlayerBase.h"
@@ -132,6 +135,8 @@ namespace Engine {
     }
 
     FBox USkeletalMeshComponent::GetWorldBounds() const {
+        const Core::FScopedStatTimer StatTimer{Engine::EngineStats::SkeletalBoundsTime};
+
         if (mSkeletalMesh == nullptr) {
             return Engine::UMeshComponent::GetWorldBounds();
         }
@@ -828,7 +833,7 @@ namespace Engine {
         }
         if (mPose.SetAnimatedLocalTransforms(*mSkeletalMesh, *mSkeleton, std::move(Locals))) {
             PhysicsRuntime::PhysicsStats::BlendedBones.Add(static_cast<double>(BlendedBones));
-            MarkRenderStateDirty();
+            MarkRenderPoseDirty();
         }
     }
 
@@ -870,7 +875,7 @@ namespace Engine {
         }
 
         // 포즈 변경은 월드 변환이 그대로여도 프록시와 그림자 캐시를 갱신해야 합니다.
-        MarkRenderStateDirty();
+        MarkRenderPoseDirty();
 
         return true;
     }
@@ -886,7 +891,7 @@ namespace Engine {
         }
 
         mUnblendedLocalPose.clear();
-        MarkRenderStateDirty();
+        MarkRenderPoseDirty();
 
         return true;
     }
@@ -900,7 +905,7 @@ namespace Engine {
         }
 
         mUnblendedLocalPose.clear();
-        MarkRenderStateDirty();
+        MarkRenderPoseDirty();
 
         return true;
     }
@@ -914,7 +919,7 @@ namespace Engine {
         }
 
         mUnblendedLocalPose.clear();
-        MarkRenderStateDirty();
+        MarkRenderPoseDirty();
 
         return true;
     }
@@ -1556,6 +1561,9 @@ namespace Engine {
             return;
         }
 
+        const Core::FScopedStatTimer StatTimer{Engine::EngineStats::AnimEvaluate};
+        Engine::EngineStats::AnimEvaluations.Add();
+
         mAnimInstance->UpdateAnimation(DeltaTime);
         const auto Notifies{ mAnimInstance->TakeAnimNotifies() };
 
@@ -1745,6 +1753,18 @@ namespace Engine {
         }
 
         return Proxy;
+    }
+
+    /**
+     * @brief 프록시를 유지한 채 포즈를 장면에 반영합니다.
+     */
+    bool Engine::USkeletalMeshComponent::SendRenderPose(Engine::FSceneInterface& Scene) {
+        // 천 데이터는 프록시에 복사되어 있으므로 천이 있으면 전체 재생성 경로에 맡깁니다. 포즈가 무효해지면 Static 경로로 바뀌어야 합니다.
+        if (mSkeletalMesh == nullptr || !mPose.GetRevision().IsValid() || (mClothingSimulation != nullptr && !mCurrentSimulationData.empty())) {
+            return false;
+        }
+
+        return Scene.UpdateSkeletalPose(GetGuid(), GetWorldMatrix(), GetWorldBounds(), mPose.GetSkinMatrices(), mPose.GetRevision());
     }
 
     /**

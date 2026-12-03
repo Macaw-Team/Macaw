@@ -125,6 +125,11 @@ namespace Renderer {
         void UpdatePrimitiveTransform(const Core::FGuid& Id, const FMatrix& World, const FBox& Bounds) override;
 
         /**
+         * @brief 프록시를 교체하지 않고 스켈레탈 프리미티브의 포즈, 월드 행렬, 경계 상자를 갱신합니다.
+         */
+        bool UpdateSkeletalPose(const Core::FGuid& Id, const FMatrix& World, const FBox& Bounds, const Core::TArray<FMatrix>& SkinMatrices, Core::FRevision Revision) override;
+
+        /**
          * @brief 식별자에 해당하는 프리미티브와 관련 GPU 리소스를 제거합니다.
          * @param[in] Id 장면 프리미티브의 식별자입니다.
          */
@@ -177,6 +182,11 @@ namespace Renderer {
          * @return 스킨이 없거나 업로드했으면 true입니다.
          */
         bool UploadSkinning(Renderer::FScenePrimitive& Primitive, const Engine::FSkeletalMeshSceneProxy* Skinned);
+
+        /**
+         * @brief 스키닝 업로드용 임시 배열이며 프리미티브마다 새로 할당하지 않도록 용량을 재사용합니다.
+         */
+        Core::TArray<Core::TStaticArray<FMatrix, 2>> mSkinScratch{};
 
         /**
          * @brief 천 에셋마다 입자 위치와 법선, 천 상수를 GPU에 반영합니다.

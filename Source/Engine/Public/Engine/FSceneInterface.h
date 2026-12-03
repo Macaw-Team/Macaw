@@ -8,6 +8,8 @@
 
 #include "Core/ReflectionMacros.h"
 #include "Core/Guid.h"
+#include "Core/FRevision.h"
+#include "Core/Types.h"
 #include <memory>
 
 struct FMatrix;
@@ -91,6 +93,19 @@ namespace Engine {
          * @param[in] Bounds 프리미티브의 새 월드 경계 상자입니다.
          */
         virtual void UpdatePrimitiveTransform(const Core::FGuid& Id, const FMatrix& World, const FBox& Bounds) = 0;
+
+        /**
+         * @brief 프록시를 다시 만들지 않고 스켈레탈 프리미티브의 스키닝 행렬, 월드 행렬, 경계 상자를 갱신합니다.
+         * @param[in] Id 장면 프리미티브의 식별자입니다.
+         * @param[in] World 프리미티브의 현재 월드 변환 행렬입니다.
+         * @param[in] Bounds 프리미티브의 현재 월드 경계 상자입니다.
+         * @param[in] SkinMatrices 새 포즈의 스키닝 행렬입니다.
+         * @param[in] Revision 새 포즈의 변경 번호입니다. 유효해야 합니다.
+         * @return 갱신했으면 true입니다. 프리미티브가 없거나 스키닝 프록시가 아니면 false이며, 호출자는 프록시를 다시 만들어야 합니다.
+         */
+        virtual bool UpdateSkeletalPose(const Core::FGuid&, const FMatrix&, const FBox&, const Core::TArray<FMatrix>&, Core::FRevision) {
+            return false;
+        }
 
         /**
          * @brief 식별자에 해당하는 프리미티브와 관련 GPU 리소스를 제거합니다.
