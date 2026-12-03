@@ -16,12 +16,16 @@ FLuaRuntime::FLuaRuntime(Engine::UWorld& World)
 }
 
 FLuaRuntime::~FLuaRuntime() {
+    // 플레이가 끝나면 스크립트가 틀어 둔 배경 음악도 끕니다.
+    StopLuaMusic();
+
     for (auto& Entry : mInstances) {
         auto& Instance{Entry.second};
         if (auto* Component{Instance.mComponent.Get()}; Component != nullptr && Component->mRuntimeInstance == &Instance) {
             Component->mRuntimeInstance = nullptr;
         }
         Instance.DisconnectCollision();
+        Instance.DisconnectAnimNotify();
     }
 }
 
@@ -30,6 +34,14 @@ void FLuaScriptInstance::DisconnectCollision() {
         Owner->GetOnComponentCollision().Remove(mCollisionHandle);
     }
     mCollisionHandle = {};
+}
+
+void FLuaScriptInstance::DisconnectAnimNotify() {
+    if (auto* Owner{ mOwner.Get() }; Owner != nullptr && mAnimNotifyHandle != 0) {
+        Owner->GetOnAnimNotify().Remove(mAnimNotifyHandle);
+    }
+
+    mAnimNotifyHandle = {};
 }
 
 Engine::FLuaScriptInstance* FLuaRuntime::Start(Engine::ULuaScriptComponent& Component, const std::filesystem::path& Path) {
@@ -58,6 +70,12 @@ Engine::FLuaScriptInstance* FLuaRuntime::Start(Engine::ULuaScriptComponent& Comp
             Target->mEvents.push_back({Kind, CoreUObject::MakeObjectRef(Other), Hit != nullptr ? *Hit : Engine::FHitResult{}});
         }
     });
+    Value.mAnimNotifyHandle = Owner->GetOnAnimNotify().Add([Target = &Value](const Core::FString& Name) {
+        if (Target->mRunning) {
+            Target->mAnimNotifies.push_back(Name);
+        }
+    });
+
     FLuaExecution Execution{};
     if (CreateExecution(Value, Source->second.mChunk, Execution)) {
         Value.mExecution = std::move(Execution);
@@ -92,11 +110,22 @@ void FLuaRuntime::Tick(Engine::FLuaScriptInstance& Instance, float DeltaTime) {
         }
     }
 
+    const auto Notifies{ std::exchange(Instance.mAnimNotifies, {}) };
+
+    for (const Core::FString& Name : Notifies) {
+        Instance.mRunning = Execution.Invoke(ELuaCallback::AnimNotify, Name);
+
+        if (!Instance.mRunning) {
+            return;
+        }
+    }
+
     Instance.mRunning = Execution.Invoke(ELuaCallback::Tick, DeltaTime) && Execution.AdvanceTasks(DeltaTime);
 }
 
 void FLuaRuntime::Stop(Engine::ULuaScriptComponent& Component, Engine::FLuaScriptInstance& Instance) {
     Instance.DisconnectCollision();
+    Instance.DisconnectAnimNotify();
     Instance.mExecution.Invoke(ELuaCallback::EndPlay);
 
     const auto Source{mSources.find(Instance.mPath)};

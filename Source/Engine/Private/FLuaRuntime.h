@@ -56,6 +56,7 @@ namespace Engine {
          * @brief 소유 액터의 충돌 델리게이트에서 이벤트 수집 처리기를 제거합니다.
          */
         void DisconnectCollision();
+        void DisconnectAnimNotify();
 
     private:
         /**
@@ -77,6 +78,7 @@ namespace Engine {
          * @brief 소유 액터의 충돌 델리게이트에 등록한 처리기 핸들입니다.
          */
         CoreUObject::FDelegateHandle mCollisionHandle{};
+        CoreUObject::FDelegateHandle mAnimNotifyHandle{};
 
         /**
          * @brief 현재 실행 환경과 콜백입니다.
@@ -87,12 +89,19 @@ namespace Engine {
          * @brief 마지막 Tick 이후 수집한 충돌 이벤트입니다.
          */
         std::vector<FEvent> mEvents{};
+        Core::TArray<Core::FString> mAnimNotifies{};
 
         /**
          * @brief 스크립트가 실행 중인지 나타내며 콜백 오류가 나면 false가 되어 이후 호출을 멈춥니다.
          */
         bool mRunning{};
     };
+
+    /**
+     * @brief Lua의 Audio.PlayMusic으로 틀어 둔 배경 음악을 끕니다. 틀어 둔 음악이 없으면 아무 일도 하지 않습니다.
+     * @note 플레이가 끝나 Lua 상태가 사라질 때도 호출해 음악이 에디터에 남지 않게 합니다.
+     */
+    void StopLuaMusic();
 
     /**
      * @brief 월드 하나의 Lua 상태를 소유하고 스크립트 컴포넌트의 시작, 갱신, 종료와 핫 리로드를 처리합니다.

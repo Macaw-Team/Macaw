@@ -129,6 +129,17 @@ RaycastHit = {}
 ---@field Owner MacawActor
 Component = {}
 
+PathFollowingStatus = {
+    Idle = 0,
+    Moving = 1,
+    Arrived = 2,
+    Blocked = 3,
+}
+
+function Component:RequestPathMove(Goal) end
+function Component:AdvancePathMove(DeltaTime) end
+function Component:CancelPathMove() end
+
 ---@alias MacawSkeletalMeshComponent MacawComponent
 SkeletalMeshComponent = Component
 
@@ -288,6 +299,12 @@ function Component:SetVehicleDrivable(Drivable) end
 ---@return boolean
 function Component:SetPhysicsVelocity(Linear, Angular) end
 
+function Component:GetPhysicsVelocity() end
+
+function Component:GetWorldBounds() end
+
+function Component:SetStaticMeshCollisionEnabled(Enabled) end
+
 function Component:AddForce(Force) end
 
 ---@class MacawActor
@@ -375,6 +392,12 @@ World = {}
 ---@return MacawActor?
 function World.FindActor(Name) end
 
+function World.SpawnStaticMesh(Name, MeshPath, Transform, CollisionEnabled) end
+
+function World.DestroyActor(Value) end
+
+function World.FindReachableNavigationPoint(Start, Goal) end
+
 ---@param Origin MacawVector
 ---@param Direction MacawVector
 ---@param Ignored? MacawActor
@@ -409,6 +432,21 @@ function World.SetActiveCamera(Value) end
 ---@field MouseLeft integer
 ---@field MouseRight integer
 Key = {}
+
+Audio = {}
+
+---배경 음악 하나를 튼다. 경로는 Content 기준(mp3, wav). 이미 틀어 둔 음악은 끄고 바꾼다.
+---@param Path string 예: "Audio/BGM.mp3"
+---@param Volume? number 0부터 1까지, 기본 1
+---@param Loop? boolean 기본 true
+---@param StartSeconds? number 이 시간(초)부터 재생, 기본 0
+---@return boolean
+function Audio.PlayMusic(Path, Volume, Loop, StartSeconds) end
+
+---@param Volume number 0부터 1까지
+function Audio.SetMusicVolume(Volume) end
+
+function Audio.StopMusic() end
 
 Input = {}
 
