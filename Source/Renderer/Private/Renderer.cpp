@@ -109,6 +109,7 @@ namespace Renderer {
      * @brief 프로젝트 콘텐츠의 셰이더 경로와 컴파일 캐시 경로를 설정합니다.
      */
     void Renderer::FRenderer::SetProjectPaths(const Asset::FAssetManager& Assets, const std::filesystem::path& CacheDirectory, bool ForwardShading) {
+        mPipelineCache.clear();
         mMaterialPipelines.clear();
         mShaderInstances.clear();
         mAssets = &Assets;
@@ -252,6 +253,7 @@ namespace Renderer {
         mTranslucencyMeshPass.reset();
         mDecalPass.reset();
         mDeferredLightingPass.reset();
+        mPipelineCache.clear();
         mMaterialPipelines.clear();
         mShaderInstances.clear();
         mLightingResources.reset();
@@ -439,6 +441,26 @@ namespace Renderer {
         static Core::FStat Uploads{"render", "Object uploads"};
         static Core::FStat GpuBytes{"memory", "GPU buffers/target estimate (last view)", Core::EStatUnit::Bytes, Core::EStatMode::Gauge};
         const Core::FScopedStatTimer StatTimer{RenderTime};
+
+        // 이 뷰를 그리는 동안 같은 인자의 파이프라인 조회를 캐시합니다. 가장 바깥 호출이 끝나면 비웁니다.
+        struct FPipelineCacheScope {
+            Uint32& mDepth;
+            std::unordered_map<FPipelineCacheKey, Renderer::FMaterialPipeline*, FPipelineCacheKeyHash>& mCache;
+
+            FPipelineCacheScope(Uint32& Depth, std::unordered_map<FPipelineCacheKey, Renderer::FMaterialPipeline*, FPipelineCacheKeyHash>& Cache) : mDepth{Depth}, mCache{Cache} {
+                if (mDepth++ == 0) {
+                    mCache.clear();
+                }
+            }
+
+            ~FPipelineCacheScope() {
+                if (--mDepth == 0) {
+                    mCache.clear();
+                }
+            }
+        };
+        const FPipelineCacheScope PipelineCacheScope{mPipelineCacheDepth, mPipelineCache};
+
         const RenderCore::FRenderStats PreviousStats{mStats};
         Engine::FSceneViewFamily Family{RequestedFamily};
         const bool PhysicsBodies{Family.mViewMode == Engine::EViewMode::PhysicsBodies};
@@ -865,6 +887,9 @@ namespace Renderer {
         if (mDevice == nullptr) {
             return false;
         }
+
+        // 파이프라인을 지우거나 다시 만들 수 있으므로 저장된 포인터를 먼저 버립니다.
+        mPipelineCache.clear();
 
         Core::TArray<CoreUObject::TObjectRef<RenderCore::UShader>> ChangedShaders{};
         Core::FString Diagnostics{};
@@ -1497,9 +1522,34 @@ namespace Renderer {
     }
 
     /**
-     * @brief 머티리얼별 GPU 파이프라인을 반환합니다.
+     * @brief 머티리얼별 GPU 파이프라인을 반환합니다. 뷰 렌더링 중에는 같은 인자의 반복 조회를 캐시에서 바로 답합니다.
      */
     Renderer::FMaterialPipeline* Renderer::FRenderer::GetMaterialPipeline(const Asset::UMaterial& Material, Engine::EViewMode Mode, Engine::EVertexFactoryType FactoryType, bool ReceiveShadows, bool Cloth, bool LandscapeHoles, Core::FString* Error) {
+        // 진단 문자열이 필요한 호출과 뷰 렌더링 밖의 호출은 캐시를 거치지 않습니다.
+        if (mPipelineCacheDepth == 0 || Error != nullptr) {
+            return FindOrCreateMaterialPipeline(Material, Mode, FactoryType, ReceiveShadows, Cloth, LandscapeHoles, Error);
+        }
+
+        const FPipelineCacheKey Key{&Material, static_cast<Uint32>(Mode) | (static_cast<Uint32>(FactoryType) << 8) | (ReceiveShadows ? 1u << 16 : 0u) | (Cloth ? 1u << 17 : 0u) | (LandscapeHoles ? 1u << 18 : 0u)};
+
+        if (const auto Cached{mPipelineCache.find(Key)}; Cached != mPipelineCache.end()) {
+            return Cached->second;
+        }
+
+        Renderer::FMaterialPipeline* Pipeline{FindOrCreateMaterialPipeline(Material, Mode, FactoryType, ReceiveShadows, Cloth, LandscapeHoles, Error)};
+
+        // 실패(nullptr)는 셰이더가 준비되면 달라질 수 있으므로 저장하지 않습니다.
+        if (Pipeline != nullptr) {
+            mPipelineCache.emplace(Key, Pipeline);
+        }
+
+        return Pipeline;
+    }
+
+    /**
+     * @brief 캐시 키 문자열을 만들어 파이프라인을 찾고 없으면 만듭니다.
+     */
+    Renderer::FMaterialPipeline* Renderer::FRenderer::FindOrCreateMaterialPipeline(const Asset::UMaterial& Material, Engine::EViewMode Mode, Engine::EVertexFactoryType FactoryType, bool ReceiveShadows, bool Cloth, bool LandscapeHoles, Core::FString* Error) {
         const Renderer::FVertexFactory& VertexFactory{Renderer::FVertexFactory::Get(FactoryType)};
         const bool Skinned{VertexFactory.IsSkinned()};
         const bool Instanced{VertexFactory.IsInstanced()};
@@ -1733,6 +1783,30 @@ namespace Renderer {
     }
 
     Renderer::FMaterialPipeline* Renderer::FRenderer::GetDepthPipeline(Engine::EVertexFactoryType FactoryType, bool Cloth, bool LandscapeHoles, ELandscapeDebugMode DebugMode, bool TwoSided) {
+        if (mPipelineCacheDepth == 0) {
+            return FindOrCreateDepthPipeline(FactoryType, Cloth, LandscapeHoles, DebugMode, TwoSided);
+        }
+
+        // 머티리얼이 없는 깊이 파이프라인은 포인터 대신 널을 쓰고 인자만 묶어 구분합니다.
+        const FPipelineCacheKey Key{nullptr, static_cast<Uint32>(FactoryType) | (Cloth ? 1u << 8 : 0u) | (LandscapeHoles ? 1u << 9 : 0u) | (TwoSided ? 1u << 10 : 0u) | (static_cast<Uint32>(DebugMode) << 11)};
+
+        if (const auto Cached{mPipelineCache.find(Key)}; Cached != mPipelineCache.end()) {
+            return Cached->second;
+        }
+
+        Renderer::FMaterialPipeline* Pipeline{FindOrCreateDepthPipeline(FactoryType, Cloth, LandscapeHoles, DebugMode, TwoSided)};
+
+        if (Pipeline != nullptr) {
+            mPipelineCache.emplace(Key, Pipeline);
+        }
+
+        return Pipeline;
+    }
+
+    /**
+     * @brief 깊이 전용 파이프라인을 키 문자열로 찾고 없으면 만듭니다.
+     */
+    Renderer::FMaterialPipeline* Renderer::FRenderer::FindOrCreateDepthPipeline(Engine::EVertexFactoryType FactoryType, bool Cloth, bool LandscapeHoles, ELandscapeDebugMode DebugMode, bool TwoSided) {
         const Renderer::FVertexFactory& VertexFactory{Renderer::FVertexFactory::Get(FactoryType)};
         const bool Skinned{VertexFactory.IsSkinned()};
         const bool Instanced{VertexFactory.IsInstanced()};

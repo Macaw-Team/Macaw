@@ -29,6 +29,7 @@
 
 #include <d3d11.h>
 #include <span>
+#include <unordered_map>
 #include <wrl/client.h>
 
 namespace Asset {
@@ -435,6 +436,12 @@ namespace Renderer {
         };
 
         Renderer::FMaterialPipeline* GetDepthPipeline(Engine::EVertexFactoryType FactoryType, bool Cloth, bool LandscapeHoles, ELandscapeDebugMode DebugMode, bool TwoSided);
+
+        /**
+         * @brief 파이프라인 캐시 키 문자열을 만들어 찾거나 새로 만듭니다. 호출이 잦은 경로는 GetMaterialPipeline의 프레임 캐시를 거칩니다.
+         */
+        Renderer::FMaterialPipeline* FindOrCreateMaterialPipeline(const Asset::UMaterial& Material, Engine::EViewMode Mode, Engine::EVertexFactoryType FactoryType, bool ReceiveShadows, bool Cloth, bool LandscapeHoles, Core::FString* Error);
+        Renderer::FMaterialPipeline* FindOrCreateDepthPipeline(Engine::EVertexFactoryType FactoryType, bool Cloth, bool LandscapeHoles, ELandscapeDebugMode DebugMode, bool TwoSided);
         Renderer::FMaterialPipeline* GetLandscapeDebugPipeline(ELandscapeDebugMode Mode, bool HasHoles, bool TwoSided);
         Uint32 DrawLandscapeDebugPass(const Renderer::FPassTarget& Target, std::span<const Renderer::FMeshDrawCommand> Commands, ELandscapeDebugMode Mode, const Engine::FLandscapeBrushPreview* Brush = nullptr);
 
@@ -529,6 +536,32 @@ namespace Renderer {
          * @brief 셰이더와 양면 정책별 파이프라인 캐시입니다.
          */
         Core::TMap<Core::FString, std::unique_ptr<Renderer::FMaterialPipeline>> mMaterialPipelines{};
+
+        /**
+         * @brief 뷰 렌더링 한 번 동안만 쓰는 파이프라인 조회 캐시의 키입니다. 입력 인자를 그대로 묶어 문자열을 만들지 않고 비교합니다.
+         */
+        struct FPipelineCacheKey {
+            const void* mMaterial{};
+            Uint32 mPacked{};
+
+            bool operator==(const FPipelineCacheKey& Other) const = default;
+        };
+
+        struct FPipelineCacheKeyHash {
+            std::size_t operator()(const FPipelineCacheKey& Key) const {
+                return std::hash<const void*>{}(Key.mMaterial) * 31u + Key.mPacked;
+            }
+        };
+
+        /**
+         * @brief BeginRenderingViewFamily 안에서만 유효한 파이프라인 조회 캐시입니다. 머티리얼·셰이더 변경은 뷰 사이에서 일어나므로 뷰가 끝나면 비웁니다.
+         */
+        std::unordered_map<FPipelineCacheKey, Renderer::FMaterialPipeline*, FPipelineCacheKeyHash> mPipelineCache{};
+
+        /**
+         * @brief 중첩된 뷰 렌더링 깊이이며 0이면 캐시를 쓰지 않습니다.
+         */
+        Uint32 mPipelineCacheDepth{};
 
         /**
          * @brief 코드·패스·인스턴싱·스키닝별 GPU 셰이더 캐시입니다.
