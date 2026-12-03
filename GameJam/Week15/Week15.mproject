@@ -3,5 +3,5 @@
     "Name": "Week15",
     "StartupScene": "Maps/Main.masset",
     "DefaultGameMode": "",
-    "ForwardShading": false
+    "ForwardShading": true
 }
