@@ -1,6 +1,7 @@
 #include "FLuaRuntime.h"
 
 #include "Core/Literals/UnitLiterals.h"
+#include "Core/StatCapture.h"
 #include "Core/Math/FBox.h"
 #include "Core/Math/FRotator.h"
 #include "Core/Math/FQuat.h"
@@ -13,6 +14,7 @@
 #include "Engine/AHUD.h"
 #include "Engine/APlayerController.h"
 #include "Engine/AStaticMeshActor.h"
+#include "Engine/FCrowdBench.h"
 #include "Engine/UGameInstance.h"
 #include "Engine/Component/UActorComponent.h"
 #include "Engine/Component/UBillboardTextComponent.h"
@@ -672,6 +674,19 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
     World["DestroyActor"] = [this](const FActorRef& Ref) {
         return mWorld.DestroyActor(Ref.mActor);
     };
+    // 군중 렌더링 측정용 더미 액터를 카메라 앞 격자에 배치합니다. Mode는 walk, still, prim이며 결과 요약을 문자열로 돌려줍니다.
+    World["CrowdBench"] = [this](Uint32 Count, sol::optional<Core::FString> Mode, sol::optional<float> Spacing, sol::optional<float> GroundZ) -> Core::FString {
+        Engine::ECrowdBenchMode BenchMode{Engine::ECrowdBenchMode::Walk};
+        Core::FString Message{};
+        if (Mode.has_value() && !Engine::FCrowdBench::ParseMode(Mode.value(), BenchMode)) {
+            return "mode must be walk, still or prim";
+        }
+        Engine::FCrowdBench::Spawn(mWorld, Count, BenchMode, Spacing.value_or(0.7f), GroundZ.value_or(0.0f), Message);
+        return Message;
+    };
+    World["ClearCrowdBench"] = [this]() -> Uint32 {
+        return Engine::FCrowdBench::Clear(mWorld);
+    };
     World["FindReachableNavigationPoint"] = [this](const FVector& Start, const FVector& Goal) -> sol::optional<FVector> {
         const auto* Navigation{mWorld.GetSubsystem<Engine::UNavigationSystem>()};
         if (Navigation == nullptr) {
@@ -787,6 +802,25 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
     };
     Audio["StopMusic"] = [] {
         StopLuaMusic();
+    };
+
+    // fps와 군중 통계를 CSV로 저장합니다. 파일은 작업 디렉터리의 Saved/StatLogs에 생깁니다.
+    auto Stats{Lua.create_named_table("Stats")};
+    Stats["StartCapture"] = [](sol::optional<Core::FString> Name, sol::optional<Uint32> Frames, sol::optional<Uint32> Warmup, sol::optional<Core::FString> Note) -> Core::FString {
+        Core::FStatCaptureOptions Options{};
+        Options.mName = Name.value_or("capture");
+        Options.mFrameCount = Frames.value_or(600);
+        Options.mWarmupFrames = Warmup.value_or(60);
+        Options.mNote = Note.value_or("lua");
+        Options.mDirectory = std::filesystem::current_path() / "Saved/StatLogs";
+        Core::FString Error{};
+        return Core::FStatCapture::Get().Start(Options, Error) ? "started" : Error;
+    };
+    Stats["CaptureStatus"] = []() -> Core::FString {
+        return Core::FStatCapture::Get().GetStatus();
+    };
+    Stats["CancelCapture"] = []() -> bool {
+        return Core::FStatCapture::Get().Cancel();
     };
 
     auto Input{Lua.create_named_table("Input")};

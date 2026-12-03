@@ -396,6 +396,18 @@ function World.SpawnStaticMesh(Name, MeshPath, Transform, CollisionEnabled) end
 
 function World.DestroyActor(Value) end
 
+---군중 렌더링 측정용 더미 액터를 카메라 앞 격자에 배치합니다. 플레이 중에만 동작합니다.
+---@param Count integer 개체 수 (1~5000)
+---@param Mode? string "walk"(기본), "still", "prim"
+---@param Spacing? number 격자 간격(미터), 기본 0.7
+---@param GroundZ? number 바닥 높이, 기본 0
+---@return string 결과 요약 또는 실패 원인
+function World.CrowdBench(Count, Mode, Spacing, GroundZ) end
+
+---CrowdBench로 만든 액터를 모두 지웁니다.
+---@return integer 지우기를 요청한 액터 수
+function World.ClearCrowdBench() end
+
 function World.FindReachableNavigationPoint(Start, Goal) end
 
 ---@param Origin MacawVector
@@ -447,6 +459,22 @@ function Audio.PlayMusic(Path, Volume, Loop, StartSeconds) end
 function Audio.SetMusicVolume(Volume) end
 
 function Audio.StopMusic() end
+
+Stats = {}
+
+---fps와 군중 통계를 프레임마다 CSV로 저장한다(최적화 전후 비교용). 작업 디렉터리의 Saved/StatLogs에 .frames.csv와 .summary.csv가 생긴다.
+---@param Name? string 파일 이름 접두어, 기본 "capture"
+---@param Frames? integer 기록할 프레임 수, 기본 600
+---@param Warmup? integer 건너뛸 처음 프레임 수, 기본 60
+---@param Note? string 요약 파일에 남길 측정 조건
+---@return string "started" 또는 실패 원인
+function Stats.StartCapture(Name, Frames, Warmup, Note) end
+
+---@return string 진행 상황 또는 마지막 캡처 결과
+function Stats.CaptureStatus() end
+
+---@return boolean 진행 중이던 캡처를 버렸는지
+function Stats.CancelCapture() end
 
 Input = {}
 

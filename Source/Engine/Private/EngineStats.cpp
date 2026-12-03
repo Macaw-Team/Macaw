@@ -23,6 +23,15 @@ namespace Engine {
         Core::FStat Worlds{"scene", "Worlds (engine)", Core::EStatUnit::Count, Core::EStatMode::Gauge};
         Core::FStat Actors{"scene", "Actors (engine worlds)", Core::EStatUnit::Count, Core::EStatMode::Gauge};
         Core::FStat Components{"scene", "Components (engine worlds)", Core::EStatUnit::Count, Core::EStatMode::Gauge};
+        Core::FStat AnimEvaluate{"crowd", "TickAnimation CPU (evaluate + pose apply)", Core::EStatUnit::Milliseconds};
+        Core::FStat AnimEvaluations{"crowd", "Anim evaluations"};
+        Core::FStat ProxyRebuilds{"crowd", "Proxy rebuilds"};
+        Core::FStat ProxyRebuildTime{"crowd", "Proxy rebuild CPU (inclusive)", Core::EStatUnit::Milliseconds};
+        Core::FStat TransformUpdates{"crowd", "Transform-only updates"};
+        Core::FStat TransformUpdateTime{"crowd", "Transform-only update CPU", Core::EStatUnit::Milliseconds};
+        Core::FStat PoseUpdates{"crowd", "Pose-only updates"};
+        Core::FStat PoseUpdateTime{"crowd", "Pose-only update CPU (inclusive)", Core::EStatUnit::Milliseconds};
+        Core::FStat SkeletalBoundsTime{"crowd", "Skeletal bounds CPU (nested)", Core::EStatUnit::Milliseconds};
         Core::FStat SharedGeometry{"memory", "Shared CPU meshes", Core::EStatUnit::Bytes, Core::EStatMode::Gauge};
     }
 

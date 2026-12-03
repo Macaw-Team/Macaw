@@ -85,6 +85,26 @@ namespace Renderer {
          * @brief 모든 뷰에 제출한 스포트라이트 수를 측정하는 통계 항목입니다.
          */
         extern Core::FStat SpotLights;
+
+        /**
+         * @brief 스켈레탈 프리미티브의 스키닝 행렬 업로드 CPU 시간입니다. 프록시 재생성 시간에 포함됩니다.
+         */
+        extern Core::FStat SkinUploadTime;
+
+        /**
+         * @brief 스키닝 행렬 업로드 횟수입니다. 포즈 개정이 같아 건너뛴 경우는 세지 않습니다.
+         */
+        extern Core::FStat SkinUploads;
+
+        /**
+         * @brief 스키닝 행렬로 올린 바이트 수입니다. 위치 행렬과 법선 행렬을 합친 값입니다.
+         */
+        extern Core::FStat SkinUploadBytes;
+
+        /**
+         * @brief 메시 패스 명령 목록 생성 CPU 시간입니다. 프러스텀 선별, 명령 추가, 정렬을 포함하며 패스·뷰마다 합산합니다.
+         */
+        extern Core::FStat MeshCommandBuildTime;
     }
 
 }

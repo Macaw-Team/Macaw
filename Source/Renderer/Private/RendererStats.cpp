@@ -27,6 +27,10 @@ namespace Renderer {
         Core::FStat DirectionalLights{"shadow", "Directional lights (sum of views)"};
         Core::FStat PointLights{"shadow", "Point lights (sum of views)"};
         Core::FStat SpotLights{"shadow", "Spot lights (sum of views)"};
+        Core::FStat SkinUploadTime{"crowd", "Skin upload CPU (inclusive)", Core::EStatUnit::Milliseconds};
+        Core::FStat SkinUploads{"crowd", "Skin uploads"};
+        Core::FStat SkinUploadBytes{"crowd", "Skin upload bytes", Core::EStatUnit::Bytes};
+        Core::FStat MeshCommandBuildTime{"crowd", "Mesh command build CPU (cull+sort, sum of passes)", Core::EStatUnit::Milliseconds};
     }
 
 }

@@ -5,7 +5,9 @@
  */
 
 #include "Editor/FEditorContext.h"
+#include "Asset/FAssetManager.h"
 #include "Core/FilePath.h"
+#include "Core/StatCapture.h"
 #include "Core/Stats.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "Editor/FEditorViewport.h"
@@ -16,6 +18,8 @@
 #include "Engine/Component/UCharacterMovementComponent.h"
 #include "Engine/EPrimitiveType.h"
 #include "Engine/Engine.h"
+#include "Engine/FCrowdBench.h"
+#include "Engine/FProject.h"
 #include "Engine/ULevel.h"
 #include "Engine/UWorld.h"
 #include "RenderCore/IRendererModule.h"
@@ -236,6 +240,141 @@ namespace Editor {
 			AddLog(Message);
 		}});
 
+        // 군중 렌더링 측정용 더미 액터를 배치합니다. 플레이 중인 월드(PIE)에서만 동작합니다.
+        mConsoleCommands.Register({"crowdbench", "<count> [walk/still/prim] [spacing] [z] | clear | status", {"clear", "status", "walk", "still", "prim"}, [this](const Editor::FConsoleInvocation& Invocation) {
+            Engine::UWorld* TargetWorld{mEngine != nullptr ? mEngine->GetWorld() : nullptr};
+
+            if (TargetWorld == nullptr) {
+                AddLog("crowdbench: active world is unavailable.");
+
+                return;
+            }
+
+            std::istringstream Input{Core::FString{Invocation.mArguments}};
+            Core::FString First{};
+            Input >> First;
+
+            if (First == "clear") {
+                AddLog("crowdbench: removed " + std::to_string(Engine::FCrowdBench::Clear(*TargetWorld)) + " actors.");
+
+                return;
+            }
+
+            if (First == "status" || First.empty()) {
+                AddLog("crowdbench: " + std::to_string(Engine::FCrowdBench::Count(*TargetWorld)) + " actors. " + MakeUsage(Invocation));
+
+                return;
+            }
+
+            Uint32 Count{};
+            const auto [End, Code]{std::from_chars(First.data(), First.data() + First.size(), Count)};
+
+            if (Code != std::errc{} || End != First.data() + First.size()) {
+                AddLog(MakeUsage(Invocation));
+
+                return;
+            }
+
+            Engine::ECrowdBenchMode Mode{Engine::ECrowdBenchMode::Walk};
+            Core::FString ModeText{};
+            float Spacing{0.7f};
+            float GroundZ{0.0f};
+
+            if (Input >> ModeText && !Engine::FCrowdBench::ParseMode(ModeText, Mode)) {
+                AddLog("crowdbench: mode must be walk, still or prim.");
+
+                return;
+            }
+
+            if (!ModeText.empty() && Input >> Spacing) {
+                Input >> GroundZ;
+            }
+
+            Core::FString Message{};
+            Engine::FCrowdBench::Spawn(*TargetWorld, Count, Mode, Spacing, GroundZ, Message);
+            AddLog(Message);
+        }});
+        // fps와 군중 통계를 프레임마다 CSV로 저장해 최적화 전후를 비교합니다.
+        mConsoleCommands.Register({"statlog", "start [name] [frames] [warmup] [note...] | cancel | status", {"start", "cancel", "status"}, [this](const Editor::FConsoleInvocation& Invocation) {
+            std::istringstream Input{Core::FString{Invocation.mArguments}};
+            Core::FString Action{};
+            Input >> Action;
+
+            if (Action == "cancel") {
+                AddLog(Core::FStatCapture::Get().Cancel() ? "statlog: canceled." : "statlog: no capture is running.");
+
+                return;
+            }
+
+            if (Action == "status" || Action.empty()) {
+                AddLog("statlog: " + Core::FStatCapture::Get().GetStatus());
+
+                return;
+            }
+
+            if (Action != "start") {
+                AddLog(MakeUsage(Invocation));
+
+                return;
+            }
+
+            Core::FStatCaptureOptions Options{};
+            Core::FString Name{};
+            Uint32 Frames{600};
+            Uint32 Warmup{60};
+
+            if (Input >> Name) {
+                Options.mName = Name;
+            }
+
+            if (!Name.empty() && Input >> Frames) {
+                Input >> Warmup;
+            }
+
+            if (Frames == 0 || Frames > 100000) {
+                AddLog("statlog: frames must be between 1 and 100000.");
+
+                return;
+            }
+
+            Options.mFrameCount = Frames;
+            Options.mWarmupFrames = Warmup;
+
+            Core::FString Rest{};
+            std::getline(Input, Rest);
+            std::replace(Rest.begin(), Rest.end(), '\n', ' ');
+
+            Engine::UWorld* TargetWorld{mEngine != nullptr ? mEngine->GetWorld() : nullptr};
+            Engine::FProject* Project{GetProject()};
+
+            if (Project == nullptr || Project->GetAssets() == nullptr) {
+                AddLog("statlog: project is unavailable.");
+
+                return;
+            }
+
+            Options.mDirectory = Project->GetAssets()->GetContentRoot().parent_path() / "Saved/StatLogs";
+
+            Core::FString Note{"scene=" + GetScenePath().filename().string()};
+
+            if (TargetWorld != nullptr) {
+                const Engine::EWorldType Type{TargetWorld->GetWorldType()};
+                Note += Type == Engine::EWorldType::PIE ? " world=PIE" : Type == Engine::EWorldType::Game ? " world=Game" : " world=Editor";
+                Note += " bench_actors=" + std::to_string(Engine::FCrowdBench::Count(*TargetWorld));
+            }
+
+            Options.mNote = Rest.empty() ? Note : Note + " |" + Rest;
+
+            Core::FString Error{};
+
+            if (!Core::FStatCapture::Get().Start(Options, Error)) {
+                AddLog("statlog: " + Error);
+
+                return;
+            }
+
+            AddLog("statlog: started (" + std::to_string(Warmup) + " warmup + " + std::to_string(Frames) + " frames). Output: " + Options.mDirectory.string());
+        }});
         mConsoleCommands.Register({"Allow Tearing", "[on/off/status]", {"on", "off", "status"}, [this](const Editor::FConsoleInvocation& Invocation) {
             ExecuteAllowTearing(Invocation);
         }});

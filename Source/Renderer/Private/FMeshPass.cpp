@@ -11,6 +11,8 @@
 #include "FLandscapeViewLods.h"
 #include "FScene.h"
 #include "FScenePrimitive.h"
+#include "RendererStats.h"
+#include "Core/Stats.h"
 #include "Engine/FSkeletalMeshSceneProxy.h"
 #include "Asset/UMaterial.h"
 #include "Asset/UStaticMesh.h"
@@ -89,6 +91,8 @@ namespace Renderer {
      * @brief 패스 정책으로 프리미티브를 선별하고 파이프라인·머티리얼·메시 순으로 정렬된 드로 목록을 만듭니다.
      */
     bool Renderer::FMeshPass::BuildCommands(const Renderer::FScene& Scene, const Engine::FSceneViewFamily& Family, const FMatrix& ViewProjection, const FLandscapeViewLods* LandscapeLods, const FDirectionalShadowCull* DirectionalShadowCull, Core::TArray<Renderer::FMeshDrawCommand>& Commands, Uint32& Primitives) {
+        const Core::FScopedStatTimer StatTimer{Renderer::RendererStats::MeshCommandBuildTime};
+
         Commands.clear();
 
         Primitives = 0;

@@ -71,6 +71,51 @@ namespace Engine {
          */
         extern Core::FStat SharedGeometry;
 
+        /**
+         * @brief 스켈레탈 메시 TickAnimation CPU 시간입니다. 애니메이션 평가와 포즈 적용(스키닝 행렬 계산)을 포함하며 컴포넌트마다 합산합니다.
+         */
+        extern Core::FStat AnimEvaluate;
+
+        /**
+         * @brief 스켈레탈 애니메이션 평가를 수행한 컴포넌트 수입니다.
+         */
+        extern Core::FStat AnimEvaluations;
+
+        /**
+         * @brief 씬 프록시 전체 재생성(CreateSceneProxy + AddPrimitive) 횟수입니다.
+         */
+        extern Core::FStat ProxyRebuilds;
+
+        /**
+         * @brief 씬 프록시 전체 재생성 CPU 시간입니다. 스키닝 업로드를 포함합니다.
+         */
+        extern Core::FStat ProxyRebuildTime;
+
+        /**
+         * @brief 변환 전용 갱신(UpdatePrimitiveTransform) 횟수입니다.
+         */
+        extern Core::FStat TransformUpdates;
+
+        /**
+         * @brief 변환 전용 갱신 CPU 시간입니다. 월드 경계 계산을 포함합니다.
+         */
+        extern Core::FStat TransformUpdateTime;
+
+        /**
+         * @brief 포즈 전용 갱신(UpdateSkeletalPose) 횟수입니다. 프록시를 다시 만들지 않고 스키닝 행렬만 바꾼 횟수입니다.
+         */
+        extern Core::FStat PoseUpdates;
+
+        /**
+         * @brief 포즈 전용 갱신 CPU 시간입니다. 월드 경계 계산과 스키닝 업로드를 포함합니다.
+         */
+        extern Core::FStat PoseUpdateTime;
+
+        /**
+         * @brief 스켈레탈 메시 월드 경계 계산 CPU 시간입니다. 프록시 재생성과 포즈 전용 갱신 양쪽에서 호출되어 여기에 중첩됩니다.
+         */
+        extern Core::FStat SkeletalBoundsTime;
+
     }
 
 }
