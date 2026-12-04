@@ -1,13 +1,16 @@
 #include "Engine/GameLogic/AEscapeGrid.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "CoreUObject/Reflection/NewObject.h"
+#include "Core/Math/FBox.h"
 #include "Core/Math/FQuat.h"
 #include "Core/Math/FRay.h"
 #include "Core/Math/FRotator.h"
 #include "Core/Math/FTransform.h"
 #include "Engine/APawn.h"
 #include "Engine/Component/UParticleSystemComponent.h"
+#include "Engine/Component/UPrimitiveComponent.h"
 #include "Engine/Component/UShapeComponent.h"
+#include "Engine/Component/UStaticMeshComponent.h"
 #include "Engine/Component/USceneComponent.h"
 #include "Engine/FWorldHit.h"
 #include "Engine/MeshPicking.h"
@@ -27,6 +30,128 @@ namespace Engine {
 	namespace {
 		// 크기가 0 이면 파티클 행렬의 역행렬이 없어 그려지지 않으므로 등장 연출은 아주 작은 크기에서 시작
 		constexpr float MinArrowScale{0.01f};
+
+		// 지형 높이와 층 경계를 비교할 때의 여유(m)
+		constexpr float LayerTolerance{0.1f};
+
+		// 계단 판정 시 칸 중심에서 앞뒤로 높이를 재는 거리(칸 크기 비율)
+		constexpr float StairSampleRatio{0.35f};
+
+		// 앞뒤 높이 차가 이보다 크면 계단으로 봄(m)
+		constexpr float StairMinHeightDifference{0.2f};
+
+		// 바닥 없는 칸에 있는 발을 바로 아래 칸 바닥에 선 것으로 볼 최대 높이 차(층 높이 비율). 계단 꼭대기 근처용
+		constexpr float FootSnapRatio{0.25f};
+
+		// 컨베이어 판 높이와 칸 바닥 높이의 허용 차(m)
+		constexpr float ConveyorHeightTolerance{0.5f};
+
+		// 지형 스캔 대상 프리미티브와 월드 바운드
+		struct FScanPrimitive {
+			const Engine::UPrimitiveComponent* mPrimitive{};
+			FBox mBounds{};
+		};
+
+		// 한 기둥(X, Y)을 지나는 프리미티브가 차지하는 높이 구간. 윗면 아래는 바운드 바닥까지 채워져 있다고 봄
+		struct FColumnSpan {
+			Index_t mPrimitive{};
+			float mBottom{};
+			float mTop{};
+		};
+
+		// 프리미티브 하나만 대상으로 바운드 위에서 아래로 쏜 광선이 처음 맞은 높이
+		bool RaycastTop(const FScanPrimitive& Target, float X, float Y, float& OutHeight) {
+			const float StartZ{Target.mBounds.mMaximum.z + 1.0f};
+			const FRay Ray{FVector{X, Y, StartZ}, FVector{0.0f, 0.0f, -1.0f}};
+			float Distance{Target.mBounds.mMaximum.z - Target.mBounds.mMinimum.z + 2.0f};
+
+			if (!Engine::RaycastMesh(&Target.mPrimitive->GetMeshData(), Target.mPrimitive->GetWorldMatrix(), Ray, Distance)) {
+				return false;
+			}
+
+			OutHeight = StartZ - Distance;
+
+			return true;
+		}
+
+		bool ContainsColumn(const FBox& Bounds, float X, float Y) {
+			constexpr float Epsilon{0.001f};
+
+			return X >= Bounds.mMinimum.x - Epsilon && X <= Bounds.mMaximum.x + Epsilon && Y >= Bounds.mMinimum.y - Epsilon && Y <= Bounds.mMaximum.y + Epsilon;
+		}
+
+		// 칸 중심 앞뒤 높이 차로 계단인지와 올라가는 방향을 정함
+		void DetectStairs(const FScanPrimitive& Target, float CenterX, float CenterY, float CellSize, Engine::FEscapeGridCell& Cell) {
+			const float Offset{CellSize * StairSampleRatio};
+			const auto Sample{[&](float X, float Y) {
+				float Height{};
+
+				return RaycastTop(Target, X, Y, Height) ? Height : Cell.mHeight;
+			}};
+
+			const float SlopeX{Sample(CenterX + Offset, CenterY) - Sample(CenterX - Offset, CenterY)};
+			const float SlopeY{Sample(CenterX, CenterY + Offset) - Sample(CenterX, CenterY - Offset)};
+			const bool AlongX{std::fabs(SlopeX) >= std::fabs(SlopeY)};
+			const float Difference{AlongX ? SlopeX : SlopeY};
+
+			if (std::fabs(Difference) < StairMinHeightDifference) {
+				return;
+			}
+
+			Cell.mStairs = true;
+			Cell.mRiseDirection = AlongX ? (Difference > 0.0f ? Engine::EEscapeDirection::East : Engine::EEscapeDirection::West)
+				: (Difference > 0.0f ? Engine::EEscapeDirection::North : Engine::EEscapeDirection::South);
+			Cell.mRise = std::fabs(Difference) / (2.0f * StairSampleRatio);
+		}
+
+		Engine::EEscapeDirection ToEscapeDirection(Engine::ECrowdHeading Heading) {
+			switch (Heading) {
+			case Engine::ECrowdHeading::East:
+				return Engine::EEscapeDirection::East;
+			case Engine::ECrowdHeading::North:
+				return Engine::EEscapeDirection::North;
+			case Engine::ECrowdHeading::West:
+				return Engine::EEscapeDirection::West;
+			case Engine::ECrowdHeading::South:
+				return Engine::EEscapeDirection::South;
+			}
+
+			return Engine::EEscapeDirection::None;
+		}
+
+		Engine::EEscapeDirection Opposite(Engine::EEscapeDirection Direction) {
+			switch (Direction) {
+			case Engine::EEscapeDirection::North:
+				return Engine::EEscapeDirection::South;
+			case Engine::EEscapeDirection::East:
+				return Engine::EEscapeDirection::West;
+			case Engine::EEscapeDirection::South:
+				return Engine::EEscapeDirection::North;
+			case Engine::EEscapeDirection::West:
+				return Engine::EEscapeDirection::East;
+			default:
+				return Engine::EEscapeDirection::None;
+			}
+		}
+
+		Engine::EEscapeTileType ToArrowTileType(Engine::EEscapeDirection Direction) {
+			switch (Direction) {
+			case Engine::EEscapeDirection::North:
+				return Engine::EEscapeTileType::ArrowNorth;
+			case Engine::EEscapeDirection::East:
+				return Engine::EEscapeTileType::ArrowEast;
+			case Engine::EEscapeDirection::South:
+				return Engine::EEscapeTileType::ArrowSouth;
+			case Engine::EEscapeDirection::West:
+				return Engine::EEscapeTileType::ArrowWest;
+			default:
+				return Engine::EEscapeTileType::Flat;
+			}
+		}
+
+		Engine::FEscapeTileInfo& NeighborSlot(Engine::FEscapeNeighborhood& Neighborhood, Engine::EEscapeNeighbor Neighbor) {
+			return Neighborhood.mNeighbors[static_cast<Uint8>(Neighbor)];
+		}
 	}
 
 	AEscapeGrid::AEscapeGrid() = default;
@@ -112,11 +237,83 @@ namespace Engine {
 		ClearCommands();
 
 		mCells.clear();
-		mCells.resize(static_cast<Index_t>(mGridWidth) * static_cast<Index_t>(mGridHeight));
+		mCells.resize(static_cast<Index_t>(mGridWidth) * static_cast<Index_t>(mGridHeight) * static_cast<Index_t>(mGridDepth));
+
+		const Engine::UWorld* World{GetWorld()};
+
+		if (World == nullptr) {
+			return;
+		}
+
+		// 지형 프리미티브를 모음. 캐릭터(폰), 트리거 셰이프(체크포인트, 레벨 전환 볼륨 등), 격자 자신(화살표 파티클)은 건너뜀
+		Core::TArray<FScanPrimitive> Primitives{};
+
+		for (const Engine::ULevel* Level : World->GetActiveLevels()) {
+			if (Level == nullptr) {
+				continue;
+			}
+
+			for (const auto& Actor : Level->GetActors()) {
+				if (Actor == nullptr || Actor->IsPendingDestroy() || Actor.get() == this || CoreUObject::Cast<Engine::APawn>(Actor.get()) != nullptr) {
+					continue;
+				}
+
+				for (const auto& Component : Actor->GetComponents()) {
+					const Engine::UPrimitiveComponent* Primitive{CoreUObject::Cast<Engine::UPrimitiveComponent>(Component.get())};
+
+					if (Primitive == nullptr || CoreUObject::Cast<Engine::UShapeComponent>(Primitive) != nullptr) {
+						continue;
+					}
+
+					Primitives.push_back({Primitive, Primitive->GetWorldBounds()});
+				}
+			}
+		}
+
+		// 기둥(X, Y)마다 칸 중심을 지나는 프리미티브의 높이 구간을 구하고, 층마다 막힘/바닥을 판정
+		Core::TArray<FColumnSpan> Spans{};
 
 		for (Int32 Y{}; Y < mGridHeight; ++Y) {
 			for (Int32 X{}; X < mGridWidth; ++X) {
-				ScanCell(X, Y, mCells[ToIndex(X, Y)]);
+				const float CenterX{mGridOrigin.x + (static_cast<float>(X) + 0.5f) * mCellSize};
+				const float CenterY{mGridOrigin.y + (static_cast<float>(Y) + 0.5f) * mCellSize};
+				Spans.clear();
+
+				for (Index_t Index{}; Index < Primitives.size(); ++Index) {
+					float Top{};
+
+					if (ContainsColumn(Primitives[Index].mBounds, CenterX, CenterY) && RaycastTop(Primitives[Index], CenterX, CenterY, Top)) {
+						Spans.push_back({Index, Primitives[Index].mBounds.mMinimum.z, Top});
+					}
+				}
+
+				for (Int32 Z{}; Z < mGridDepth; ++Z) {
+					const float Bottom{GetLayerBottom(Z)};
+					const float Top{Bottom + mLayerHeight};
+					Engine::FEscapeGridCell& Cell{mCells[ToIndex({X, Y, Z})]};
+					const FColumnSpan* Floor{};
+
+					for (const FColumnSpan& Span : Spans) {
+						// 칸을 아래부터 위까지 채우면 막힌 칸
+						if (Span.mBottom <= Bottom + LayerTolerance && Span.mTop >= Top - LayerTolerance) {
+							Cell.mSolid = true;
+							break;
+						}
+
+						// 윗면이 칸 바닥면~칸 안에 있으면 디딜 바닥. 여럿이면 가장 높은 것
+						if (Span.mTop >= Bottom - LayerTolerance && Span.mTop < Top - LayerTolerance && (Floor == nullptr || Span.mTop > Floor->mTop)) {
+							Floor = &Span;
+						}
+					}
+
+					if (Cell.mSolid || Floor == nullptr) {
+						continue;
+					}
+
+					Cell.mWalkable = true;
+					Cell.mHeight = Floor->mTop;
+					DetectStairs(Primitives[Floor->mPrimitive], CenterX, CenterY, mCellSize, Cell);
+				}
 			}
 		}
 
@@ -143,14 +340,29 @@ namespace Engine {
 				}
 
 				const FVector Flow{Conveyor->GetFlowVelocity()};
+				const Engine::UStaticMeshComponent* Surface{Conveyor->GetSurface()};
 
-				// 칸 중심이 판 위에 있는 칸만. 컨베이어가 겹치면 나중 것이 덮음
+				if (Surface == nullptr) {
+					continue;
+				}
+
+				const float SurfaceZ{Surface->GetWorldBounds().mMaximum.z};
+
+				// 칸 중심이 판 위에 있고 바닥 높이가 판과 같은 칸만. 컨베이어가 겹치면 나중 것이 덮음
 				for (Int32 Y{}; Y < mGridHeight; ++Y) {
 					for (Int32 X{}; X < mGridWidth; ++X) {
 						const FVector Center{mGridOrigin.x + (static_cast<float>(X) + 0.5f) * mCellSize, mGridOrigin.y + (static_cast<float>(Y) + 0.5f) * mCellSize, 0.0f};
 
-						if (Conveyor->ContainsPoint(Center)) {
-							mCells[ToIndex(X, Y)].mFlow = Flow;
+						if (!Conveyor->ContainsPoint(Center)) {
+							continue;
+						}
+
+						for (Int32 Z{}; Z < mGridDepth; ++Z) {
+							Engine::FEscapeGridCell& Cell{mCells[ToIndex({X, Y, Z})]};
+
+							if (Cell.mWalkable && std::fabs(Cell.mHeight - SurfaceZ) <= ConveyorHeightTolerance) {
+								Cell.mFlow = Flow;
+							}
 						}
 					}
 				}
@@ -158,45 +370,119 @@ namespace Engine {
 		}
 	}
 
-	FVector AEscapeGrid::GetCellFlow(Int32 X, Int32 Y) const {
-		const Engine::FEscapeGridCell* Cell{GetCell(X, Y)};
+	FVector AEscapeGrid::GetCellFlow(const Engine::FEscapeCellIndex& Cell) const {
+		const Engine::FEscapeGridCell* Data{GetCell(Cell)};
 
-		return Cell != nullptr ? Cell->mFlow : FVector{};
+		return Data != nullptr ? Data->mFlow : FVector{};
 	}
 
 	FVector AEscapeGrid::GetFlowAt(const FVector& Location) const {
-		Int32 X{};
-		Int32 Y{};
+		Engine::FEscapeCellIndex Cell{};
 
-		return WorldToCell(Location, X, Y) ? GetCellFlow(X, Y) : FVector{};
+		return WorldToCell(Location, Cell) ? GetCellFlow(Cell) : FVector{};
 	}
 
 	bool AEscapeGrid::HasCells() const {
 		return !mCells.empty();
 	}
 
-	bool AEscapeGrid::IsValidCell(Int32 X, Int32 Y) const {
-		return X >= 0 && Y >= 0 && X < mGridWidth && Y < mGridHeight && ToIndex(X, Y) < mCells.size();
+	bool AEscapeGrid::IsValidCell(const Engine::FEscapeCellIndex& Cell) const {
+		return Cell.mX >= 0 && Cell.mY >= 0 && Cell.mZ >= 0 && Cell.mX < mGridWidth && Cell.mY < mGridHeight && Cell.mZ < mGridDepth && ToIndex(Cell) < mCells.size();
 	}
 
-	const Engine::FEscapeGridCell* AEscapeGrid::GetCell(Int32 X, Int32 Y) const {
-		return IsValidCell(X, Y) ? &mCells[ToIndex(X, Y)] : nullptr;
+	const Engine::FEscapeGridCell* AEscapeGrid::GetCell(const Engine::FEscapeCellIndex& Cell) const {
+		return IsValidCell(Cell) ? &mCells[ToIndex(Cell)] : nullptr;
 	}
 
-	bool AEscapeGrid::WorldToCell(const FVector& Location, Int32& OutX, Int32& OutY) const {
-		OutX = static_cast<Int32>(std::floor((Location.x - mGridOrigin.x) / mCellSize));
-		OutY = static_cast<Int32>(std::floor((Location.y - mGridOrigin.y) / mCellSize));
+	bool AEscapeGrid::WorldToCell(const FVector& Location, Engine::FEscapeCellIndex& OutCell) const {
+		// 발이 바닥면에 딱 붙어 있어도 아래층으로 내려가지 않도록 여유를 더함
+		OutCell.mX = static_cast<Int32>(std::floor((Location.x - mGridOrigin.x) / mCellSize));
+		OutCell.mY = static_cast<Int32>(std::floor((Location.y - mGridOrigin.y) / mCellSize));
+		OutCell.mZ = static_cast<Int32>(std::floor((Location.z - mGridOrigin.z + LayerTolerance) / mLayerHeight));
 
-		return IsValidCell(OutX, OutY);
+		// 바닥 없는 칸이면 바로 아래 칸 바닥에 서 있는지 봄(계단 꼭대기 근처는 발이 위층 칸에 걸침)
+		const Engine::FEscapeGridCell* Cell{GetCell(OutCell)};
+
+		if (Cell == nullptr || (!Cell->mSolid && !Cell->mWalkable)) {
+			const Engine::FEscapeCellIndex Below{OutCell.mX, OutCell.mY, OutCell.mZ - 1};
+			const Engine::FEscapeGridCell* BelowCell{GetCell(Below)};
+
+			if (BelowCell != nullptr && BelowCell->mWalkable && Location.z - GetFloorHeight(Below, Location.x, Location.y) <= mLayerHeight * FootSnapRatio) {
+				OutCell = Below;
+			}
+		}
+
+		return IsValidCell(OutCell);
 	}
 
-	FVector AEscapeGrid::GetCellCenter(Int32 X, Int32 Y) const {
-		const Engine::FEscapeGridCell* Cell{GetCell(X, Y)};
+	FVector AEscapeGrid::GetCellCenter(const Engine::FEscapeCellIndex& Cell) const {
+		const Engine::FEscapeGridCell* Data{GetCell(Cell)};
+		const float Z{Data != nullptr && Data->mWalkable ? Data->mHeight : GetLayerBottom(Cell.mZ)};
 
-		return FVector{mGridOrigin.x + (static_cast<float>(X) + 0.5f) * mCellSize, mGridOrigin.y + (static_cast<float>(Y) + 0.5f) * mCellSize, Cell != nullptr ? Cell->mHeight : 0.0f};
+		return FVector{mGridOrigin.x + (static_cast<float>(Cell.mX) + 0.5f) * mCellSize, mGridOrigin.y + (static_cast<float>(Cell.mY) + 0.5f) * mCellSize, Z};
 	}
 
-	bool AEscapeGrid::FindBestCell(const FVector& FootLocation, float MaxDistance, Int32& OutX, Int32& OutY) const {
+	float AEscapeGrid::GetFloorHeight(const Engine::FEscapeCellIndex& Cell, float X, float Y) const {
+		const Engine::FEscapeGridCell* Data{GetCell(Cell)};
+
+		if (Data == nullptr || !Data->mWalkable) {
+			return GetLayerBottom(Cell.mZ);
+		}
+
+		if (!Data->mStairs) {
+			return Data->mHeight;
+		}
+
+		// 올라가는 방향 축으로 칸 중심에서 떨어진 비율(-0.5 ~ 0.5)만큼 오름
+		const FVector Center{GetCellCenter(Cell)};
+		const FVector Rise{Engine::EscapeDirection::ToVector(Data->mRiseDirection)};
+		const float Ratio{std::clamp(((X - Center.x) * Rise.x + (Y - Center.y) * Rise.y) / mCellSize, -0.5f, 0.5f)};
+
+		return Data->mHeight + Data->mRise * Ratio;
+	}
+
+	bool AEscapeGrid::QueryNeighborhood(const FVector& Location, Engine::ECrowdHeading Heading, Engine::FEscapeNeighborhood& Out) const {
+		Out = {};
+
+		if (mCells.empty()) {
+			return false;
+		}
+
+		// 격자 밖이어도 칸 번호는 계산되어 있어 이웃(대부분 비어 있음)을 그대로 구할 수 있음
+		Engine::FEscapeCellIndex Current{};
+		WorldToCell(Location, Current);
+
+		const Engine::EEscapeDirection Moving{ToEscapeDirection(Heading)};
+		Out.mCurrent = MakeTileInfo(Current, ClassifyCell(Current, Moving, false));
+
+		NeighborSlot(Out, Engine::EEscapeNeighbor::East) = QueryHorizontalNeighbor(Current, Engine::EEscapeDirection::East);
+		NeighborSlot(Out, Engine::EEscapeNeighbor::West) = QueryHorizontalNeighbor(Current, Engine::EEscapeDirection::West);
+		NeighborSlot(Out, Engine::EEscapeNeighbor::North) = QueryHorizontalNeighbor(Current, Engine::EEscapeDirection::North);
+		NeighborSlot(Out, Engine::EEscapeNeighbor::South) = QueryHorizontalNeighbor(Current, Engine::EEscapeDirection::South);
+
+		// 위: 위 칸이 막혔거나 위 칸에 바닥(= 머리 위 지형)이 있으면 천장
+		const Engine::FEscapeCellIndex Above{Current.mX, Current.mY, Current.mZ + 1};
+		const Engine::FEscapeGridCell* AboveCell{GetCell(Above)};
+		NeighborSlot(Out, Engine::EEscapeNeighbor::Up) = AboveCell != nullptr && (AboveCell->mSolid || AboveCell->mWalkable)
+			? MakeWallInfo(Above, Current)
+			: MakeTileInfo(Above, Engine::EEscapeTileType::Empty);
+
+		// 아래: 아래 칸을 그대로 봄. 0층 아래는 격자 밖이지만, 현재 칸에 바닥이 있으면 받쳐 주는 지형이 있다고 봄
+		const Engine::FEscapeCellIndex Below{Current.mX, Current.mY, Current.mZ - 1};
+		Engine::FEscapeTileInfo& Down{NeighborSlot(Out, Engine::EEscapeNeighbor::Down)};
+
+		if (IsValidCell(Below)) {
+			const Engine::EEscapeTileType Type{ClassifyCell(Below, Moving, false)};
+			Down = Type == Engine::EEscapeTileType::Wall ? MakeWallInfo(Below, Current) : MakeTileInfo(Below, Type);
+		} else {
+			const Engine::FEscapeGridCell* CurrentCell{GetCell(Current)};
+			Down = CurrentCell != nullptr && CurrentCell->mWalkable ? MakeWallInfo(Below, Current) : MakeTileInfo(Below, Engine::EEscapeTileType::Empty);
+		}
+
+		return true;
+	}
+
+	bool AEscapeGrid::FindBestCell(const FVector& FootLocation, float MaxDistance, Engine::FEscapeCellIndex& OutCell) const {
 		if (!std::isfinite(MaxDistance) || MaxDistance < 0.0f || mCells.empty()) {
 			return false;
 		}
@@ -209,22 +495,24 @@ namespace Engine {
 
 		for (Int32 Y{CenterY - Radius}; Y <= CenterY + Radius; ++Y) {
 			for (Int32 X{CenterX - Radius}; X <= CenterX + Radius; ++X) {
-				const Engine::FEscapeGridCell* Cell{GetCell(X, Y)};
+				for (Int32 Z{}; Z < mGridDepth; ++Z) {
+					const Engine::FEscapeCellIndex Index{X, Y, Z};
+					const Engine::FEscapeGridCell* Cell{GetCell(Index)};
 
-				if (Cell == nullptr || !Cell->mWalkable || std::fabs(Cell->mHeight - FootLocation.z) > mMaxStepHeight) {
-					continue;
-				}
+					if (Cell == nullptr || !Cell->mWalkable || std::fabs(Cell->mHeight - FootLocation.z) > mMaxStepHeight) {
+						continue;
+					}
 
-				const FVector Center{GetCellCenter(X, Y)};
-				const float DX{Center.x - FootLocation.x};
-				const float DY{Center.y - FootLocation.y};
-				const float DistanceSquared{DX * DX + DY * DY};
+					const FVector Center{GetCellCenter(Index)};
+					const float DX{Center.x - FootLocation.x};
+					const float DY{Center.y - FootLocation.y};
+					const float DistanceSquared{DX * DX + DY * DY};
 
-				if (DistanceSquared <= BestDistanceSquared) {
-					BestDistanceSquared = DistanceSquared;
-					OutX = X;
-					OutY = Y;
-					Found = true;
+					if (DistanceSquared <= BestDistanceSquared) {
+						BestDistanceSquared = DistanceSquared;
+						OutCell = Index;
+						Found = true;
+					}
 				}
 			}
 		}
@@ -232,35 +520,35 @@ namespace Engine {
 		return Found;
 	}
 
-	Engine::EEscapeCommand AEscapeGrid::GetCommand(Int32 X, Int32 Y) const {
-		const Engine::FEscapeGridCell* Cell{GetCell(X, Y)};
+	Engine::EEscapeCommand AEscapeGrid::GetCommand(const Engine::FEscapeCellIndex& Cell) const {
+		const Engine::FEscapeGridCell* Data{GetCell(Cell)};
 
-		return Cell != nullptr ? Cell->mCommand : Engine::EEscapeCommand::None;
+		return Data != nullptr ? Data->mCommand : Engine::EEscapeCommand::None;
 	}
 
-	Engine::EEscapeDirection AEscapeGrid::GetCommandDirection(Int32 X, Int32 Y) const {
-		const Engine::FEscapeGridCell* Cell{GetCell(X, Y)};
+	Engine::EEscapeDirection AEscapeGrid::GetCommandDirection(const Engine::FEscapeCellIndex& Cell) const {
+		const Engine::FEscapeGridCell* Data{GetCell(Cell)};
 
-		return Cell != nullptr ? Cell->mDirection : Engine::EEscapeDirection::None;
+		return Data != nullptr ? Data->mDirection : Engine::EEscapeDirection::None;
 	}
 
-	bool AEscapeGrid::CanPlaceCommand(Int32 X, Int32 Y) const {
-		const Engine::FEscapeGridCell* Cell{GetCell(X, Y)};
+	bool AEscapeGrid::CanPlaceCommand(const Engine::FEscapeCellIndex& Cell) const {
+		const Engine::FEscapeGridCell* Data{GetCell(Cell)};
 
-		if (Cell == nullptr || !Cell->mWalkable) {
+		if (Data == nullptr || !Data->mWalkable || Data->mStairs) {
 			return false;
 		}
 
 		// 이미 명령이 있는 칸은 덮어쓰기이므로 개수 제한에 걸리지 않음
-		return Cell->mCommand != Engine::EEscapeCommand::None || mMaxCommands <= 0 || mCommandCount < mMaxCommands;
+		return Data->mCommand != Engine::EEscapeCommand::None || mMaxCommands <= 0 || mCommandCount < mMaxCommands;
 	}
 
-	bool AEscapeGrid::PlaceCommand(Int32 X, Int32 Y, Engine::EEscapeCommand Command, Engine::EEscapeDirection Direction) {
-		if (!IsValidCommand(Command, Direction) || !CanPlaceCommand(X, Y)) {
+	bool AEscapeGrid::PlaceCommand(const Engine::FEscapeCellIndex& Index, Engine::EEscapeCommand Command, Engine::EEscapeDirection Direction) {
+		if (!IsValidCommand(Command, Direction) || !CanPlaceCommand(Index)) {
 			return false;
 		}
 
-		Engine::FEscapeGridCell& Cell{mCells[ToIndex(X, Y)]};
+		Engine::FEscapeGridCell& Cell{mCells[ToIndex(Index)]};
 
 		if (Cell.mCommand == Engine::EEscapeCommand::None) {
 			++mCommandCount;
@@ -273,18 +561,18 @@ namespace Engine {
 			SetArrowSlotCommand(Cell.mArrowSlot, Command);
 			SetArrowSlotDirection(Cell.mArrowSlot, Direction);
 		} else {
-			Cell.mArrowSlot = AcquireArrowSlot(X, Y, Command, Direction);
+			Cell.mArrowSlot = AcquireArrowSlot(Index, Command, Direction);
 		}
 
 		return true;
 	}
 
-	bool AEscapeGrid::RemoveCommand(Int32 X, Int32 Y) {
-		if (!IsValidCell(X, Y)) {
+	bool AEscapeGrid::RemoveCommand(const Engine::FEscapeCellIndex& Index) {
+		if (!IsValidCell(Index)) {
 			return false;
 		}
 
-		Engine::FEscapeGridCell& Cell{mCells[ToIndex(X, Y)]};
+		Engine::FEscapeGridCell& Cell{mCells[ToIndex(Index)]};
 
 		if (Cell.mCommand == Engine::EEscapeCommand::None) {
 			return false;
@@ -316,17 +604,16 @@ namespace Engine {
 		return mCommandCount;
 	}
 
-	bool AEscapeGrid::BeginPreview(Int32 X, Int32 Y, Engine::EEscapeCommand Command, Engine::EEscapeDirection Direction) {
+	bool AEscapeGrid::BeginPreview(const Engine::FEscapeCellIndex& Cell, Engine::EEscapeCommand Command, Engine::EEscapeDirection Direction) {
 		CancelPreview();
 
 		// 점프 계열 미리보기도 방향을 들고 있어, 미리보기 중 Turn 으로 바꾸면 그 방향을 그대로 씀
-		if (Command == Engine::EEscapeCommand::None || Direction == Engine::EEscapeDirection::None || !CanPlaceCommand(X, Y)) {
+		if (Command == Engine::EEscapeCommand::None || Direction == Engine::EEscapeDirection::None || !CanPlaceCommand(Cell)) {
 			return false;
 		}
 
-		mPreviewSlot = AcquireArrowSlot(X, Y, Command, Direction);
-		mPreviewCellX = X;
-		mPreviewCellY = Y;
+		mPreviewSlot = AcquireArrowSlot(Cell, Command, Direction);
+		mPreviewCell = Cell;
 
 		return mPreviewSlot >= 0;
 	}
@@ -365,13 +652,13 @@ namespace Engine {
 		const Engine::EEscapeDirection Direction{mArrowSlots[static_cast<Index_t>(Slot)].mDirection};
 		mPreviewSlot = -1;
 
-		if (!IsValidCommand(Command, Direction) || !CanPlaceCommand(mPreviewCellX, mPreviewCellY)) {
+		if (!IsValidCommand(Command, Direction) || !CanPlaceCommand(mPreviewCell)) {
 			ReleaseArrowSlot(Slot);
 
 			return false;
 		}
 
-		Engine::FEscapeGridCell& Cell{mCells[ToIndex(mPreviewCellX, mPreviewCellY)]};
+		Engine::FEscapeGridCell& Cell{mCells[ToIndex(mPreviewCell)]};
 
 		if (Cell.mCommand == Engine::EEscapeCommand::None) {
 			++mCommandCount;
@@ -447,6 +734,34 @@ namespace Engine {
 		}
 
 		mGridHeight = Height;
+
+		return true;
+	}
+
+	Int32 AEscapeGrid::GetGridDepth() const {
+		return mGridDepth;
+	}
+
+	bool AEscapeGrid::SetGridDepth(Int32 Depth) {
+		if (Depth <= 0 || Depth > 256) {
+			return false;
+		}
+
+		mGridDepth = Depth;
+
+		return true;
+	}
+
+	float AEscapeGrid::GetLayerHeight() const {
+		return mLayerHeight;
+	}
+
+	bool AEscapeGrid::SetLayerHeight(float Height) {
+		if (!std::isfinite(Height) || Height <= 0.01f) {
+			return false;
+		}
+
+		mLayerHeight = Height;
 
 		return true;
 	}
@@ -531,20 +846,6 @@ namespace Engine {
 		return true;
 	}
 
-	float AEscapeGrid::GetScanTopZ() const {
-		return mScanTopZ;
-	}
-
-	bool AEscapeGrid::SetScanTopZ(float Z) {
-		if (!std::isfinite(Z)) {
-			return false;
-		}
-
-		mScanTopZ = Z;
-
-		return true;
-	}
-
 	float AEscapeGrid::GetArrowHeightOffset() const {
 		return mArrowHeightOffset;
 	}
@@ -573,57 +874,155 @@ namespace Engine {
 		return true;
 	}
 
-	Index_t AEscapeGrid::ToIndex(Int32 X, Int32 Y) const {
-		return static_cast<Index_t>(Y) * static_cast<Index_t>(mGridWidth) + static_cast<Index_t>(X);
+	Index_t AEscapeGrid::ToIndex(const Engine::FEscapeCellIndex& Cell) const {
+		const Index_t Layer{static_cast<Index_t>(Cell.mZ) * static_cast<Index_t>(mGridHeight) + static_cast<Index_t>(Cell.mY)};
+
+		return Layer * static_cast<Index_t>(mGridWidth) + static_cast<Index_t>(Cell.mX);
 	}
 
-	void AEscapeGrid::ScanCell(Int32 X, Int32 Y, Engine::FEscapeGridCell& Cell) const {
-		Cell = {};
-
-		const Engine::UWorld* World{GetWorld()};
-
-		if (World == nullptr) {
-			return;
-		}
-
-		// 위에서 아래로 쏜 광선이 처음 만나는 지형을 찾음. UWorld::Raycast 는 모든 프리미티브에 맞으므로 직접 돌며
-		// 캐릭터(폰), 트리거 셰이프(체크포인트, 레벨 전환 볼륨의 박스 등), 격자 자신(화살표 파티클)은 건너뜀
-		const FRay Ray{FVector{mGridOrigin.x + (static_cast<float>(X) + 0.5f) * mCellSize, mGridOrigin.y + (static_cast<float>(Y) + 0.5f) * mCellSize, mScanTopZ}, FVector{0.0f, 0.0f, -1.0f}};
-		float Closest{std::numeric_limits<float>::max()};
-		bool Found{};
-
-		for (Engine::ULevel* Level : World->GetActiveLevels()) {
-			if (Level == nullptr) {
-				continue;
-			}
-
-			for (const auto& Actor : Level->GetActors()) {
-				if (Actor == nullptr || Actor->IsPendingDestroy() || Actor.get() == this || CoreUObject::Cast<Engine::APawn>(Actor.get()) != nullptr) {
-					continue;
-				}
-
-				for (const auto& Component : Actor->GetComponents()) {
-					Engine::UPrimitiveComponent* Primitive{CoreUObject::Cast<Engine::UPrimitiveComponent>(Component.get())};
-
-					if (Primitive == nullptr || CoreUObject::Cast<Engine::UShapeComponent>(Primitive) != nullptr) {
-						continue;
-					}
-
-					if (Engine::RaycastMesh(&Primitive->GetMeshData(), Primitive->GetWorldMatrix(), Ray, Closest)) {
-						Found = true;
-					}
-				}
-			}
-		}
-
-		if (Found) {
-			Cell.mWalkable = true;
-			Cell.mHeight = mScanTopZ - Closest;
-		}
+	float AEscapeGrid::GetLayerBottom(Int32 Z) const {
+		return mGridOrigin.z + static_cast<float>(Z) * mLayerHeight;
 	}
 
-	Int32 AEscapeGrid::AcquireArrowSlot(Int32 X, Int32 Y, Engine::EEscapeCommand Command, Engine::EEscapeDirection Direction) {
-		if (!IsValidCell(X, Y) || Command == Engine::EEscapeCommand::None) {
+	Engine::EEscapeTileType AEscapeGrid::ClassifyCell(const Engine::FEscapeCellIndex& Cell, Engine::EEscapeDirection Moving, bool SideStairsIsWall) const {
+		const Engine::FEscapeGridCell* Data{GetCell(Cell)};
+
+		if (Data == nullptr) {
+			return Engine::EEscapeTileType::Empty;
+		}
+
+		if (Data->mSolid) {
+			return Engine::EEscapeTileType::Wall;
+		}
+
+		if (!Data->mWalkable) {
+			return Engine::EEscapeTileType::Empty;
+		}
+
+		switch (Data->mCommand) {
+		case Engine::EEscapeCommand::Turn:
+			return ToArrowTileType(Data->mDirection);
+		case Engine::EEscapeCommand::Jump:
+			return Engine::EEscapeTileType::Jump;
+		case Engine::EEscapeCommand::HighJump:
+			return Engine::EEscapeTileType::HighJump;
+		default:
+			break;
+		}
+
+		if (Data->mStairs) {
+			if (Moving == Data->mRiseDirection) {
+				return Engine::EEscapeTileType::StairsUp;
+			}
+
+			if (Moving == Opposite(Data->mRiseDirection)) {
+				return Engine::EEscapeTileType::StairsDown;
+			}
+
+			// 계단을 옆에서 들어가면 옆면에 막힘. 계단 위에서 옆을 보고 있으면 오르는 계단으로 돌려주고 방향은 Transform 회전으로 알림
+			return SideStairsIsWall ? Engine::EEscapeTileType::Wall : Engine::EEscapeTileType::StairsUp;
+		}
+
+		return Engine::EEscapeTileType::Flat;
+	}
+
+	Engine::FEscapeTileInfo AEscapeGrid::MakeTileInfo(const Engine::FEscapeCellIndex& Cell, Engine::EEscapeTileType Type) const {
+		Engine::FEscapeTileInfo Info{};
+		Info.mType = Type;
+		Info.mCell = Cell;
+
+		const FVector Scale{mCellSize, mCellSize, mLayerHeight};
+		const float CenterX{mGridOrigin.x + (static_cast<float>(Cell.mX) + 0.5f) * mCellSize};
+		const float CenterY{mGridOrigin.y + (static_cast<float>(Cell.mY) + 0.5f) * mCellSize};
+		const Engine::FEscapeGridCell* Data{GetCell(Cell)};
+
+		// 비어 있거나 막힌 칸은 칸 중심
+		if (Data == nullptr || !Data->mWalkable || Type == Engine::EEscapeTileType::Empty || Type == Engine::EEscapeTileType::Wall) {
+			const FVector Location{CenterX, CenterY, GetLayerBottom(Cell.mZ) + mLayerHeight * 0.5f};
+			Info.mTransform = FTransform{Location, FQuat{FRotator{0.0f, 0.0f, 0.0f}}, Scale};
+
+			return Info;
+		}
+
+		float Yaw{};
+
+		if (Data->mStairs) {
+			Yaw = Engine::EscapeDirection::ToYaw(Data->mRiseDirection);
+		} else if (Data->mCommand == Engine::EEscapeCommand::Turn) {
+			Yaw = Engine::EscapeDirection::ToYaw(Data->mDirection);
+		}
+
+		Info.mTransform = FTransform{FVector{CenterX, CenterY, Data->mHeight}, FQuat{FRotator{0.0f, Yaw, 0.0f}}, Scale};
+
+		return Info;
+	}
+
+	Engine::FEscapeTileInfo AEscapeGrid::MakeWallInfo(const Engine::FEscapeCellIndex& Cell, const Engine::FEscapeCellIndex& From) const {
+		Engine::FEscapeTileInfo Info{};
+		Info.mType = Engine::EEscapeTileType::Wall;
+		Info.mCell = Cell;
+
+		const Int32 DX{Cell.mX - From.mX};
+		const Int32 DY{Cell.mY - From.mY};
+		const Int32 DZ{Cell.mZ - From.mZ};
+		const FVector Center{mGridOrigin.x + (static_cast<float>(Cell.mX) + 0.5f) * mCellSize, mGridOrigin.y + (static_cast<float>(Cell.mY) + 0.5f) * mCellSize,
+			GetLayerBottom(Cell.mZ) + mLayerHeight * 0.5f};
+		FVector Location{Center};
+		FRotator Rotation{0.0f, 0.0f, 0.0f};
+
+		if (DX != 0 || DY != 0) {
+			// 옆 벽: From 쪽 옆면 중심, 앞이 From 쪽 수평 방향
+			Location = Center - FVector{static_cast<float>(DX) * mCellSize * 0.5f, static_cast<float>(DY) * mCellSize * 0.5f, 0.0f};
+			Rotation = FRotator{0.0f, std::atan2(static_cast<float>(-DY), static_cast<float>(-DX)) * 180.0f / 3.14159265358979323846f, 0.0f};
+		} else if (DZ > 0) {
+			// 천장: 아랫면 중심, 앞이 아래
+			Location = Center - FVector{0.0f, 0.0f, mLayerHeight * 0.5f};
+			Rotation = FRotator{-90.0f, 0.0f, 0.0f};
+		} else if (DZ < 0) {
+			// 받쳐 주는 지형: 윗면 중심, 앞이 위
+			Location = Center + FVector{0.0f, 0.0f, mLayerHeight * 0.5f};
+			Rotation = FRotator{90.0f, 0.0f, 0.0f};
+		}
+
+		Info.mTransform = FTransform{Location, FQuat{Rotation}, FVector{mCellSize, mCellSize, mLayerHeight}};
+
+		return Info;
+	}
+
+	Engine::FEscapeTileInfo AEscapeGrid::QueryHorizontalNeighbor(const Engine::FEscapeCellIndex& Current, Engine::EEscapeDirection Direction) const {
+		Int32 DX{};
+		Int32 DY{};
+		Engine::EscapeDirection::ToCellOffset(Direction, DX, DY);
+
+		Engine::FEscapeCellIndex Target{Current.mX + DX, Current.mY + DY, Current.mZ};
+
+		// 올라가는 계단의 끝은 한 층 위 칸으로 이어짐
+		if (const Engine::FEscapeGridCell* CurrentCell{GetCell(Current)};
+			CurrentCell != nullptr && CurrentCell->mWalkable && CurrentCell->mStairs && CurrentCell->mRiseDirection == Direction) {
+			++Target.mZ;
+		}
+
+		const Engine::EEscapeTileType Type{ClassifyCell(Target, Direction, true)};
+
+		if (Type == Engine::EEscapeTileType::Wall) {
+			return MakeWallInfo(Target, Current);
+		}
+
+		// 내려가는 계단은 위층에서 보면 칸이 비어 있으므로, 바로 아래 칸이 이쪽으로 올라오는 계단이면 그 계단으로 이어줌
+		if (Type == Engine::EEscapeTileType::Empty) {
+			const Engine::FEscapeCellIndex Below{Target.mX, Target.mY, Target.mZ - 1};
+			const Engine::FEscapeGridCell* BelowCell{GetCell(Below)};
+
+			if (BelowCell != nullptr && BelowCell->mWalkable && BelowCell->mStairs && BelowCell->mRiseDirection == Opposite(Direction)) {
+				return MakeTileInfo(Below, Engine::EEscapeTileType::StairsDown);
+			}
+		}
+
+		return MakeTileInfo(Target, Type);
+	}
+
+	Int32 AEscapeGrid::AcquireArrowSlot(const Engine::FEscapeCellIndex& Cell, Engine::EEscapeCommand Command, Engine::EEscapeDirection Direction) {
+		if (!IsValidCell(Cell) || Command == Engine::EEscapeCommand::None) {
 			return -1;
 		}
 
@@ -656,7 +1055,7 @@ namespace Engine {
 
 		Engine::FEscapeArrowSlot& Slot{mArrowSlots[static_cast<Index_t>(Index)]};
 		Slot.mInUse = true;
-		Slot.mFloorCenter = GetCellCenter(X, Y);
+		Slot.mFloorCenter = GetCellCenter(Cell);
 		Slot.mCommand = Command;
 		Slot.mDirection = Direction;
 		Slot.mAppearElapsed = 0.0f;

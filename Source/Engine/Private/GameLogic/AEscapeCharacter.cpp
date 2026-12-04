@@ -131,21 +131,20 @@ namespace Engine {
 		// 이전 미리보기가 남아 있으면 확정하지 않고 새로 시작
 		Grid->CancelPreview();
 
-		Int32 X{};
-		Int32 Y{};
+		Engine::FEscapeCellIndex Cell{};
 
-		if (!Grid->FindBestCell(GetFootLocation(), mMaxArrowPlaceDistance, X, Y)) {
+		if (!Grid->FindBestCell(GetFootLocation(), mMaxArrowPlaceDistance, Cell)) {
 			return;
 		}
 
 		// 명령이 있는 칸이면 해제
-		if (Grid->GetCommand(X, Y) != Engine::EEscapeCommand::None) {
-			Grid->RemoveCommand(X, Y);
+		if (Grid->GetCommand(Cell) != Engine::EEscapeCommand::None) {
+			Grid->RemoveCommand(Cell);
 
 			return;
 		}
 
-		if (!Grid->CanPlaceCommand(X, Y)) {
+		if (!Grid->CanPlaceCommand(Cell)) {
 			return;
 		}
 
@@ -157,7 +156,7 @@ namespace Engine {
 			Direction = Engine::EEscapeDirection::North;
 		}
 
-		Grid->BeginPreview(X, Y, mSelectedCommand, Direction);
+		Grid->BeginPreview(Cell, mSelectedCommand, Direction);
 	}
 
 	void AEscapeCharacter::HandleArrowDirectionInput(const Core::FInput& Input) {

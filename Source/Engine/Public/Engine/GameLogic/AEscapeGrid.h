@@ -1,10 +1,12 @@
 #pragma once
 
+#include "Core/Math/FTransform.h"
 #include "Core/Math/FVector.h"
 #include "Core/ReflectionMacros.h"
 #include "Core/Types.h"
 #include "CoreUObject/TObjectRef.h"
 #include "Engine/AActor.h"
+#include "Engine/Crowd/CrowdTypes.h"
 #include "Engine/GameLogic/EEscapeCommand.h"
 #include "Engine/GameLogic/EEscapeDirection.h"
 #include "AEscapeGrid.generated.h"
@@ -13,13 +15,84 @@ namespace Engine {
 
 	class UParticleSystemComponent;
 
-	// 격자 한 칸의 런타임 데이터
+	// 복셀 칸 번호. X = 동(+X), Y = 북(+Y), Z = 층(위로 증가)
+	struct FEscapeCellIndex {
+		Int32 mX{};
+		Int32 mY{};
+		Int32 mZ{};
+
+		bool operator==(const FEscapeCellIndex& Other) const {
+			return mX == Other.mX && mY == Other.mY && mZ == Other.mZ;
+		}
+	};
+
+	// 칸을 보는 쪽에서 본 발판 종류
+	enum class EEscapeTileType : Uint8 {
+		// 발 디딜 곳이 없음(낭떠러지). 격자 밖도 여기에 해당
+		Empty,
+		// 지형으로 막혀 들어갈 수 없음. 위쪽이면 천장, 아래쪽이면 받쳐 주는 지형
+		Wall,
+		Flat,
+		// 보는 쪽 진행 방향으로 올라가는/내려가는 계단
+		StairsUp,
+		StairsDown,
+		Jump,
+		HighJump,
+		ArrowEast,
+		ArrowWest,
+		ArrowSouth,
+		ArrowNorth,
+	};
+
+	// 현재 칸 기준 이웃 칸 방향
+	enum class EEscapeNeighbor : Uint8 {
+		East,
+		West,
+		North,
+		South,
+		Up,
+		Down,
+		Count,
+	};
+
+	// 칸 하나의 조회 결과
+	struct FEscapeTileInfo {
+		Engine::EEscapeTileType mType{Engine::EEscapeTileType::Empty};
+
+		// 발판: 위치 = 바닥 중심, 회전 = 화살표 방향 또는 계단이 올라가는 방향(그 외 0)
+		// 벽: 위치 = 현재 칸과 맞닿은 면의 중심, 회전 = 앞(+X)이 현재 칸 쪽을 향함
+		// 비어 있음: 위치 = 칸 중심
+		// 스케일은 모두 칸 크기 (CellSize, CellSize, LayerHeight)
+		FTransform mTransform{};
+
+		Engine::FEscapeCellIndex mCell{};
+	};
+
+	// 엔티티 위치 기준 현재 칸과 6방향 이웃 칸
+	struct FEscapeNeighborhood {
+		Engine::FEscapeTileInfo mCurrent{};
+		Engine::FEscapeTileInfo mNeighbors[static_cast<Uint8>(Engine::EEscapeNeighbor::Count)]{};
+
+		const Engine::FEscapeTileInfo& Get(Engine::EEscapeNeighbor Neighbor) const {
+			return mNeighbors[static_cast<Uint8>(Neighbor)];
+		}
+	};
+
+	// 복셀 격자 한 칸의 런타임 데이터
 	struct FEscapeGridCell {
-		// 위에서 내려 쏜 레이캐스트가 바닥에 맞았는지
+		// 지형이 칸을 위까지 채워 들어갈 수 없음
+		bool mSolid{};
+
+		// 막히지 않았고 칸 안(바닥면 포함)에 디딜 바닥이 있음
 		bool mWalkable{};
 
-		// 바닥 윗면 높이(m)
+		// 칸 중심의 바닥 높이(m). 계단은 칸 가운데 높이
 		float mHeight{};
+
+		// 계단이면 올라가는 방향과 칸 한 변을 지나며 오르는 높이(m)
+		bool mStairs{};
+		Engine::EEscapeDirection mRiseDirection{Engine::EEscapeDirection::None};
+		float mRise{};
 
 		// 이 칸 위의 사람을 미는 수평 흐름 속도(m/s). 컨베이어가 없으면 영벡터
 		FVector mFlow{};
@@ -71,35 +144,43 @@ namespace Engine {
 
 		// 지형을 읽어 칸 배열이 만들어졌는지(플레이 중)
 		bool HasCells() const;
-		bool IsValidCell(Int32 X, Int32 Y) const;
-		const Engine::FEscapeGridCell* GetCell(Int32 X, Int32 Y) const;
+		bool IsValidCell(const Engine::FEscapeCellIndex& Cell) const;
+		const Engine::FEscapeGridCell* GetCell(const Engine::FEscapeCellIndex& Cell) const;
 
-		// 월드 위치가 속한 칸. 격자 밖이면 false
-		bool WorldToCell(const FVector& Location, Int32& OutX, Int32& OutY) const;
+		// 발 위치가 서 있는 칸. 발 높이가 속한 층을 쓰되, 그 칸에 바닥이 없고 바로 아래 칸 바닥이 발과 가까우면(계단 꼭대기 등) 아래 칸.
+		// 격자 밖이면 false 이지만 OutCell 에는 계산한 번호가 들어 있음
+		bool WorldToCell(const FVector& Location, Engine::FEscapeCellIndex& OutCell) const;
 
-		// 칸 중심의 바닥 윗면 위치
-		FVector GetCellCenter(Int32 X, Int32 Y) const;
+		// 칸 중심의 바닥 위치. 바닥이 없으면 칸 바닥면 높이
+		FVector GetCellCenter(const Engine::FEscapeCellIndex& Cell) const;
+
+		// 칸 안 수평 위치(X, Y)의 바닥 높이. 계단은 올라가는 방향으로 보간
+		float GetFloorHeight(const Engine::FEscapeCellIndex& Cell, float X, float Y) const;
 
 		// 칸의 흐름 속도(m/s, 수평). 컨베이어가 없거나 격자 밖이면 영벡터. 군중과 플레이어가 이동에 더함
-		FVector GetCellFlow(Int32 X, Int32 Y) const;
-		// 월드 위치가 속한 칸의 흐름 속도
+		FVector GetCellFlow(const Engine::FEscapeCellIndex& Cell) const;
+		// 월드 위치가 서 있는 칸의 흐름 속도
 		FVector GetFlowAt(const FVector& Location) const;
 
-		// 발 위치에서 수평 거리 MaxDistance 이내, 높이 차 MaxStepHeight 이내의 가장 가까운 걷기 가능 칸
-		bool FindBestCell(const FVector& FootLocation, float MaxDistance, Int32& OutX, Int32& OutY) const;
+		// 엔티티 위치와 진행 방향으로 현재 칸과 6방향 이웃 칸의 발판 종류와 Transform 을 구함.
+		// 계단의 올라감/내려감은 현재 칸은 Heading, 이웃 칸은 그 이웃으로 가는 방향 기준. 칸 배열이 없으면 false
+		bool QueryNeighborhood(const FVector& Location, Engine::ECrowdHeading Heading, Engine::FEscapeNeighborhood& Out) const;
 
-		// 명령 조회/배치/해제. Direction 은 Turn 에서만 쓰고 점프 계열은 무시
-		Engine::EEscapeCommand GetCommand(Int32 X, Int32 Y) const;
-		Engine::EEscapeDirection GetCommandDirection(Int32 X, Int32 Y) const;
-		bool CanPlaceCommand(Int32 X, Int32 Y) const;
-		bool PlaceCommand(Int32 X, Int32 Y, Engine::EEscapeCommand Command, Engine::EEscapeDirection Direction);
-		bool RemoveCommand(Int32 X, Int32 Y);
+		// 발 위치에서 수평 거리 MaxDistance 이내, 높이 차 MaxStepHeight 이내의 가장 가까운 걷기 가능 칸
+		bool FindBestCell(const FVector& FootLocation, float MaxDistance, Engine::FEscapeCellIndex& OutCell) const;
+
+		// 명령 조회/배치/해제. Direction 은 Turn 에서만 쓰고 점프 계열은 무시. 계단 칸에는 놓을 수 없음
+		Engine::EEscapeCommand GetCommand(const Engine::FEscapeCellIndex& Cell) const;
+		Engine::EEscapeDirection GetCommandDirection(const Engine::FEscapeCellIndex& Cell) const;
+		bool CanPlaceCommand(const Engine::FEscapeCellIndex& Cell) const;
+		bool PlaceCommand(const Engine::FEscapeCellIndex& Cell, Engine::EEscapeCommand Command, Engine::EEscapeDirection Direction);
+		bool RemoveCommand(const Engine::FEscapeCellIndex& Cell);
 		// 놓인 명령과 미리보기를 모두 지움
 		void ClearCommands();
 		Int32 GetCommandCount() const;
 
 		// 배치 미리보기. 한 번에 하나만 있으며, 확정하면 미리보기 파티클을 그대로 그 칸의 파티클로 넘겨 깜빡이지 않음
-		bool BeginPreview(Int32 X, Int32 Y, Engine::EEscapeCommand Command, Engine::EEscapeDirection Direction);
+		bool BeginPreview(const Engine::FEscapeCellIndex& Cell, Engine::EEscapeCommand Command, Engine::EEscapeDirection Direction);
 		bool HasPreview() const;
 		Engine::EEscapeCommand GetPreviewCommand() const;
 		void SetPreviewCommand(Engine::EEscapeCommand Command);
@@ -120,6 +201,12 @@ namespace Engine {
 		Int32 GetGridHeight() const;
 		bool SetGridHeight(Int32 Height);
 
+		Int32 GetGridDepth() const;
+		bool SetGridDepth(Int32 Depth);
+
+		float GetLayerHeight() const;
+		bool SetLayerHeight(float Height);
+
 		Int32 GetMaxCommands() const;
 		bool SetMaxCommands(Int32 MaxCommands);
 
@@ -130,13 +217,23 @@ namespace Engine {
 		bool SetArrowTemplatePath(const Core::FString& Path);
 
 	private:
-		Index_t ToIndex(Int32 X, Int32 Y) const;
-		void ScanCell(Int32 X, Int32 Y, Engine::FEscapeGridCell& Cell) const;
+		Index_t ToIndex(const Engine::FEscapeCellIndex& Cell) const;
+		// 층 Z 의 바닥면 높이
+		float GetLayerBottom(Int32 Z) const;
 		// 월드의 컨베이어가 덮는 칸에 흐름을 기록
 		void ApplyConveyors();
 
+		// 칸을 진행 방향 Moving 으로 들어가는 쪽에서 본 발판 종류. SideStairsIsWall 이면 계단 옆면은 벽으로 봄
+		Engine::EEscapeTileType ClassifyCell(const Engine::FEscapeCellIndex& Cell, Engine::EEscapeDirection Moving, bool SideStairsIsWall) const;
+		// 발판/비어 있음 칸의 조회 결과
+		Engine::FEscapeTileInfo MakeTileInfo(const Engine::FEscapeCellIndex& Cell, Engine::EEscapeTileType Type) const;
+		// From 칸에서 본 Wall 칸의 조회 결과. 맞닿은 면 중심에 두고 From 쪽을 향하게 함
+		Engine::FEscapeTileInfo MakeWallInfo(const Engine::FEscapeCellIndex& Cell, const Engine::FEscapeCellIndex& From) const;
+		// 현재 칸에서 수평 방향 Direction 으로 이웃한 칸. 계단 오르내림 보정 포함
+		Engine::FEscapeTileInfo QueryHorizontalNeighbor(const Engine::FEscapeCellIndex& Current, Engine::EEscapeDirection Direction) const;
+
 		// 빈 슬롯을 켜서 칸에 화살표를 띄움. 빈 슬롯이 없으면 컴포넌트를 하나 추가. 실패하면 -1
-		Int32 AcquireArrowSlot(Int32 X, Int32 Y, Engine::EEscapeCommand Command, Engine::EEscapeDirection Direction);
+		Int32 AcquireArrowSlot(const Engine::FEscapeCellIndex& Cell, Engine::EEscapeCommand Command, Engine::EEscapeDirection Direction);
 		// 파티클을 지우고 숨겨 빈 슬롯으로 되돌림
 		void ReleaseArrowSlot(Int32 Slot);
 		void SetArrowSlotDirection(Int32 Slot, Engine::EEscapeDirection Direction);
@@ -153,7 +250,7 @@ namespace Engine {
 		UPROPERTY(Edit, Serialize, Category = "Grid", Getter = GetCellSize, Setter = SetCellSize)
 		float mCellSize{4.0f};
 
-		// 칸 (0, 0) 의 남서쪽 모서리 월드 위치. Z 는 사용하지 않음
+		// 칸 (0, 0, 0) 의 남서쪽 아래 모서리 월드 위치. Z 는 0층 바닥면 높이
 		UPROPERTY(Edit, Serialize, Category = "Grid", Getter = GetGridOrigin, Setter = SetGridOrigin)
 		FVector mGridOrigin{};
 
@@ -163,9 +260,13 @@ namespace Engine {
 		UPROPERTY(Edit, Serialize, Category = "Grid", Getter = GetGridHeight, Setter = SetGridHeight)
 		Int32 mGridHeight{16};
 
-		// 지형을 읽을 때 레이캐스트를 시작하는 높이(m)
-		UPROPERTY(Edit, Serialize, Category = "Grid", Getter = GetScanTopZ, Setter = SetScanTopZ)
-		float mScanTopZ{100.0f};
+		// 층 수
+		UPROPERTY(Edit, Serialize, Category = "Grid", Getter = GetGridDepth, Setter = SetGridDepth)
+		Int32 mGridDepth{4};
+
+		// 한 층의 높이(m). 큐브와 계단 한 칸의 높이와 같아야 함
+		UPROPERTY(Edit, Serialize, Category = "Grid", Getter = GetLayerHeight, Setter = SetLayerHeight)
+		float mLayerHeight{2.0f};
 
 		// 칸을 고를 때 허용하는 발과 바닥의 높이 차(m)
 		UPROPERTY(Edit, Serialize, Category = "Grid", Getter = GetMaxStepHeight, Setter = SetMaxStepHeight)
@@ -203,13 +304,9 @@ namespace Engine {
 
 		// 미리보기 화살표 슬롯과 칸. 없으면 -1
 		Int32 mPreviewSlot{-1};
-		Int32 mPreviewCellX{};
-		Int32 mPreviewCellY{};
+		Engine::FEscapeCellIndex mPreviewCell{};
 
 	public:
-		float GetScanTopZ() const;
-		bool SetScanTopZ(float Z);
-
 		float GetArrowHeightOffset() const;
 		bool SetArrowHeightOffset(float Offset);
 
