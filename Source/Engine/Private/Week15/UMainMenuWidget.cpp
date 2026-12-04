@@ -46,7 +46,7 @@ namespace Engine {
 		const FVector4 TransparentColor{0.0f, 0.0f, 0.0f, 0.0f};
 
 		// Start 버튼으로 들어갈 게임 맵(콘텐츠 루트 기준 경로)
-		constexpr const char* GameScenePath{"Maps/FlowTest.masset"};
+		constexpr const char* GameScenePath{"Maps/FlowTest0.masset"};
 	}
 
 	UMainMenuWidget::UMainMenuWidget() = default;

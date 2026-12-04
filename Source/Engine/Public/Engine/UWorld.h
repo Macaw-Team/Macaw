@@ -255,6 +255,14 @@ namespace Engine {
         bool Input(const Core::FInput& Input, float DeltaTime);
 
         /**
+         * @brief 이번 프레임에 Input으로 받은 입력을 반환합니다.
+         * @return 입력의 비소유 주소이며, 이번 프레임에 받은 입력이 없으면 nullptr입니다.
+         * @note 액터 Tick, 월드 서브시스템 Tick에서 읽을 수 있고 월드 Tick이 끝나면 비웁니다.
+         *       게임 입력 차단 여부는 EInputRoute::Game으로 조회해 반영합니다.
+         */
+        const Core::FInput* GetFrameInput() const;
+
+        /**
          * @brief 실행 중인 월드의 카메라 관리자를 반환합니다.
          * @return 카메라 관리자의 비소유 주소이며, 실행 중이 아니면 nullptr입니다.
          * @note Game·PIE 월드의 BeginPlay에서 만들고 EndPlay에서 해제합니다.
@@ -637,6 +645,16 @@ namespace Engine {
          * @brief 뷰포트 입력을 전달할 액터의 비소유 객체 핸들입니다.
          */
         CoreUObject::TObjectRef<Engine::AActor> mInputTarget{};
+
+        /**
+         * @brief 이번 프레임에 받은 입력의 복사본입니다. 처음 입력을 받을 때 만들고 재사용합니다.
+         */
+        std::unique_ptr<Core::FInput> mFrameInput{};
+
+        /**
+         * @brief mFrameInput이 이번 프레임의 입력인지 나타냅니다.
+         */
+        bool mHasFrameInput{};
 
         /**
          * @brief 엔진이 발급한 이 월드의 비소유 식별자입니다.

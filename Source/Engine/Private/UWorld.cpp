@@ -1332,6 +1332,9 @@ namespace Engine {
 			mSubsystems.TickWorldSubsystems(DeltaTime.GetBase());
 		}
 
+		// 다음 프레임에 Input이 오지 않아도 지난 입력의 누름 전이가 반복되지 않도록 비웁니다.
+		mHasFrameInput = false;
+
 		return Ticked;
     }
 
@@ -1448,6 +1451,13 @@ namespace Engine {
             mLuaRuntime->SetFrameInput(Input);
         }
 
+        if (mFrameInput == nullptr) {
+            mFrameInput = std::make_unique<Core::FInput>();
+        }
+
+        *mFrameInput = Input;
+        mHasFrameInput = true;
+
 		if (Engine::APlayerController* Controller{GetFirstPlayerController()}) {
 			if (!Input.IsGameInputEnabled() || !Controller->HasBegunPlay()) {
 				return false;
@@ -1529,6 +1539,10 @@ namespace Engine {
         }
 
         return true;
+    }
+
+    const Core::FInput* Engine::UWorld::GetFrameInput() const {
+        return mHasFrameInput ? mFrameInput.get() : nullptr;
     }
 
     /**
