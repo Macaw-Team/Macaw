@@ -138,6 +138,7 @@ void FLevelEditorToolkit::RegisterTabs() {
     mTabs.RegisterWidget("Console", "Output Log", mConsoleWidget, EEditorDockRegion::Bottom, EEditorTabRole::Drawer, true, "Output Log###Console");
     mTabs.RegisterWidget("Sequencer", "Sequencer", mSequencerWidget);
     mTabs.RegisterWidget("AnimGraph", "Anim Graph", mAnimGraphWidget);
+    mTabs.RegisterWidget("Knobs", "Knobs", mKnobsWidget, EEditorDockRegion::Details, EEditorTabRole::Panel, true);
     mTabs.RegisterTabSpawner("Content", "Content Browser", [this]() {
         return std::make_unique<FContentBrowserWidget>(mContext, mPlatform, *mAssetCatalog, *mThumbnails, mUIScale, *mWorkspace, *mImports, *mAssetEditorSubsystem);
     },
@@ -151,11 +152,13 @@ void FLevelEditorToolkit::RegisterTabs() {
     mTabs.FindTab("Console")->SetIcon(EEditorIcon::Log);
     mTabs.FindTab("Sequencer")->SetIcon(EEditorIcon::Sequence);
     mTabs.FindTab("AnimGraph")->SetIcon(EEditorIcon::Component);
+    mTabs.FindTab("Knobs")->SetIcon(EEditorIcon::Settings);
     mTabs.FindTab("Content")->SetIcon(EEditorIcon::Folder);
     mTabs.SetDefaultVisible("PlaceActors", false);
 	mTabs.SetDefaultVisible("WorldPartition", false);
     mTabs.SetDefaultVisible("Sequencer", false);
     mTabs.SetDefaultVisible("AnimGraph", false);
+    mTabs.SetDefaultVisible("Knobs", false);
 }
 
 void FLevelEditorToolkit::ConnectServices() {
