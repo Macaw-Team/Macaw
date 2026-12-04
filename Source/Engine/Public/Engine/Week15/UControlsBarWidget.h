@@ -22,9 +22,18 @@ namespace Engine {
 		Count
 	};
 
-	// 조작법 항목 하나의 아이콘 줄들과 설명 글자이며 포인터는 위젯 트리가 소유한다
+	// 아이콘 묶음 하나의 줄들이며 포인터는 위젯 트리가 소유한다
+	struct FControlIconClusterWidgets {
+		Core::TArray<Core::TArray<Engine::UImage*>> mRows{};
+		// 아이콘 그림 좌우의 투명 여백이 아이콘 한 칸에서 차지하는 비율(한쪽)
+		float mSidePadding{};
+	};
+
+	// 조작법 항목 하나의 아이콘 묶음들, 묶음 사이의 "+" 글자, 설명 글자이며 포인터는 위젯 트리가 소유한다
 	struct FControlPromptWidgets {
-		Core::TArray<Core::TArray<Engine::UImage*>> mIconRows{};
+		Core::TArray<Engine::FControlIconClusterWidgets> mClusters{};
+		// 묶음이 N개면 N-1개
+		Core::TArray<Engine::UTextBlock*> mJoiners{};
 		Engine::UTextBlock* mLabel{};
 	};
 

@@ -9,12 +9,15 @@
 #include "CoreUObject/Reflection/Cast.h"
 #include "Engine/ACameraActor.h"
 #include "Engine/APlayerCameraManager.h"
+#include "Engine/APawn.h"
 #include "Engine/APlayerController.h"
+#include "Engine/Component/UBoxComponent.h"
 #include "Engine/Component/UCameraComponent.h"
 #include "Engine/Component/UStaticMeshComponent.h"
 #include "Engine/EPlayerInputMode.h"
 #include "Engine/EViewTargetBlendFunction.h"
 #include "Engine/FWorldContext.h"
+#include "Engine/GameLogic/AEscapeGoalVolume.h"
 #include "Engine/UGameInstance.h"
 #include "Engine/ULevel.h"
 #include "Engine/UWorld.h"
@@ -70,12 +73,37 @@ namespace Engine {
 		Engine::UWorldSubsystem::Deinitialize();
 	}
 
+	void UStageClearSubsystem::OnWorldBeginPlay() {
+		Engine::UWorldSubsystem::OnWorldBeginPlay();
+
+		const Engine::UWorld* World{GetWorld()};
+
+		if (World == nullptr) {
+			return;
+		}
+
+		for (const Engine::ULevel* Level : World->GetActiveLevels()) {
+			if (Level == nullptr) {
+				continue;
+			}
+
+			for (const auto& Actor : Level->GetActors()) {
+				const Engine::AEscapeGoalVolume* Goal{CoreUObject::Cast<Engine::AEscapeGoalVolume>(Actor.get())};
+
+				if (Engine::UBoxComponent* TriggerBox{Goal != nullptr ? Goal->GetTriggerBox() : nullptr}) {
+					// 구독은 어느 한쪽이 파괴되면 자동으로 빠지므로 따로 해제하지 않는다
+					TriggerBox->GetOnComponentBeginOverlap().AddDynamic(this, &Engine::UStageClearSubsystem::HandleGoalBeginOverlap);
+				}
+			}
+		}
+	}
+
 	void UStageClearSubsystem::Tick(float DeltaTime) {
 		Engine::UWorldSubsystem::Tick(DeltaTime);
 
 		const float Step{std::isfinite(DeltaTime) ? std::max(DeltaTime, 0.0f) : 0.0f};
 
-		// TEMP: 클리어 연출 테스트용 F9 트리거. 게임플레이 코드에서 StartStageClear를 부르면 지운다
+		// TEMP: 골까지 가지 않고 클리어 연출을 확인하는 F9 트리거. 테스트가 끝나면 지운다
 		if (mPhase == EPhase::Idle) {
 			const Engine::UWorld* World{GetWorld()};
 			const Core::FInput* Input{World != nullptr ? World->GetFrameInput() : nullptr};
@@ -153,6 +181,24 @@ namespace Engine {
 
 	bool UStageClearSubsystem::IsAwaitingContinue() const {
 		return mPhase == EPhase::WaitingForInput;
+	}
+
+	void UStageClearSubsystem::HandleGoalBeginOverlap(Engine::UPrimitiveComponent* OverlappedComponent, Engine::AActor* OtherActor, Engine::UPrimitiveComponent*) {
+		const Engine::UWorld* World{GetWorld()};
+		const Engine::AEscapeGoalVolume* Goal{OverlappedComponent != nullptr ? CoreUObject::Cast<Engine::AEscapeGoalVolume>(OverlappedComponent->GetOwner()) : nullptr};
+
+		if (World == nullptr || Goal == nullptr || !Goal->IsGoalEnabled() || OtherActor == nullptr) {
+			return;
+		}
+
+		// 플레이어가 빙의한 폰만 클리어로 친다
+		const Engine::APlayerController* Controller{World->GetFirstPlayerController()};
+
+		if (Controller == nullptr || Controller->GetPawn() != OtherActor) {
+			return;
+		}
+
+		StartStageClear();
 	}
 
 	bool UStageClearSubsystem::BeginOrbit() {

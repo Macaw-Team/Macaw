@@ -10,11 +10,14 @@
 
 namespace Engine {
 
+	class AActor;
 	class ACameraActor;
 	class ULevelSelectOverlayWidget;
+	class UPrimitiveComponent;
 	class UStageClearBannerWidget;
 
 	// 스테이지 클리어 연출을 진행하는 월드 서브시스템
+	// 플레이어 폰이 골 볼륨(AEscapeGoalVolume)에 들어오면 시작한다
 	// 카메라가 맵 전체를 비추는 궤도로 블렌드한 뒤 맵 중심을 보며 공전하고,
 	// 좌클릭·스페이스·엔터를 누르면 스테이지 선택 오버레이를 띄운다.
 	// 스테이지 선택과 전환은 오버레이(ULevelSelectOverlayWidget)가 맡는다. 메인 메뉴에서는 클리어 연출을 하지 않는다.
@@ -29,6 +32,7 @@ namespace Engine {
 
 	public:
 		void Deinitialize() override;
+		void OnWorldBeginPlay() override;
 		void Tick(float DeltaTime) override;
 
 		// 클리어 연출을 시작한다. 실제 시작은 다음 서브시스템 Tick에서 이뤄지므로 오버랩 콜백에서 불러도 된다
@@ -56,6 +60,8 @@ namespace Engine {
 			Leaving
 		};
 
+		// 켜져 있는 골 볼륨에 플레이어 폰이 들어오면 클리어 연출을 시작한다
+		void HandleGoalBeginOverlap(Engine::UPrimitiveComponent* OverlappedComponent, Engine::AActor* OtherActor, Engine::UPrimitiveComponent* OtherComponent);
 		// 조작을 막고 궤도 카메라를 만들어 블렌드를 시작한다
 		bool BeginOrbit();
 		// 스태틱 메시 바운드를 합쳐 공전 중심과 반지름을 구한다
