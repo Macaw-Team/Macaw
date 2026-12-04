@@ -1,0 +1,474 @@
+{
+  "CellSize": 5.0,
+  "Origin": [
+    0.0,
+    0.0
+  ],
+  "Note": "칸 중심 = (i*CellSize, j*CellSize). h = 걷는 면 높이(m). Stairs 칸은 from->to 로 dir 방향 경사.",
+  "Cells": [
+    {
+      "i": 0,
+      "j": -1,
+      "h": -5.0,
+      "type": "Spawn",
+      "area": "StartChamber"
+    },
+    {
+      "i": 0,
+      "j": 0,
+      "h": -5.0,
+      "type": "Spawn",
+      "area": "StartChamber"
+    },
+    {
+      "i": 0,
+      "j": 1,
+      "h": -5.0,
+      "type": "Spawn",
+      "area": "StartChamber"
+    },
+    {
+      "i": 1,
+      "j": -1,
+      "h": -5.0,
+      "type": "Spawn",
+      "area": "StartChamber"
+    },
+    {
+      "i": 1,
+      "j": 0,
+      "h": -5.0,
+      "type": "Spawn",
+      "area": "StartChamber"
+    },
+    {
+      "i": 1,
+      "j": 1,
+      "h": -5.0,
+      "type": "Spawn",
+      "area": "StartChamber"
+    },
+    {
+      "i": 2,
+      "j": -1,
+      "h": -5.0,
+      "type": "Spawn",
+      "area": "StartChamber"
+    },
+    {
+      "i": 2,
+      "j": 0,
+      "h": -5.0,
+      "type": "Spawn",
+      "area": "StartChamber"
+    },
+    {
+      "i": 2,
+      "j": 1,
+      "h": -5.0,
+      "type": "Spawn",
+      "area": "StartChamber"
+    },
+    {
+      "i": 3,
+      "j": 0,
+      "h": -3.75,
+      "type": "Stairs",
+      "area": "StairsUp1",
+      "dir": [
+        1,
+        0
+      ],
+      "from": -5.0,
+      "to": 0.0
+    },
+    {
+      "i": 4,
+      "j": 0,
+      "h": -1.25,
+      "type": "Stairs",
+      "area": "StairsUp1",
+      "dir": [
+        1,
+        0
+      ],
+      "from": -5.0,
+      "to": 0.0
+    },
+    {
+      "i": 5,
+      "j": -1,
+      "h": 0.0,
+      "type": "Floor",
+      "area": "Plaza"
+    },
+    {
+      "i": 5,
+      "j": 0,
+      "h": 0.0,
+      "type": "Floor",
+      "area": "Plaza"
+    },
+    {
+      "i": 5,
+      "j": 1,
+      "h": 0.0,
+      "type": "Floor",
+      "area": "Plaza"
+    },
+    {
+      "i": 5,
+      "j": 5,
+      "h": 0.0,
+      "type": "Recruit",
+      "area": "RecruitHouse"
+    },
+    {
+      "i": 5,
+      "j": 6,
+      "h": 0.0,
+      "type": "Recruit",
+      "area": "RecruitHouse"
+    },
+    {
+      "i": 6,
+      "j": -1,
+      "h": 0.0,
+      "type": "Floor",
+      "area": "Plaza"
+    },
+    {
+      "i": 6,
+      "j": 0,
+      "h": 0.0,
+      "type": "Floor",
+      "area": "Plaza"
+    },
+    {
+      "i": 6,
+      "j": 1,
+      "h": 0.0,
+      "type": "Floor",
+      "area": "Plaza"
+    },
+    {
+      "i": 6,
+      "j": 2,
+      "h": 0.0,
+      "type": "Floor",
+      "area": "BranchPath"
+    },
+    {
+      "i": 6,
+      "j": 3,
+      "h": 0.0,
+      "type": "Floor",
+      "area": "BranchPath"
+    },
+    {
+      "i": 6,
+      "j": 4,
+      "h": 0.0,
+      "type": "Floor",
+      "area": "BranchPath"
+    },
+    {
+      "i": 6,
+      "j": 5,
+      "h": 0.0,
+      "type": "Recruit",
+      "area": "RecruitHouse"
+    },
+    {
+      "i": 6,
+      "j": 6,
+      "h": 0.0,
+      "type": "Recruit",
+      "area": "RecruitHouse"
+    },
+    {
+      "i": 7,
+      "j": 0,
+      "h": 1.25,
+      "type": "Stairs",
+      "area": "StairsUp2",
+      "dir": [
+        1,
+        0
+      ],
+      "from": 0.0,
+      "to": 5.0
+    },
+    {
+      "i": 7,
+      "j": 5,
+      "h": 0.0,
+      "type": "Recruit",
+      "area": "RecruitHouse"
+    },
+    {
+      "i": 7,
+      "j": 6,
+      "h": 0.0,
+      "type": "Recruit",
+      "area": "RecruitHouse"
+    },
+    {
+      "i": 8,
+      "j": 0,
+      "h": 3.75,
+      "type": "Stairs",
+      "area": "StairsUp2",
+      "dir": [
+        1,
+        0
+      ],
+      "from": 0.0,
+      "to": 5.0
+    },
+    {
+      "i": 9,
+      "j": -3,
+      "h": 5.0,
+      "type": "Puzzle",
+      "area": "PuzzleZone"
+    },
+    {
+      "i": 9,
+      "j": -2,
+      "h": 5.0,
+      "type": "Puzzle",
+      "area": "PuzzleZone"
+    },
+    {
+      "i": 9,
+      "j": -1,
+      "h": 5.0,
+      "type": "Puzzle",
+      "area": "PuzzleZone"
+    },
+    {
+      "i": 9,
+      "j": 0,
+      "h": 5.0,
+      "type": "Puzzle",
+      "area": "PuzzleZone"
+    },
+    {
+      "i": 10,
+      "j": -3,
+      "h": 5.0,
+      "type": "Puzzle",
+      "area": "PuzzleZone"
+    },
+    {
+      "i": 10,
+      "j": -1,
+      "h": 5.0,
+      "type": "Puzzle",
+      "area": "PuzzleZone"
+    },
+    {
+      "i": 11,
+      "j": -3,
+      "h": 5.0,
+      "type": "Puzzle",
+      "area": "PuzzleZone"
+    },
+    {
+      "i": 11,
+      "j": 0,
+      "h": 5.0,
+      "type": "Puzzle",
+      "area": "PuzzleZone"
+    },
+    {
+      "i": 12,
+      "j": -3,
+      "h": 5.0,
+      "type": "Puzzle",
+      "area": "PuzzleZone"
+    },
+    {
+      "i": 12,
+      "j": -2,
+      "h": 5.0,
+      "type": "Puzzle",
+      "area": "PuzzleZone"
+    },
+    {
+      "i": 12,
+      "j": -1,
+      "h": 5.0,
+      "type": "Puzzle",
+      "area": "PuzzleZone"
+    },
+    {
+      "i": 12,
+      "j": 0,
+      "h": 5.0,
+      "type": "Puzzle",
+      "area": "PuzzleZone"
+    },
+    {
+      "i": 13,
+      "j": -3,
+      "h": 6.25,
+      "type": "Stairs",
+      "area": "StairsUp3",
+      "dir": [
+        1,
+        0
+      ],
+      "from": 5.0,
+      "to": 10.0
+    },
+    {
+      "i": 14,
+      "j": -3,
+      "h": 8.75,
+      "type": "Stairs",
+      "area": "StairsUp3",
+      "dir": [
+        1,
+        0
+      ],
+      "from": 5.0,
+      "to": 10.0
+    },
+    {
+      "i": 15,
+      "j": -3,
+      "h": 10.0,
+      "type": "Floor",
+      "area": "Summit"
+    },
+    {
+      "i": 15,
+      "j": -2,
+      "h": 10.0,
+      "type": "Floor",
+      "area": "Summit"
+    },
+    {
+      "i": 15,
+      "j": -1,
+      "h": 10.0,
+      "type": "Floor",
+      "area": "Summit"
+    },
+    {
+      "i": 15,
+      "j": 0,
+      "h": 10.0,
+      "type": "Floor",
+      "area": "Summit"
+    },
+    {
+      "i": 15,
+      "j": 1,
+      "h": 10.0,
+      "type": "Floor",
+      "area": "Summit"
+    },
+    {
+      "i": 16,
+      "j": -3,
+      "h": 10.0,
+      "type": "Floor",
+      "area": "Summit"
+    },
+    {
+      "i": 16,
+      "j": -2,
+      "h": 10.0,
+      "type": "Floor",
+      "area": "Summit"
+    },
+    {
+      "i": 16,
+      "j": -1,
+      "h": 10.0,
+      "type": "Floor",
+      "area": "Summit"
+    },
+    {
+      "i": 16,
+      "j": 0,
+      "h": 10.0,
+      "type": "Floor",
+      "area": "Summit"
+    },
+    {
+      "i": 16,
+      "j": 1,
+      "h": 10.0,
+      "type": "Floor",
+      "area": "Summit"
+    },
+    {
+      "i": 17,
+      "j": 0,
+      "h": 10.0,
+      "type": "Goal",
+      "area": "ExitDeck"
+    },
+    {
+      "i": 17,
+      "j": 1,
+      "h": 10.0,
+      "type": "Goal",
+      "area": "ExitDeck"
+    },
+    {
+      "i": 18,
+      "j": 0,
+      "h": 10.0,
+      "type": "Goal",
+      "area": "ExitDeck"
+    },
+    {
+      "i": 18,
+      "j": 1,
+      "h": 10.0,
+      "type": "Goal",
+      "area": "ExitDeck"
+    }
+  ],
+  "Holes": [
+    {
+      "i": 10,
+      "j": -2
+    },
+    {
+      "i": 10,
+      "j": 0
+    },
+    {
+      "i": 11,
+      "j": -2
+    },
+    {
+      "i": 11,
+      "j": -1
+    }
+  ],
+  "Spawn": {
+    "i": 1,
+    "j": 0,
+    "h": -5.0
+  },
+  "Recruit": {
+    "i": 6,
+    "j": 6,
+    "h": 0.0,
+    "Count": 100
+  },
+  "Goal": {
+    "i0": 17,
+    "i1": 18,
+    "j0": 0,
+    "j1": 1,
+    "h": 10.0
+  }
+}

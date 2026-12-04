@@ -9,7 +9,7 @@ namespace Engine {
 
 	// 스켈레탈 메시, 애님 그래프, 스프링 암 카메라가 기본 연결된 테스트 플레이어 캐릭터
 	UCLASS()
-	class ATestCharacter final : public Engine::ACharacter {
+	class ATestCharacter : public Engine::ACharacter {
 		GENERATED_BODY()
 
 	public:
