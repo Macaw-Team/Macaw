@@ -10,6 +10,7 @@
 #include "Engine/UI/UButton.h"
 #include "Engine/UI/UCanvasPanel.h"
 #include "Engine/UI/UTextBlock.h"
+#include "Engine/Week15/MenuButtonSounds.h"
 
 #include <algorithm>
 #include <cmath>
@@ -117,6 +118,7 @@ namespace Engine {
 		Button->GetOnUnhovered().Add([this, Index]() {
 			mHoverTargets[Index] = false;
 		});
+		BindMenuButtonSounds(*Button, *this);
 
 		mButtonLabels[mButtonsAdded] = static_cast<Engine::UTextBlock*>(Button->SetContent(std::move(Text)));
 		mButtons[mButtonsAdded] = Button.get();

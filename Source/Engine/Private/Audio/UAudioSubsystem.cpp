@@ -1,0 +1,124 @@
+#include "Engine/Audio/UAudioSubsystem.h"
+
+#include "Asset/FAssetManager.h"
+#include "Core/FilePath.h"
+#include "Core/Log/Log.h"
+#include "Engine/UGameInstance.h"
+#include "Engine/UWorld.h"
+
+#include <miniaudio.h>
+
+#include <algorithm>
+#include <filesystem>
+#include <vector>
+
+namespace Engine {
+
+	namespace {
+		DEFINE_LOG_CATEGORY_STATIC(LogAudio, Log, All);
+	}
+
+	struct UAudioSubsystem::FImpl {
+		ma_engine mEngine{};
+		bool mEngineReady{};
+		// 재생 중인 한 번짜리 소리. 끝나면 Tick에서 정리한다
+		std::vector<std::unique_ptr<ma_sound>> mOneShots{};
+	};
+
+	UAudioSubsystem::UAudioSubsystem() = default;
+
+	UAudioSubsystem::~UAudioSubsystem() = default;
+
+	void UAudioSubsystem::Initialize() {
+		Engine::UGameInstanceSubsystem::Initialize();
+
+		mImpl = std::make_unique<FImpl>();
+
+		const ma_result Result{ma_engine_init(nullptr, &mImpl->mEngine)};
+		if (Result != MA_SUCCESS) {
+			MACAW_LOG(LogAudio, Warning, "[Audio] Failed to start the audio device ({}); sounds are disabled", ma_result_description(Result));
+			return;
+		}
+
+		mImpl->mEngineReady = true;
+	}
+
+	void UAudioSubsystem::Deinitialize() {
+		if (mImpl != nullptr) {
+			for (auto& Sound : mImpl->mOneShots) {
+				ma_sound_uninit(Sound.get());
+			}
+			mImpl->mOneShots.clear();
+
+			if (mImpl->mEngineReady) {
+				ma_engine_uninit(&mImpl->mEngine);
+				mImpl->mEngineReady = false;
+			}
+
+			mImpl.reset();
+		}
+
+		Engine::UGameInstanceSubsystem::Deinitialize();
+	}
+
+	void UAudioSubsystem::Tick(float DeltaTime) {
+		Engine::UGameInstanceSubsystem::Tick(DeltaTime);
+
+		if (mImpl == nullptr) {
+			return;
+		}
+
+		std::erase_if(mImpl->mOneShots, [](std::unique_ptr<ma_sound>& Sound) {
+			if (!ma_sound_at_end(Sound.get())) {
+				return false;
+			}
+
+			ma_sound_uninit(Sound.get());
+			return true;
+		});
+	}
+
+	bool UAudioSubsystem::PlaySound2D(const Core::FString& Path, float Volume) {
+		if (mImpl == nullptr || !mImpl->mEngineReady) {
+			return false;
+		}
+
+		const auto* GameInstance{GetGameInstance()};
+		const auto* World{GameInstance != nullptr ? GameInstance->GetWorld() : nullptr};
+		const auto* Assets{World != nullptr ? World->GetAssets() : nullptr};
+
+		if (Assets == nullptr) {
+			MACAW_LOG(LogAudio, Warning, "[Audio] No asset manager to resolve '{}'", Path);
+			return false;
+		}
+
+		Core::FString Error{};
+		const auto Resolved{Assets->ResolvePath(Core::FilePath::FromUtf8(Path), Error)};
+		std::error_code Missing{};
+
+		if (Resolved.empty() || !std::filesystem::is_regular_file(Resolved, Missing)) {
+			MACAW_LOG(LogAudio, Warning, "[Audio] Cannot find sound file '{}' {}", Path, Error);
+			return false;
+		}
+
+		auto Sound{std::make_unique<ma_sound>()};
+
+		// 처음 재생할 때 파일 전체를 디코딩한다. 같은 파일을 재생 중인 동안에는 디코딩 결과를 공유한다
+		const ma_result Result{ma_sound_init_from_file_w(&mImpl->mEngine, Resolved.c_str(), MA_SOUND_FLAG_DECODE, nullptr, nullptr, Sound.get())};
+		if (Result != MA_SUCCESS) {
+			MACAW_LOG(LogAudio, Warning, "[Audio] Failed to open '{}' ({})", Path, ma_result_description(Result));
+			return false;
+		}
+
+		ma_sound_set_volume(Sound.get(), std::clamp(Volume, 0.0f, 1.0f));
+
+		if (ma_sound_start(Sound.get()) != MA_SUCCESS) {
+			ma_sound_uninit(Sound.get());
+			return false;
+		}
+
+		mImpl->mOneShots.push_back(std::move(Sound));
+		return true;
+	}
+
+}

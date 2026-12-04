@@ -27,6 +27,7 @@
     "imterm",
     "lua-language-server",
     "luajit",
+    "miniaudio",
     "nvapi",
     "nvcloth",
     "physx",
