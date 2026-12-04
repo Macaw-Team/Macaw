@@ -368,7 +368,10 @@ namespace Editor {
             mContext->AddLog("PIE stopped because the game requested quit");
         }
 
-        if (mStopRequested || WorldStopped || CameraMissing || QuitRequested || (mPlayWindow != nullptr && (!mPlayWindow->IsOpen() || mPlayWindow->GetInput().WasPressed(Core::EKey::Escape)))) {
+        // Shift+Esc는 게임(일시정지 등)이 쓰도록 PIE 정지에서 제외한다
+        const bool StopKeyPressed{mPlayWindow != nullptr && mPlayWindow->GetInput().WasPressed(Core::EKey::Escape) && !mPlayWindow->GetInput().IsDown(Core::EKey::Shift)};
+
+        if (mStopRequested || WorldStopped || CameraMissing || QuitRequested || (mPlayWindow != nullptr && (!mPlayWindow->IsOpen() || StopKeyPressed))) {
             if (CameraMissing) {
                 mContext->AddLog("PIE stopped because its active camera was removed");
             }
@@ -431,7 +434,9 @@ namespace Editor {
         }
 
         const Engine::UWorld* World{mEngine->GetWorld(mPlayWorld)};
-        const bool Playing{!IsSimulating() && World != nullptr && World->GetPlayState() == Engine::EWorldPlayState::Playing && !mStopRequested};
+        // 월드가 일시정지여도 입력을 넘겨 게임의 일시정지 메뉴 등이 받을 수 있게 한다
+        // 툴바로 일시정지하고 캡처를 풀었다면 아래 Captured가 false라 게임 입력은 막힌다
+        const bool Playing{!IsSimulating() && World != nullptr && (World->GetPlayState() == Engine::EWorldPlayState::Playing || World->GetPlayState() == Engine::EWorldPlayState::Paused) && !mStopRequested};
 
         if (!Playing) {
             if (mPlayWindow != nullptr) {

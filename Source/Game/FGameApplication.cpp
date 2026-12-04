@@ -79,7 +79,8 @@ namespace Game {
 
 			Engine::UWorld* InputWorld{mEngine.GetWorld()};
 
-            if (InputWorld != nullptr && InputWorld->GetPlayState() == Engine::EWorldPlayState::Playing) {
+            // 일시정지 중에도 입력을 넘겨 일시정지 메뉴 등이 받을 수 있게 한다
+            if (InputWorld != nullptr && (InputWorld->GetPlayState() == Engine::EWorldPlayState::Playing || InputWorld->GetPlayState() == Engine::EWorldPlayState::Paused)) {
                 mGameClient.ProcessInput(mPlatform.GetInput(), DeltaTime.GetBase());
             }
 
