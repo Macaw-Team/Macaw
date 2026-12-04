@@ -8,17 +8,17 @@
 
 #include "Crowd/FCrowdAgents.h"
 #include "Crowd/FCrowdDebugBoxes.h"
-#include "Crowd/FCrowdGridGround.h"
+#include "Crowd/FCrowdEscapeGround.h"
 #include "Crowd/FCrowdNeighborGrid.h"
 #include "Crowd/FCrowdProcessors.h"
 #include "Engine/Crowd/FCrowdSettings.h"
 
-#include <filesystem>
 #include <memory>
 #include <random>
 
 namespace Engine {
 
+    class AEscapeGrid;
     class UWorld;
 
     /**
@@ -35,15 +35,32 @@ namespace Engine {
         FCrowdSimulation& operator=(const FCrowdSimulation&) = delete;
 
         /**
-         * @brief 격자 데이터를 읽고 인원을 만들기 시작합니다. 이미 돌고 있으면 지우고 새로 시작합니다.
+         * @brief 맵의 격자 액터(AEscapeGrid)로 군중을 시작합니다. 이미 돌고 있으면 지우고 새로 시작합니다.
+         * @details 격자는 자기 BeginPlay에서 칸을 만들므로 여기서는 준비만 합니다.
+         *          BindEscapeGrid()로 칸이 있는 격자를 처음 받은 프레임부터 사람을 만듭니다.
          * @param[in] World 플레이 중인 월드입니다.
-         * @param[in] GridPath 격자 데이터 파일 경로입니다.
+         * @param[in] SpawnLocation 스포너 위치입니다.
+         * @param[in] SpawnRadius 사람을 만들 칸을 고르는 수평 반경(m)입니다.
          * @param[in] Count 만들 인원입니다.
          * @param[in] Heading 처음 진행 방향입니다.
-         * @param[out] Message 결과 요약 또는 실패 원인입니다.
+         * @param[out] Message 결과 요약입니다.
          * @return 시작했으면 true입니다.
          */
-        bool Start(Engine::UWorld& World, const std::filesystem::path& GridPath, Uint32 Count, Engine::ECrowdHeading Heading, Core::FString& Message);
+        bool Start(Engine::UWorld& World, const FVector& SpawnLocation, float SpawnRadius, Uint32 Count, Engine::ECrowdHeading Heading, Core::FString& Message);
+
+        /** @brief 격자 액터로 돌고 있으면 true입니다. 돌고 있는 동안 매 프레임 BindEscapeGrid()를 불러야 합니다. */
+        bool UsesEscapeGrid() const;
+
+        /** @brief 이번 프레임에 골 볼륨 범위가 필요한지 봅니다. 표를 구울 때만 필요합니다. */
+        bool NeedsEscapeGoals(const Engine::AEscapeGrid* Grid) const;
+
+        /**
+         * @brief 이번 프레임의 격자 액터를 붙입니다. Tick() 전에 부릅니다.
+         * @param[in] Grid 월드의 격자 액터입니다. 없으면 nullptr이고, 그동안 군중은 멈춰 있습니다.
+         * @param[in] Goals 골 볼륨 범위입니다. NeedsEscapeGoals()가 false면 비워도 됩니다.
+         * @param[out] Message 처음 준비된 프레임에 결과 요약이 들어갑니다. 아니면 비어 있습니다.
+         */
+        void BindEscapeGrid(const Engine::AEscapeGrid* Grid, const Core::TArray<Engine::FCrowdGoalBox>& Goals, Core::FString& Message);
 
         /** @brief 군중과 큐브를 모두 지웁니다. */
         void Stop(Engine::UWorld& World);
@@ -56,12 +73,6 @@ namespace Engine {
 
         /** @brief 군중이 돌고 있으면 true입니다. */
         bool IsRunning() const;
-
-        /** @brief 칸에 명령을 놓거나 지웁니다. */
-        bool SetCommand(Int32 X, Int32 Y, Engine::ECrowdCommand Command);
-
-        /** @brief 스위치 다리 칸을 펴거나 접습니다. */
-        bool SetBridgeOpen(Int32 X, Int32 Y, bool Open);
 
         /** @brief 칸 위에 서 있는 인원을 셉니다. (스위치용) */
         Uint32 CountAgentsInCell(Int32 X, Int32 Y) const;
@@ -84,7 +95,8 @@ namespace Engine {
         Engine::FCrowdNeighborGrid mNeighbors{};                               ///< 이웃 찾기 격자
         Engine::FCrowdStats mStats{};                                          ///< 통계
         Engine::FCrowdDebugBoxes mBoxes{};                                     ///< 박스 테스트용 그리기 연결
-        std::unique_ptr<Engine::FCrowdGridGround> mGround{};                   ///< 칸 쪽 질문 창구
+        std::unique_ptr<Engine::ICrowdGround> mGround{};                       ///< 칸 쪽 질문 창구
+        Engine::FCrowdEscapeGround* mEscapeGround{};                           ///< 격자 액터 창구 (mGround가 소유)
         Core::TArray<std::unique_ptr<Engine::FCrowdProcessor>> mProcessors{};  ///< 처리 단계 (고정 순서)
         Core::TArray<double> mProcessorMilliseconds{};                         ///< 단계별 걸린 시간(평균)
         Core::TArray<Engine::FCrowdCell> mSpawnCells{};                        ///< 생성할 칸 목록

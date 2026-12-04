@@ -5,13 +5,47 @@
  */
 
 #include "Engine/Crowd/UCrowdSubsystem.h"
+#include "Core/Log/Log.h"
+#include "Core/Math/FBox.h"
+#include "CoreUObject/Reflection/Cast.h"
 #include "Crowd/FCrowdSimulation.h"
+#include "Engine/Component/UBoxComponent.h"
+#include "Engine/GameLogic/AEscapeGoalVolume.h"
+#include "Engine/GameLogic/AEscapeGrid.h"
+#include "Engine/ULevel.h"
 #include "Engine/EWorldPlayState.h"
 #include "Engine/EWorldType.h"
-#include "Engine/FProject.h"
 #include "Engine/UWorld.h"
 
 namespace Engine {
+
+    /** @brief 이 파일에서만 쓰는 보조 함수입니다. */
+    namespace {
+
+        /** @brief 월드의 골 볼륨 범위를 모읍니다. 격자 표를 구울 때 한 번만 부릅니다. */
+        Core::TArray<Engine::FCrowdGoalBox> CollectGoals(const Engine::UWorld& World) {
+            Core::TArray<Engine::FCrowdGoalBox> Goals{};
+
+            for (const Engine::ULevel* Level : World.GetActiveLevels()) {
+                if (Level == nullptr) {
+                    continue;
+                }
+
+                for (const auto& Actor : Level->GetActors()) {
+                    const Engine::AEscapeGoalVolume* Goal{CoreUObject::Cast<Engine::AEscapeGoalVolume>(Actor.get())};
+
+                    if (Goal == nullptr || Goal->IsPendingDestroy() || !Goal->IsGoalEnabled() || Goal->GetTriggerBox() == nullptr) {
+                        continue;
+                    }
+
+                    const FBox Bounds{Goal->GetTriggerBox()->GetWorldBounds()};
+                    Goals.push_back({Bounds.mMinimum.x, Bounds.mMinimum.y, Bounds.mMinimum.z, Bounds.mMaximum.x, Bounds.mMaximum.y, Bounds.mMaximum.z});
+                }
+            }
+
+            return Goals;
+        }
+    }
 
     UCrowdSubsystem::UCrowdSubsystem()
         : mSimulation{std::make_unique<Engine::FCrowdSimulation>()} {
@@ -28,12 +62,26 @@ namespace Engine {
     void UCrowdSubsystem::Tick(float DeltaTime) {
         Engine::UWorld* World{GetWorld()};
 
-        if (World != nullptr && mSimulation->IsRunning()) {
-            mSimulation->Tick(*World, DeltaTime);
+        if (World == nullptr || !mSimulation->IsRunning()) {
+            return;
         }
+
+        // 격자 액터로 돌 때는 매 프레임 격자를 다시 찾아 붙입니다. 지워진 액터를 붙잡고 있지 않기 위해서입니다.
+        if (mSimulation->UsesEscapeGrid()) {
+            const Engine::AEscapeGrid* Grid{Engine::AEscapeGrid::Find(World)};
+            const Core::TArray<Engine::FCrowdGoalBox> Goals{mSimulation->NeedsEscapeGoals(Grid) ? CollectGoals(*World) : Core::TArray<Engine::FCrowdGoalBox>{}};
+            Core::FString Message{};
+            mSimulation->BindEscapeGrid(Grid, Goals, Message);
+
+            if (!Message.empty()) {
+                UE_LOG(LogTemp, Log, "CrowdSpawner: {}", Message);
+            }
+        }
+
+        mSimulation->Tick(*World, DeltaTime);
     }
 
-    bool UCrowdSubsystem::Start(const Core::FString& GridPath, Uint32 Count, Engine::ECrowdHeading Heading, Core::FString& Message) {
+    bool UCrowdSubsystem::Start(const FVector& SpawnLocation, float SpawnRadius, Uint32 Count, Engine::ECrowdHeading Heading, Core::FString& Message) {
         Engine::UWorld* World{GetWorld()};
 
         if (World == nullptr) {
@@ -42,7 +90,7 @@ namespace Engine {
         }
 
         // 박스 액터를 만들므로 편집 월드에서는 거부합니다. 장면 파일에 저장될 수 있습니다.
-        // 액터의 BeginPlay는 월드가 Starting일 때 불리므로 Starting도 받습니다. 사람과 박스는 첫 Tick부터 만듭니다.
+        // 액터의 BeginPlay는 월드가 Starting일 때 불리므로 Starting도 받습니다. 사람과 박스는 격자가 준비된 뒤 Tick부터 만듭니다.
         const bool Playable{World->GetWorldType() == Engine::EWorldType::Game || World->GetWorldType() == Engine::EWorldType::PIE};
         const bool Running{World->GetPlayState() == Engine::EWorldPlayState::Starting || World->GetPlayState() == Engine::EWorldPlayState::Playing};
 
@@ -51,14 +99,7 @@ namespace Engine {
             return false;
         }
 
-        const Engine::FProject* Project{World->GetProject()};
-
-        if (Project == nullptr) {
-            Message = "crowd: project is unavailable, cannot resolve " + GridPath + ".";
-            return false;
-        }
-
-        return mSimulation->Start(*World, Project->GetRootPath() / "Content" / GridPath, Count, Heading, Message);
+        return mSimulation->Start(*World, SpawnLocation, SpawnRadius, Count, Heading, Message);
     }
 
     void UCrowdSubsystem::Stop() {
@@ -71,14 +112,6 @@ namespace Engine {
 
     bool UCrowdSubsystem::IsRunning() const {
         return mSimulation->IsRunning();
-    }
-
-    bool UCrowdSubsystem::SetCommand(Int32 CellX, Int32 CellY, Engine::ECrowdCommand Command) {
-        return mSimulation->SetCommand(CellX, CellY, Command);
-    }
-
-    bool UCrowdSubsystem::SetBridgeOpen(Int32 CellX, Int32 CellY, bool Open) {
-        return mSimulation->SetBridgeOpen(CellX, CellY, Open);
     }
 
     Uint32 UCrowdSubsystem::CountAgentsInCell(Int32 CellX, Int32 CellY) const {

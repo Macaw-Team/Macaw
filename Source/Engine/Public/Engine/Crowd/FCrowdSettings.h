@@ -6,40 +6,118 @@
 
 #pragma once
 
+#include "Core/ReflectionMacros.h"
 #include "Core/Types.h"
+
+#include "FCrowdSettings.generated.h"
 
 namespace Engine {
 
     /**
      * @brief 군중 움직임의 조정 변수입니다. 값은 코드에 박지 않고 여기서 바꿉니다.
+     * @details 리플렉션 구조체라 ACrowdSpawner의 디테일 패널에서 바로 고치고 맵에 저장할 수 있습니다.
+     *          스포너가 플레이를 시작할 때 이 값을 군중 서브시스템에 넘깁니다.
      * @note 기본값은 박스 테스트용 초안입니다. 플레이하면서 맞춥니다.
      */
+    USTRUCT()
     struct FCrowdSettings {
-        Uint32 mMaxAgents{5000};            ///< 최대 인원
-        Uint32 mSpawnPerFrame{250};         ///< 한 프레임에 만드는 최대 인원
+        GENERATED_BODY()
 
-        float mAgentRadius{0.3f};           ///< 몸 반경(m). 캐릭터 캡슐과 같습니다
-        float mPersonalSpace{0.7f};         ///< 이보다 가까우면 서로 밀어내는 중심 간 거리(m)
-        float mWalkSpeed{1.4f};             ///< 걷기 속도(m/s)
-        float mWalkSpeedJitter{0.15f};      ///< 사람마다 걷기 속도를 이 비율만큼 다르게 줍니다
-        float mTurnRateDegrees{270.0f};     ///< 회전 속도 상한(도/초). 꺾을 때 곡선을 만듭니다
+        // 최대 인원
+        UPROPERTY(Edit, Serialize, Category = "Crowd Spawn")
+        Uint32 mMaxAgents{5000};
 
-        float mNeighborCellSize{1.0f};      ///< 이웃 찾기용 격자 칸 크기(m). 맵 칸과 따로 둡니다
-        Uint32 mMaxNeighbors{12};           ///< 한 사람이 보는 이웃 수 상한
-        float mPushStrength{4.0f};          ///< 겹친 거리 1m당 밀어내는 속도(1/s)
-        float mMaxPushSpeed{2.0f};          ///< 밀어내는 속도의 상한(m/s)
-        float mLookAhead{1.0f};             ///< 앞사람을 보고 감속하기 시작하는 거리(m)
-        float mBlockedThreshold{0.15f};     ///< 속도 비율이 이보다 낮으면 막힘 대기로 봅니다
-        bool mAllowPushOffEdges{false};     ///< 이웃에게 밀려서도 가장자리 밖으로 떨어질 수 있는지. 끄면 스스로 걸어 나갈 때만 떨어집니다
-        float mMinSpeedScale{0.15f};        ///< 막혀도 이 비율만큼은 앞으로 밉니다. 0이면 마주 선 사람끼리 영영 멈춥니다
+        // 한 프레임에 만드는 최대 인원
+        UPROPERTY(Edit, Serialize, Category = "Crowd Spawn")
+        Uint32 mSpawnPerFrame{250};
 
-        float mGravity{9.8f};               ///< 낙하·점프 중력(m/s²)
-        float mFallRemoveDepth{20.0f};      ///< 가장 낮은 바닥보다 이만큼 떨어지면 지웁니다(m)
+        // 몸 반경(m). 캐릭터 캡슐과 같습니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Walk")
+        float mAgentRadius{0.3f};
 
-        float mJumpDistanceCells{2.0f};     ///< 점프 수평 거리(칸). 다음 단계에서 씁니다
-        float mJumpHeight{1.5f};            ///< 점프 최고 높이(m). 다음 단계에서 씁니다
+        // 걷기 속도(m/s)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Walk")
+        float mWalkSpeed{1.4f};
 
-        Uint32 mMaxDebugBoxes{1000};        ///< 디버그 박스로 그릴 최대 인원. 그 이상은 시간만 잽니다
+        // 사람마다 걷기 속도를 이 비율만큼 다르게 줍니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Walk")
+        float mWalkSpeedJitter{0.15f};
+
+        // 계단을 오를 때 걷기 속도 비율
+        UPROPERTY(Edit, Serialize, Category = "Crowd Walk")
+        float mStairsUpSpeedScale{0.7f};
+
+        // 계단을 내려갈 때 걷기 속도 비율
+        UPROPERTY(Edit, Serialize, Category = "Crowd Walk")
+        float mStairsDownSpeedScale{0.85f};
+
+        // 회전 속도 상한(도/초). 꺾을 때 곡선을 만듭니다. 곡선 반지름 = 걷기 속도 ÷ 회전 속도
+        UPROPERTY(Edit, Serialize, Category = "Crowd Turn")
+        float mTurnRateDegrees{110.0f};
+
+        // 사람마다 회전 속도를 이 비율만큼 다르게 줍니다. 모두 같은 곡선을 그리지 않게 합니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Turn")
+        float mTurnRateJitter{0.2f};
+
+        // 꺾는 동안 줄이는 속도의 하한 비율. 남은 각도가 클수록 느리게 걷다가 방향이 맞으면 원래 속도로 돌아옵니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Turn")
+        float mTurnSlowdown{0.45f};
+
+        // 이보다 가까우면 서로 밀어내는 중심 간 거리(m)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Spacing")
+        float mPersonalSpace{0.7f};
+
+        // 이웃 찾기용 격자 칸 크기(m). 맵 칸과 따로 둡니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Spacing")
+        float mNeighborCellSize{1.0f};
+
+        // 한 사람이 보는 이웃 수 상한
+        UPROPERTY(Edit, Serialize, Category = "Crowd Spacing")
+        Uint32 mMaxNeighbors{12};
+
+        // 겹친 거리 1m당 밀어내는 속도(1/s)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Spacing")
+        float mPushStrength{4.0f};
+
+        // 밀어내는 속도의 상한(m/s)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Spacing")
+        float mMaxPushSpeed{2.0f};
+
+        // 앞사람을 보고 감속하기 시작하는 거리(m)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Spacing")
+        float mLookAhead{1.0f};
+
+        // 속도 비율이 이보다 낮으면 막힘 대기로 봅니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Spacing")
+        float mBlockedThreshold{0.15f};
+
+        // 막혀도 이 비율만큼은 앞으로 밉니다. 0이면 마주 선 사람끼리 영영 멈춥니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Spacing")
+        float mMinSpeedScale{0.15f};
+
+        // 이웃에게 밀려서도 가장자리 밖으로 떨어질 수 있는지. 끄면 스스로 걸어 나갈 때만 떨어집니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Spacing")
+        bool mAllowPushOffEdges{false};
+
+        // 낙하·점프 중력(m/s²)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Fall")
+        float mGravity{9.8f};
+
+        // 가장 낮은 바닥보다 이만큼 떨어지면 지웁니다(m)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Fall")
+        float mFallRemoveDepth{20.0f};
+
+        // 점프 수평 거리(칸). 다음 단계에서 씁니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Jump")
+        float mJumpDistanceCells{2.0f};
+
+        // 점프 최고 높이(m). 다음 단계에서 씁니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Jump")
+        float mJumpHeight{1.5f};
+
+        // 디버그 박스로 그릴 최대 인원. 그 이상은 시간만 잽니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Debug")
+        Uint32 mMaxDebugBoxes{1000};
     };
 
 }

@@ -27,7 +27,8 @@ namespace Engine {
         /** @brief 걷기·막힘 대기 중인 사람인지 봅니다. 땅 위에서 이 단계의 일을 받는 사람입니다. */
         bool IsOnGround(const Engine::FCrowdAgents& Agents, Uint32 Index) {
             const Engine::ECrowdAgentState State{Agents.mState[Index]};
-            return Agents.mRemove[Index] == Engine::ECrowdRemoveReason::None && (State == Engine::ECrowdAgentState::Walk || State == Engine::ECrowdAgentState::Blocked);
+            return Agents.mRemove[Index] == Engine::ECrowdRemoveReason::None
+                && (State == Engine::ECrowdAgentState::Walk || State == Engine::ECrowdAgentState::Blocked || State == Engine::ECrowdAgentState::StairsUp || State == Engine::ECrowdAgentState::StairsDown);
         }
 
         /**
@@ -36,7 +37,7 @@ namespace Engine {
          *          바깥쪽 사람은 늦게 꺾어서 대열이 엇갈리지 않습니다. 뒤로 돌기는 칸 중심에서 돕니다.
          *          이미 명령 방향으로 가는 사람에게는 아무 일도 하지 않습니다.
          */
-        void BeginTurn(Engine::FCrowdAgents& Agents, Uint32 Index, const Engine::FCrowdCell& Cell, Engine::ECrowdCommand Command) {
+        void BeginTurn(Engine::FCrowdAgents& Agents, Uint32 Index, const Engine::FCrowdCell& Cell, Engine::ECrowdCommand Command, float LaneLimit) {
             const Engine::ECrowdHeading Old{Agents.mHeading[Index]};
             Engine::ECrowdHeading Next{Old};
 
@@ -50,8 +51,9 @@ namespace Engine {
             if (Next != CrowdHeading::Back(Old)) {
                 // 꺾는 쪽으로 칸 중심에서 얼마나 떨어져 있나. 양수면 안쪽 차선입니다.
                 const float Inner{(Agents.mPosX[Index] - Cell.mCenterX) * CrowdHeading::DirX(Next) + (Agents.mPosY[Index] - Cell.mCenterY) * CrowdHeading::DirY(Next)};
-                // 바깥 차선이 칸 끝에서 꺾다가 열린 가장자리 밖으로 밀려나지 않게, 꺾는 지점을 칸 끝에서 1m 안쪽까지로 묶습니다.
-                const float Limit{std::max(Cell.mHalfSize - 1.0f, 0.0f)};
+                // 꺾는 지점을 칸 끝에서 LaneLimit 안쪽까지로 묶습니다. 앞이 열린 가장자리면 1m 안쪽(밀려 떨어지지 않게),
+                // 앞이 벽이면 몸 반경만큼 안쪽까지 허용해서 바깥 차선이 안쪽으로 몰리지 않고 자기 차선 그대로 꺾습니다.
+                const float Limit{std::max(LaneLimit, 0.0f)};
                 Offset = std::clamp(-Inner, -Limit, Limit);
             }
 
@@ -88,9 +90,10 @@ namespace Engine {
             const float X{Cell.mCenterX + Signed(Context.mRandom) * Inset};
             const float Y{Cell.mCenterY + Signed(Context.mRandom) * Inset};
             const float Speed{Settings.mWalkSpeed * (1.0f + Signed(Context.mRandom) * Settings.mWalkSpeedJitter)};
+            const float TurnRate{Settings.mTurnRateDegrees * DegreesToRadians * (1.0f + Signed(Context.mRandom) * Settings.mTurnRateJitter)};
 
             // 애니메이션 시작 시점을 사람마다 다르게 줘서 발이 맞지 않게 합니다.
-            Agents.Add(X, Y, Context.mGround.GetGroundHeight(X, Y), Context.mSpawnHeading, Speed, Unit(Context.mRandom));
+            Agents.Add(X, Y, Context.mGround.GetGroundHeight(X, Y, Cell.mCenterZ), Context.mSpawnHeading, Speed, std::max(TurnRate, 0.1f), Unit(Context.mRandom));
         }
 
         Context.mPendingSpawn -= Count;
@@ -111,9 +114,10 @@ namespace Engine {
 
             const float X{Agents.mPosX[Index]};
             const float Y{Agents.mPosY[Index]};
+            const float Z{Agents.mPosZ[Index]};
 
             // 질문 ②: 발밑을 걸을 수 없으면 떨어집니다. 구멍, 맵 밖, 접힌 다리가 모두 여기에 걸립니다.
-            if (!Ground.IsWalkable(X, Y)) {
+            if (!Ground.IsWalkable(X, Y, Z)) {
                 Agents.mState[Index] = Engine::ECrowdAgentState::Fall;
                 Agents.mVelZ[Index] = 0.0f;
                 Agents.mHasPendingTurn[Index] = 0;
@@ -121,17 +125,28 @@ namespace Engine {
             }
 
             // 질문 ①: 칸 번호가 바뀐 순간만 "칸에 들어섬"으로 보고 명령을 한 번 받습니다.
-            const Engine::FCrowdCell Cell{Ground.FindCell(X, Y)};
+            const Engine::FCrowdCell Cell{Ground.FindCell(X, Y, Z)};
 
-            if (Cell.mX != Agents.mCellX[Index] || Cell.mY != Agents.mCellY[Index]) {
+            if (Cell.mX != Agents.mCellX[Index] || Cell.mY != Agents.mCellY[Index] || Cell.mZ != Agents.mCellZ[Index]) {
                 // 앞 칸에서 끝내지 못한 회전은 새 칸의 명령을 받기 전에 마칩니다.
+                // 단, 뒤에서 밀려 왔던 칸으로 되돌아간 경우는 회전을 버립니다. 그 자리에서 꺾으면 낭떠러지로 걸어 나가고,
+                // 다시 명령 칸에 들어서면 명령을 새로 받기 때문입니다.
                 if (Agents.mHasPendingTurn[Index] != 0) {
-                    Agents.mHeading[Index] = Agents.mPendingHeading[Index];
+                    const Engine::ECrowdHeading Heading{Agents.mHeading[Index]};
+                    const bool HadCell{Agents.mCellX[Index] != Engine::FCrowdAgents::NoCell && Agents.mCellY[Index] != Engine::FCrowdAgents::NoCell};
+                    const float Moved{HadCell ? static_cast<float>(Cell.mX - Agents.mCellX[Index]) * CrowdHeading::DirX(Heading) + static_cast<float>(Cell.mY - Agents.mCellY[Index]) * CrowdHeading::DirY(Heading) : 0.0f};
+                    const bool PushedBack{Moved < 0.0f};
+
+                    if (!PushedBack) {
+                        Agents.mHeading[Index] = Agents.mPendingHeading[Index];
+                    }
+
                     Agents.mHasPendingTurn[Index] = 0;
                 }
 
                 Agents.mCellX[Index] = Cell.mX;
                 Agents.mCellY[Index] = Cell.mY;
+                Agents.mCellZ[Index] = Cell.mZ;
 
                 const Engine::FCrowdCellInfo Info{Ground.GetCellInfo(Cell, Agents.mHeading[Index])};
 
@@ -140,29 +155,51 @@ namespace Engine {
                     continue;
                 }
 
-                BeginTurn(Agents, Index, Cell, Info.mCommand);
+                // 칸의 앞 변(지금 진행 방향)이 벽이면 바깥 차선도 벽 가까이에서 꺾어도 안전합니다.
+                const bool FrontIsWall{(Ground.GetBlockedEdges(Cell) & CrowdHeading::Edge(Agents.mHeading[Index])) != 0};
+                const float LaneLimit{FrontIsWall ? Cell.mHalfSize - Context.mSettings.mAgentRadius : Cell.mHalfSize - 1.0f};
+
+                BeginTurn(Agents, Index, Cell, Info.mCommand, LaneLimit);
             }
 
-            // 지난 프레임에 앞이 막힌 정도로 걷기와 막힘 대기를 나눕니다.
-            Agents.mState[Index] = Agents.mSpeedScale[Index] < Context.mSettings.mBlockedThreshold ? Engine::ECrowdAgentState::Blocked : Engine::ECrowdAgentState::Walk;
+            // 지난 프레임에 앞이 막힌 정도로 걷기와 막힘 대기를 나눕니다. 막힘이 먼저입니다.
+            // 막히지 않았고 계단 칸에서 계단 축을 따라 걸으면 오르기/내려가기 상태입니다. 그 외는 걷기입니다.
+            const Engine::ECrowdHeading Heading{Agents.mHeading[Index]};
+
+            if (Agents.mSpeedScale[Index] < Context.mSettings.mBlockedThreshold) {
+                Agents.mState[Index] = Engine::ECrowdAgentState::Blocked;
+            } else if (Cell.mStairs && Heading == Cell.mRiseHeading) {
+                Agents.mState[Index] = Engine::ECrowdAgentState::StairsUp;
+            } else if (Cell.mStairs && Heading == CrowdHeading::Back(Cell.mRiseHeading)) {
+                Agents.mState[Index] = Engine::ECrowdAgentState::StairsDown;
+            } else {
+                Agents.mState[Index] = Engine::ECrowdAgentState::Walk;
+            }
         }
     }
 
     void FCrowdSteeringProcessor::Execute(Engine::FCrowdContext& Context) {
         Engine::FCrowdAgents& Agents{Context.mAgents};
-        const float MaxTurn{Context.mSettings.mTurnRateDegrees * DegreesToRadians * Context.mDeltaTime};
+        const Engine::FCrowdSettings& Settings{Context.mSettings};
 
         for (Uint32 Index{}; Index < Agents.Num(); ++Index) {
             if (!IsOnGround(Agents, Index)) {
                 continue;
             }
 
+            // 곡선 반지름 = 걷기 속도 ÷ 회전 속도. 90도로 꺾을 때는 이 반지름만큼 미리 돌기 시작해야
+            // 곡선의 가운데가 꺾는 지점을 지나갑니다. 늦게 돌면 바깥으로 부풀어 가장자리 밖으로 나갑니다.
+            const float TurnRate{Agents.mTurnRate[Index]};
+            const float TurnRadius{Agents.mWalkSpeed[Index] / TurnRate};
+
             // 회전 지점에 닿으면 진행 방향을 바꿉니다.
             if (Agents.mHasPendingTurn[Index] != 0) {
                 const Engine::ECrowdHeading Heading{Agents.mHeading[Index]};
                 const float Progress{Agents.mPosX[Index] * CrowdHeading::DirX(Heading) + Agents.mPosY[Index] * CrowdHeading::DirY(Heading)};
+                const bool IsBackTurn{Agents.mPendingHeading[Index] == CrowdHeading::Back(Heading)};
+                const float StartPoint{Agents.mTurnPoint[Index] - (IsBackTurn ? 0.0f : TurnRadius)};
 
-                if (Progress >= Agents.mTurnPoint[Index]) {
+                if (Progress >= StartPoint) {
                     Agents.mHeading[Index] = Agents.mPendingHeading[Index];
                     Agents.mHasPendingTurn[Index] = 0;
                 }
@@ -171,11 +208,26 @@ namespace Engine {
             // 바라보는 방향은 진행 방향을 향해 회전 속도 상한만큼만 돕니다. 그래서 꺾을 때 곡선이 됩니다.
             const float Target{CrowdHeading::Yaw(Agents.mHeading[Index])};
             const float Delta{WrapAngle(Target - Agents.mYaw[Index])};
+            const float MaxTurn{TurnRate * Context.mDeltaTime};
             const float Yaw{WrapAngle(Agents.mYaw[Index] + std::clamp(Delta, -MaxTurn, MaxTurn))};
 
+            // 꺾는 동안은 남은 각도만큼 느려졌다가, 방향이 맞으면 원래 속도로 돌아옵니다. 사람이 모퉁이에서 속도를 줄이는 모습입니다.
+            const float Remaining{std::abs(WrapAngle(Target - Yaw))};
+            const float TurnSpeedScale{std::max(std::cos(std::min(Remaining, Pi * 0.5f)), Settings.mTurnSlowdown)};
+            // 계단에서는 오르내리는 상태에 맞춰 천천히 걷습니다.
+            float StairsSpeedScale{1.0f};
+
+            if (Agents.mState[Index] == Engine::ECrowdAgentState::StairsUp) {
+                StairsSpeedScale = Settings.mStairsUpSpeedScale;
+            } else if (Agents.mState[Index] == Engine::ECrowdAgentState::StairsDown) {
+                StairsSpeedScale = Settings.mStairsDownSpeedScale;
+            }
+
+            const float Speed{Agents.mWalkSpeed[Index] * TurnSpeedScale * StairsSpeedScale};
+
             Agents.mYaw[Index] = Yaw;
-            Agents.mVelX[Index] = std::cos(Yaw) * Agents.mWalkSpeed[Index];
-            Agents.mVelY[Index] = std::sin(Yaw) * Agents.mWalkSpeed[Index];
+            Agents.mVelX[Index] = std::cos(Yaw) * Speed;
+            Agents.mVelY[Index] = std::sin(Yaw) * Speed;
         }
     }
 
@@ -308,11 +360,12 @@ namespace Engine {
 
             const float X{Agents.mPosX[Index]};
             const float Y{Agents.mPosY[Index]};
+            const float Z{Agents.mPosZ[Index]};
             float NextX{X + Agents.mVelX[Index] * DeltaTime};
             float NextY{Y + Agents.mVelY[Index] * DeltaTime};
 
             // 질문 ④: 지금 칸의 막힌 변 너머로는 못 갑니다. 그 축만 막혀서 벽을 따라 미끄러집니다.
-            const Engine::FCrowdCell Cell{Ground.FindCell(X, Y)};
+            const Engine::FCrowdCell Cell{Ground.FindCell(X, Y, Z)};
             const Uint8 Blocked{Ground.GetBlockedEdges(Cell)};
             const float Margin{Cell.mHalfSize - Settings.mAgentRadius};
 
@@ -329,13 +382,23 @@ namespace Engine {
                 NextY = std::max(NextY, Cell.mCenterY - Margin);
             }
 
+            // 모서리를 비스듬히 건너 칸 하나를 건너뛰지 않게 합니다. 건너뛴 칸에 놓인 명령을 못 받고 엉뚱한 칸으로 들어가기 때문입니다.
+            // 두 축의 칸 번호가 한 번에 바뀌면, 진행 방향의 옆 성분만 지금 칸 안에 묶습니다.
+            if (const Engine::FCrowdCell NextCell{Ground.FindCell(NextX, NextY, Z)}; NextCell.mX != Cell.mX && NextCell.mY != Cell.mY) {
+                if (CrowdHeading::DirX(Agents.mHeading[Index]) != 0.0f) {
+                    NextY = std::clamp(NextY, Cell.mCenterY - Margin, Cell.mCenterY + Margin);
+                } else {
+                    NextX = std::clamp(NextX, Cell.mCenterX - Margin, Cell.mCenterX + Margin);
+                }
+            }
+
             // 이웃에게 밀려 가장자리 밖으로 나가게 되면, 미는 성분을 빼고 걸음만으로 다시 옮깁니다.
             // 스스로 걸어 나가는 사람은 그대로 떨어집니다.
-            if (!Settings.mAllowPushOffEdges && !Ground.IsWalkable(NextX, NextY)) {
+            if (!Settings.mAllowPushOffEdges && !Ground.IsWalkable(NextX, NextY, Z)) {
                 const float WalkX{X + (Agents.mVelX[Index] - Agents.mForceX[Index]) * DeltaTime};
                 const float WalkY{Y + (Agents.mVelY[Index] - Agents.mForceY[Index]) * DeltaTime};
 
-                if (Ground.IsWalkable(WalkX, WalkY)) {
+                if (Ground.IsWalkable(WalkX, WalkY, Z)) {
                     NextX = WalkX;
                     NextY = WalkY;
                 }
@@ -345,8 +408,8 @@ namespace Engine {
             Agents.mPosY[Index] = NextY;
 
             // 질문 ③: 바닥 높이에 세웁니다. 걸을 수 없는 곳이면 높이를 두고, 다음 프레임 State가 낙하로 바꿉니다.
-            if (Ground.IsWalkable(NextX, NextY)) {
-                Agents.mPosZ[Index] = Ground.GetGroundHeight(NextX, NextY);
+            if (Ground.IsWalkable(NextX, NextY, Z)) {
+                Agents.mPosZ[Index] = Ground.GetGroundHeight(NextX, NextY, Z);
             }
 
             // 애니메이션 시간은 실제로 움직인 속도에 맞춰 흐릅니다. (렌더링 연결 때 클립의 원래 속도로 나눕니다)

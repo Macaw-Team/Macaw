@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "Core/Math/FVector.h"
 #include "Core/ReflectionMacros.h"
 #include "Engine/Crowd/CrowdTypes.h"
 #include "Engine/Subsystem/UWorldSubsystem.h"
@@ -21,8 +22,8 @@ namespace Engine {
 
     /**
      * @brief 월드의 군중을 소유하는 서브시스템입니다. 사람마다 액터를 두지 않고 배열 하나로 모두 돌립니다.
-     * @details 맵에 배치한 ACrowdSpawner가 플레이 시작 때 Start()를 부르면 격자 데이터를 읽고 사람을 만듭니다.
-     *          게임 로직은 SetCommand()로 칸에 명령을 놓고, CountAgentsInCell()로 스위치 위 인원을 셉니다.
+     * @details 맵에 배치한 ACrowdSpawner가 플레이 시작 때 Start()를 부르면 맵의 격자 액터(AEscapeGrid)로 사람을 만듭니다.
+     *          명령은 플레이어가 격자에 놓은 것을 그대로 읽습니다. 게임 로직은 CountAgentsInCell()로 스위치 위 인원을 셉니다.
      */
     UCLASS()
     class UCrowdSubsystem final : public Engine::UWorldSubsystem {
@@ -37,32 +38,23 @@ namespace Engine {
         void Tick(float DeltaTime) override;
 
         /**
-         * @brief 격자 데이터를 읽고 사람을 만들기 시작합니다.
-         * @param[in] GridPath 프로젝트 Content 폴더 기준 격자 데이터 경로입니다. 예: Maps/Escape.grid.json
+         * @brief 맵의 격자 액터(AEscapeGrid)로 군중을 시작합니다.
+         * @details 격자가 칸을 만든 뒤 첫 Tick부터 사람을 만듭니다. 명령은 플레이어가 격자에 놓은 것을 그대로 읽습니다.
+         *          골 볼륨(AEscapeGoalVolume) 안의 칸에 들어선 사람은 도착으로 셉니다.
+         * @param[in] SpawnLocation 스포너 위치입니다. 이 칸과 반경 안의 같은 높이 칸에서 사람이 생깁니다.
+         * @param[in] SpawnRadius 생성 칸을 고르는 수평 반경(m)입니다.
          * @param[in] Count 만들 인원입니다.
          * @param[in] Heading 처음 진행 방향입니다.
          * @param[out] Message 결과 요약 또는 실패 원인입니다.
          * @return 시작했으면 true입니다. 플레이 중(Starting 또는 Playing)인 게임·PIE 월드가 아니면 false입니다.
          */
-        bool Start(const Core::FString& GridPath, Uint32 Count, Engine::ECrowdHeading Heading, Core::FString& Message);
+        bool Start(const FVector& SpawnLocation, float SpawnRadius, Uint32 Count, Engine::ECrowdHeading Heading, Core::FString& Message);
 
         /** @brief 군중과 박스를 모두 지웁니다. */
         void Stop();
 
         /** @brief 군중이 돌고 있으면 true입니다. */
         bool IsRunning() const;
-
-        /**
-         * @brief 칸에 명령을 놓거나 지웁니다. 플레이어의 명령 배치가 부릅니다.
-         * @return 칸이 있으면 true입니다.
-         */
-        bool SetCommand(Int32 CellX, Int32 CellY, Engine::ECrowdCommand Command);
-
-        /**
-         * @brief 스위치 다리(K) 칸을 펴거나 접습니다.
-         * @return 다리 칸이면 true입니다.
-         */
-        bool SetBridgeOpen(Int32 CellX, Int32 CellY, bool Open);
 
         /** @brief 칸 위에 서 있는 인원입니다. 스위치 판정에 씁니다. */
         Uint32 CountAgentsInCell(Int32 CellX, Int32 CellY) const;

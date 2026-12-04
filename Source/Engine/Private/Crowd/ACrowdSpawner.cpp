@@ -13,11 +13,11 @@
 #include "CoreUObject/Reflection/NewObject.h"
 #include "Engine/Component/UArrowComponent.h"
 #include "Engine/Crowd/UCrowdSubsystem.h"
+#include "Engine/GameLogic/AEscapeGrid.h"
 #include "Engine/UWorld.h"
 
 #include <algorithm>
 #include <cmath>
-#include <sstream>
 #include <utility>
 
 namespace Engine {
@@ -32,46 +32,6 @@ namespace Engine {
             }
 
             return Forward.y >= 0.0f ? Engine::ECrowdHeading::North : Engine::ECrowdHeading::South;
-        }
-
-        /**
-         * @brief "x y 방향; x y 방향" 형식의 시험용 명령을 칸에 놓습니다. 방향은 n, e, s, w(또는 north …), none입니다.
-         * @return 놓은 명령 수입니다.
-         */
-        Uint32 ApplyTestCommands(Engine::UCrowdSubsystem& Crowd, Core::FString Text) {
-            std::replace(Text.begin(), Text.end(), ';', ' ');
-            std::replace(Text.begin(), Text.end(), ',', ' ');
-
-            std::istringstream Input{Text};
-            Int32 CellX{};
-            Int32 CellY{};
-            Core::FString Direction{};
-            Uint32 Applied{};
-
-            while (Input >> CellX >> CellY >> Direction) {
-                Engine::ECrowdCommand Command{Engine::ECrowdCommand::None};
-
-                if (Direction == "e" || Direction == "east") {
-                    Command = Engine::ECrowdCommand::East;
-                } else if (Direction == "n" || Direction == "north") {
-                    Command = Engine::ECrowdCommand::North;
-                } else if (Direction == "w" || Direction == "west") {
-                    Command = Engine::ECrowdCommand::West;
-                } else if (Direction == "s" || Direction == "south") {
-                    Command = Engine::ECrowdCommand::South;
-                } else if (Direction != "none") {
-                    UE_LOG(LogTemp, Warning, "CrowdSpawner: unknown test command '{}' at ({}, {}). Use n, e, s, w or none.", Direction, CellX, CellY);
-                    continue;
-                }
-
-                if (Crowd.SetCommand(CellX, CellY, Command)) {
-                    ++Applied;
-                } else {
-                    UE_LOG(LogTemp, Warning, "CrowdSpawner: no cell at ({}, {}) for a test command.", CellX, CellY);
-                }
-            }
-
-            return Applied;
         }
     }
 
@@ -108,15 +68,23 @@ namespace Engine {
         }
 
         const Engine::ECrowdHeading Heading{HeadingFromForward(GetActorTransform().mRotation.ForwardVector())};
+        const Uint32 Count{static_cast<Uint32>(std::max(mCount, 0))};
         Core::FString Message{};
 
-        if (!Crowd->Start(mGridPath, static_cast<Uint32>(std::max(mCount, 0)), Heading, Message)) {
+        if (Engine::AEscapeGrid::Find(World) == nullptr) {
+            UE_LOG(LogTemp, Warning, "CrowdSpawner: no AEscapeGrid in this map. Place an escape grid actor to run the crowd.");
+            return;
+        }
+
+        // 디테일 패널에서 고친 조정 변수를 넘깁니다. Start()는 이 값으로 인원 상한 등을 정하므로 먼저 넘깁니다.
+        Crowd->GetSettings() = mSettings;
+
+        if (!Crowd->Start(GetActorLocation(), mSpawnRadius, Count, Heading, Message)) {
             UE_LOG(LogTemp, Warning, "CrowdSpawner: {}", Message);
             return;
         }
 
-        const Uint32 Applied{ApplyTestCommands(*Crowd, mTestCommands)};
-        UE_LOG(LogTemp, Log, "CrowdSpawner: {} ({} test commands)", Message, Applied);
+        UE_LOG(LogTemp, Log, "CrowdSpawner: {}", Message);
     }
 
     Int32 ACrowdSpawner::GetCount() const {
@@ -132,29 +100,16 @@ namespace Engine {
         return true;
     }
 
-    const Core::FString& ACrowdSpawner::GetGridPath() const {
-        return mGridPath;
+    float ACrowdSpawner::GetSpawnRadius() const {
+        return mSpawnRadius;
     }
 
-    bool ACrowdSpawner::SetGridPath(const Core::FString& Path) {
-        if (Path.find('\0') != Core::FString::npos) {
+    bool ACrowdSpawner::SetSpawnRadius(float Radius) {
+        if (!std::isfinite(Radius) || Radius < 0.0f) {
             return false;
         }
 
-        mGridPath = Path;
-        return true;
-    }
-
-    const Core::FString& ACrowdSpawner::GetTestCommands() const {
-        return mTestCommands;
-    }
-
-    bool ACrowdSpawner::SetTestCommands(const Core::FString& Commands) {
-        if (Commands.find('\0') != Core::FString::npos) {
-            return false;
-        }
-
-        mTestCommands = Commands;
+        mSpawnRadius = Radius;
         return true;
     }
 

@@ -29,30 +29,45 @@ namespace Engine {
 
     FCrowdSimulation::~FCrowdSimulation() = default;
 
-    bool FCrowdSimulation::Start(Engine::UWorld& World, const std::filesystem::path& GridPath, Uint32 Count, Engine::ECrowdHeading Heading, Core::FString& Message) {
-        auto Ground{std::make_unique<Engine::FCrowdGridGround>()};
-
-        if (!Ground->Load(GridPath, Message)) {
-            return false;
-        }
-
-        Core::TArray<Engine::FCrowdCell> SpawnCells{Ground->GetSpawnCells()};
-
-        if (SpawnCells.empty()) {
-            Message = "grid has no spawn (S) cells.";
-            return false;
-        }
-
+    bool FCrowdSimulation::Start(Engine::UWorld& World, const FVector& SpawnLocation, float SpawnRadius, Uint32 Count, Engine::ECrowdHeading Heading, Core::FString& Message) {
         Stop(World);
 
+        auto Ground{std::make_unique<Engine::FCrowdEscapeGround>(SpawnLocation, SpawnRadius)};
+        mEscapeGround = Ground.get();
         mGround = std::move(Ground);
-        mSpawnCells = std::move(SpawnCells);
         mPendingSpawn = std::min(Count, mSettings.mMaxAgents);
         mSpawnHeading = Heading;
         mAgents.Reserve(mPendingSpawn);
 
-        Message = "crowd: spawning " + std::to_string(mPendingSpawn) + " on " + std::to_string(mSpawnCells.size()) + " start cells (" + std::to_string(mGround->GetCellCount()) + " cells, cell size " + std::to_string(mGround->GetCellSize()).substr(0, 4) + " m)";
+        Message = "crowd: waiting for the escape grid, then spawning " + std::to_string(mPendingSpawn);
         return true;
+    }
+
+    bool FCrowdSimulation::UsesEscapeGrid() const {
+        return mEscapeGround != nullptr;
+    }
+
+    bool FCrowdSimulation::NeedsEscapeGoals(const Engine::AEscapeGrid* Grid) const {
+        return mEscapeGround != nullptr && mEscapeGround->NeedsPrepare(Grid);
+    }
+
+    void FCrowdSimulation::BindEscapeGrid(const Engine::AEscapeGrid* Grid, const Core::TArray<Engine::FCrowdGoalBox>& Goals, Core::FString& Message) {
+        Message.clear();
+
+        if (mEscapeGround == nullptr || !mEscapeGround->Bind(Grid, Goals)) {
+            return;
+        }
+
+        // 처음 준비된 프레임입니다. 이제야 칸이 있으니 생성 칸을 고릅니다.
+        mSpawnCells = mEscapeGround->GetSpawnCells();
+
+        if (mSpawnCells.empty()) {
+            Message = "crowd: no walkable grid cell at the spawner. Move the spawner onto a floor inside the escape grid.";
+            mPendingSpawn = 0;
+            return;
+        }
+
+        Message = "crowd: escape grid ready (" + std::to_string(mEscapeGround->GetWalkableCount()) + " walkable cells, " + std::to_string(mEscapeGround->GetExitCount()) + " goal cells), spawning " + std::to_string(mPendingSpawn) + " on " + std::to_string(mSpawnCells.size()) + " cells";
     }
 
     void FCrowdSimulation::Stop(Engine::UWorld& World) {
@@ -64,6 +79,7 @@ namespace Engine {
         mBoxes.Forget();
         mAgents.Clear();
         mGround.reset();
+        mEscapeGround = nullptr;
         mSpawnCells.clear();
         mPendingSpawn = 0;
         mStats = {};
@@ -72,7 +88,8 @@ namespace Engine {
     }
 
     void FCrowdSimulation::Tick(Engine::UWorld& World, float DeltaTime) {
-        if (!IsRunning()) {
+        // 격자 액터가 아직 칸을 만들지 않았거나 사라졌으면 기다립니다.
+        if (!IsRunning() || (mEscapeGround != nullptr && !mEscapeGround->IsReady())) {
             return;
         }
 
@@ -102,14 +119,6 @@ namespace Engine {
 
     bool FCrowdSimulation::IsRunning() const {
         return mGround != nullptr;
-    }
-
-    bool FCrowdSimulation::SetCommand(Int32 X, Int32 Y, Engine::ECrowdCommand Command) {
-        return mGround != nullptr && mGround->SetCommand(X, Y, Command);
-    }
-
-    bool FCrowdSimulation::SetBridgeOpen(Int32 X, Int32 Y, bool Open) {
-        return mGround != nullptr && mGround->SetBridgeOpen(X, Y, Open);
     }
 
     Uint32 FCrowdSimulation::CountAgentsInCell(Int32 X, Int32 Y) const {

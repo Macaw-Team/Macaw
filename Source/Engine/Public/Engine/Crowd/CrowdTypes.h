@@ -29,13 +29,15 @@ namespace Engine {
      */
     enum class ECrowdAgentState : Uint8 {
         Walk,     ///< 걷기
-        Blocked,  ///< 앞이 막혀 거의 멈춰 선 걷기 대기
+        Blocked,     ///< 앞이 막혀 거의 멈춰 선 걷기 대기
+        StairsUp,    ///< 계단을 오르는 중. 계단 칸에서 오르는 방향으로 걸을 때입니다
+        StairsDown,  ///< 계단을 내려가는 중. 계단 칸에서 내려가는 방향으로 걸을 때입니다
         Jump,     ///< 점프 (다음 단계에서 구현)
         Fall      ///< 바닥이 없어 떨어지는 중
     };
 
     /**
-     * @brief 진행 방향 4개입니다. 격자 데이터의 E/N/W/S와 같습니다.
+     * @brief 진행 방향 4개입니다. 격자 액터(AEscapeGrid)의 동서남북과 같습니다.
      * @note East = +X, North = +Y입니다. 엔진은 UE처럼 왼손 좌표계라 +X를 볼 때 +Y가 오른쪽입니다(FCrowdBench의 Right 계산과 같음).
      */
     enum class ECrowdHeading : Uint8 {
@@ -61,10 +63,14 @@ namespace Engine {
     struct FCrowdCell {
         Int32 mX{};          ///< 칸 X 번호
         Int32 mY{};          ///< 칸 Y 번호
+        Int32 mZ{};          ///< 칸 층 번호. 층이 하나인 격자는 0입니다
         float mCenterX{};    ///< 칸 중심의 월드 X
         float mCenterY{};    ///< 칸 중심의 월드 Y
+        float mCenterZ{};    ///< 칸 중심의 바닥 높이(월드 Z)
         float mHalfSize{};   ///< 칸 한 변의 절반 길이(m)
-        bool mExists{};      ///< 격자 데이터에 있는 칸이면 true입니다. 맵 밖이면 false입니다.
+        bool mExists{};      ///< 걸을 수 있는 칸이면 true입니다. 맵 밖이나 빈 칸이면 false입니다.
+        bool mStairs{};      ///< 계단 칸이면 true입니다
+        Engine::ECrowdHeading mRiseHeading{Engine::ECrowdHeading::North}; ///< 계단이 올라가는 방향. mStairs일 때만 뜻이 있습니다
     };
 
     /**
