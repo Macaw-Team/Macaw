@@ -239,6 +239,7 @@ namespace Renderer {
         mOverlayBlend.Reset();
         mAdditiveBlend.Reset();
         mViewBuffer.Reset();
+        mMaterialGraphFrameBuffer.Reset();
         mLandscapeLodBuffer.Reset();
         mLandscapeBrushBuffer.Reset();
         mLandscapeWeightmapBuffer.Reset();
@@ -460,6 +461,13 @@ namespace Renderer {
             }
         };
         const FPipelineCacheScope PipelineCacheScope{mPipelineCacheDepth, mPipelineCache};
+
+        // 머티리얼 그래프 Time 표현식용 시간. 이 뷰의 모든 패스가 같은 값을 쓰도록 픽셀 셰이더 슬롯에 한 번 묶어 둠
+        if (mMaterialGraphFrameBuffer.IsCreated()) {
+            const float Seconds{std::chrono::duration<float>(std::chrono::steady_clock::now() - mMaterialGraphStartTime).count()};
+            mMaterialGraphFrameBuffer.Update(mContext.Get(), FVector4{std::fmod(Seconds, Asset::FMaterialGraph::TimeWrapSeconds), 0.0f, 0.0f, 0.0f});
+            mMaterialGraphFrameBuffer.Bind(mContext.Get(), RenderCore::EShaderStage::Pixel, Asset::FMaterialGraph::FrameSlot);
+        }
 
         const RenderCore::FRenderStats PreviousStats{mStats};
         Engine::FSceneViewFamily Family{RequestedFamily};
@@ -1258,6 +1266,12 @@ namespace Renderer {
         if (!mViewBuffer.Create(mDevice.Get(), BufferError)) {
             Core::ErrorHandler::Fatal("Renderer", "View buffer allocation failed");
         }
+
+        if (!mMaterialGraphFrameBuffer.Create(mDevice.Get(), BufferError)) {
+            return false;
+        }
+
+        mMaterialGraphStartTime = std::chrono::steady_clock::now();
 
         if (!mLineViewBuffer.Create(mDevice.Get(), BufferError)) {
             return false;

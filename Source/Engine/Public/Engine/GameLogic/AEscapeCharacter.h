@@ -22,6 +22,7 @@ namespace Engine {
 	public:
 		bool InitializeDefaultComponents() override;
 		void Input(const Core::FInput& Input, float DeltaTime) override;
+		void Tick(float DeltaTime) override;
 		void EndPlay() override;
 
 		// 화살표 배치 미리보기 중인지
@@ -47,6 +48,8 @@ namespace Engine {
 		float GetCameraYaw() const;
 
 		void ApplyEscapeMovementSettings();
+		// 땅에 서 있을 때 발밑 칸의 흐름(컨베이어)만큼 밀림. 막히면 벽을 따라 미끄러짐
+		void ApplyGroundFlow(float DeltaTime);
 		void ApplyEscapeCameraSettings();
 
 	private:

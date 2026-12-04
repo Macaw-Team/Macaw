@@ -133,6 +133,8 @@ namespace {
         }
         case EMaterialExpression::TextureCoordinate:
             return Append({Type, 2, 0, 0, 0, {}, Id});
+        case EMaterialExpression::Time:
+            return Append({Type, 1, 0, 0, 0, {}, Id});
         case EMaterialExpression::TextureSample: {
             const FMaterialExpression* TextureSource{mGraph.GetTextureSource(Expression)};
             if (TextureSource == nullptr) {
@@ -238,7 +240,7 @@ namespace {
             const bool Parameter{Expression.IsParameter()};
             const Uint32 InputMask{Expression.mType == EMaterialExpression::TextureSample ? (1u << FMaterialExpression::MaxInputs) - 1u : Expression.GetInputMask()};
 
-            if (Expression.mId == 0 || Expression.mId > 0x7fffffffu || !mStates.emplace(Expression.mId, FExpressionState{&Expression}).second || Expression.mType > EMaterialExpression::TextureObjectParameter || Expression.mComponents < 1 || Expression.mComponents > 4 || Expression.mMask == 0 || Expression.mMask > 15 || !std::isfinite(Expression.mX) || !std::isfinite(Expression.mY) || !std::ranges::all_of(Values, [](float Value) {
+            if (Expression.mId == 0 || Expression.mId > 0x7fffffffu || !mStates.emplace(Expression.mId, FExpressionState{&Expression}).second || Expression.mType > EMaterialExpression::Time || Expression.mComponents < 1 || Expression.mComponents > 4 || Expression.mMask == 0 || Expression.mMask > 15 || !std::isfinite(Expression.mX) || !std::isfinite(Expression.mY) || !std::ranges::all_of(Values, [](float Value) {
                 return std::isfinite(Value);
             }) || (Parameter && (Expression.mName.empty() || Expression.mName.size() > 64 || Expression.mName.find_first_of("\r\n") != Core::FString::npos || Expression.mName.find('\0') != Core::FString::npos)) || Expression.mMipMode > EMaterialMipMode::Derivative || Expression.mSamplerSource > EMaterialSamplerSource::Clamp || Expression.mSamplerType > EMaterialSamplerType::Normal || !std::isfinite(Expression.mMipValue)) {
                 Fail(Expression.mId, "Invalid material expression properties.");

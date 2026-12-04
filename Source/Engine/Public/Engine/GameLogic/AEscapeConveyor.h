@@ -1,0 +1,49 @@
+#pragma once
+
+#include "Core/Math/FVector.h"
+#include "Core/ReflectionMacros.h"
+#include "Engine/AActor.h"
+#include "AEscapeConveyor.generated.h"
+
+namespace Engine {
+
+	class UStaticMeshComponent;
+
+	// 컨베이어 바닥. 덮고 있는 격자 칸 위의 사람(플레이어·군중)을 액터의 앞(+X)방향으로 FlowSpeed 만큼 밀어 줌
+	// 바닥 충돌은 아래의 지형이 맡고, 이 액터의 판(Surface)은 흐르는 무늬를 보여 주는 얇은 판(충돌 없음)
+	// 덮는 범위는 판의 월드 크기(XY), 방향은 액터의 Yaw 로 정함. 격자(AEscapeGrid)가 게임 시작 시 칸마다 흐름을 기록
+	UCLASS()
+	class AEscapeConveyor : public Engine::AActor {
+		GENERATED_BODY()
+
+	public:
+		AEscapeConveyor();
+		~AEscapeConveyor() override;
+
+	public:
+		bool InitializeDefaultComponents() override;
+
+		// 흐름 속도 벡터(m/s, 수평). 꺼져 있으면 영벡터
+		FVector GetFlowVelocity() const;
+
+		// 월드 위치(XY)가 판 위에 있는지. 높이는 보지 않음
+		bool ContainsPoint(const FVector& Location) const;
+
+		float GetFlowSpeed() const;
+		bool SetFlowSpeed(float Speed);
+
+		bool IsConveyorEnabled() const;
+		bool SetConveyorEnabled(bool Enabled);
+
+		Engine::UStaticMeshComponent* GetSurface() const;
+
+	private:
+		// 앞(+X)방향으로 미는 속도(m/s). 음수면 뒤로 밂
+		UPROPERTY(Edit, Serialize, Category = "Conveyor", Getter = GetFlowSpeed, Setter = SetFlowSpeed)
+		float mFlowSpeed{3.0f};
+
+		UPROPERTY(Edit, Serialize, Category = "Conveyor", Getter = IsConveyorEnabled, Setter = SetConveyorEnabled)
+		bool mEnabled{true};
+	};
+
+}

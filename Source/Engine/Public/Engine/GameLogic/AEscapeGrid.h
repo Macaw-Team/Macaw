@@ -21,6 +21,9 @@ namespace Engine {
 		// 바닥 윗면 높이(m)
 		float mHeight{};
 
+		// 이 칸 위의 사람을 미는 수평 흐름 속도(m/s). 컨베이어가 없으면 영벡터
+		FVector mFlow{};
+
 		// 플레이어가 놓은 명령. None 이면 비어 있음
 		Engine::EEscapeCommand mCommand{Engine::EEscapeCommand::None};
 
@@ -77,6 +80,11 @@ namespace Engine {
 		// 칸 중심의 바닥 윗면 위치
 		FVector GetCellCenter(Int32 X, Int32 Y) const;
 
+		// 칸의 흐름 속도(m/s, 수평). 컨베이어가 없거나 격자 밖이면 영벡터. 군중과 플레이어가 이동에 더함
+		FVector GetCellFlow(Int32 X, Int32 Y) const;
+		// 월드 위치가 속한 칸의 흐름 속도
+		FVector GetFlowAt(const FVector& Location) const;
+
 		// 발 위치에서 수평 거리 MaxDistance 이내, 높이 차 MaxStepHeight 이내의 가장 가까운 걷기 가능 칸
 		bool FindBestCell(const FVector& FootLocation, float MaxDistance, Int32& OutX, Int32& OutY) const;
 
@@ -124,6 +132,8 @@ namespace Engine {
 	private:
 		Index_t ToIndex(Int32 X, Int32 Y) const;
 		void ScanCell(Int32 X, Int32 Y, Engine::FEscapeGridCell& Cell) const;
+		// 월드의 컨베이어가 덮는 칸에 흐름을 기록
+		void ApplyConveyors();
 
 		// 빈 슬롯을 켜서 칸에 화살표를 띄움. 빈 슬롯이 없으면 컴포넌트를 하나 추가. 실패하면 -1
 		Int32 AcquireArrowSlot(Int32 X, Int32 Y, Engine::EEscapeCommand Command, Engine::EEscapeDirection Direction);

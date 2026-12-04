@@ -28,6 +28,7 @@
 #include "Core/Types.h"
 
 #include <d3d11.h>
+#include <chrono>
 #include <span>
 #include <unordered_map>
 #include <wrl/client.h>
@@ -654,6 +655,16 @@ namespace Renderer {
          * @brief 뷰·투영 상수 버퍼입니다.
          */
         RenderCore::TConstantBuffer<FMatrix> mViewBuffer{};
+
+        /**
+         * @brief 머티리얼 그래프 Time 표현식이 읽는 프레임 상수(x = 렌더러 초기화 뒤 흐른 초)입니다.
+         */
+        RenderCore::TConstantBuffer<FVector4> mMaterialGraphFrameBuffer{};
+
+        /**
+         * @brief Time 표현식의 기준 시각입니다.
+         */
+        std::chrono::steady_clock::time_point mMaterialGraphStartTime{std::chrono::steady_clock::now()};
 
         struct alignas(16) FLandscapeLodConstants {
             Uint32 mBaseQuads{};

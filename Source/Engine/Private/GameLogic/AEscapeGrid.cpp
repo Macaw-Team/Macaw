@@ -2,27 +2,29 @@
 #include "CoreUObject/Reflection/Cast.h"
 #include "CoreUObject/Reflection/NewObject.h"
 #include "Core/Math/FQuat.h"
+#include "Core/Math/FRay.h"
 #include "Core/Math/FRotator.h"
 #include "Core/Math/FTransform.h"
 #include "Engine/APawn.h"
 #include "Engine/Component/UParticleSystemComponent.h"
+#include "Engine/Component/UShapeComponent.h"
 #include "Engine/Component/USceneComponent.h"
 #include "Engine/FWorldHit.h"
+#include "Engine/MeshPicking.h"
+#include "Engine/GameLogic/AEscapeConveyor.h"
 #include "Engine/GameLogic/UEscapeGridDebugComponent.h"
 #include "Engine/ULevel.h"
 #include "Engine/UWorld.h"
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <string>
 #include <utility>
 
 namespace Engine {
 
 	namespace {
-		// 바닥을 찾을 때 폰에 맞으면 그 아래부터 다시 쏘는 최대 횟수
-		constexpr Int32 MaxScanHits{8};
-
 		// 크기가 0 이면 파티클 행렬의 역행렬이 없어 그려지지 않으므로 등장 연출은 아주 작은 크기에서 시작
 		constexpr float MinArrowScale{0.01f};
 	}
@@ -117,6 +119,56 @@ namespace Engine {
 				ScanCell(X, Y, mCells[ToIndex(X, Y)]);
 			}
 		}
+
+		ApplyConveyors();
+	}
+
+	void AEscapeGrid::ApplyConveyors() {
+		const Engine::UWorld* World{GetWorld()};
+
+		if (World == nullptr) {
+			return;
+		}
+
+		for (const Engine::ULevel* Level : World->GetActiveLevels()) {
+			if (Level == nullptr) {
+				continue;
+			}
+
+			for (const auto& Actor : Level->GetActors()) {
+				const Engine::AEscapeConveyor* Conveyor{CoreUObject::Cast<Engine::AEscapeConveyor>(Actor.get())};
+
+				if (Conveyor == nullptr || Conveyor->IsPendingDestroy()) {
+					continue;
+				}
+
+				const FVector Flow{Conveyor->GetFlowVelocity()};
+
+				// 칸 중심이 판 위에 있는 칸만. 컨베이어가 겹치면 나중 것이 덮음
+				for (Int32 Y{}; Y < mGridHeight; ++Y) {
+					for (Int32 X{}; X < mGridWidth; ++X) {
+						const FVector Center{mGridOrigin.x + (static_cast<float>(X) + 0.5f) * mCellSize, mGridOrigin.y + (static_cast<float>(Y) + 0.5f) * mCellSize, 0.0f};
+
+						if (Conveyor->ContainsPoint(Center)) {
+							mCells[ToIndex(X, Y)].mFlow = Flow;
+						}
+					}
+				}
+			}
+		}
+	}
+
+	FVector AEscapeGrid::GetCellFlow(Int32 X, Int32 Y) const {
+		const Engine::FEscapeGridCell* Cell{GetCell(X, Y)};
+
+		return Cell != nullptr ? Cell->mFlow : FVector{};
+	}
+
+	FVector AEscapeGrid::GetFlowAt(const FVector& Location) const {
+		Int32 X{};
+		Int32 Y{};
+
+		return WorldToCell(Location, X, Y) ? GetCellFlow(X, Y) : FVector{};
 	}
 
 	bool AEscapeGrid::HasCells() const {
@@ -534,27 +586,39 @@ namespace Engine {
 			return;
 		}
 
-		const FVector Down{0.0f, 0.0f, -1.0f};
-		FVector Origin{mGridOrigin.x + (static_cast<float>(X) + 0.5f) * mCellSize, mGridOrigin.y + (static_cast<float>(Y) + 0.5f) * mCellSize, mScanTopZ};
+		// 위에서 아래로 쏜 광선이 처음 만나는 지형을 찾음. UWorld::Raycast 는 모든 프리미티브에 맞으므로 직접 돌며
+		// 캐릭터(폰), 트리거 셰이프(체크포인트, 레벨 전환 볼륨의 박스 등), 격자 자신(화살표 파티클)은 건너뜀
+		const FRay Ray{FVector{mGridOrigin.x + (static_cast<float>(X) + 0.5f) * mCellSize, mGridOrigin.y + (static_cast<float>(Y) + 0.5f) * mCellSize, mScanTopZ}, FVector{0.0f, 0.0f, -1.0f}};
+		float Closest{std::numeric_limits<float>::max()};
+		bool Found{};
 
-		for (Int32 Attempt{}; Attempt < MaxScanHits; ++Attempt) {
-			const Engine::FWorldHit Hit{World->Raycast(Origin, Down, this)};
-			const Engine::AActor* HitActor{Hit.mActor.Get()};
-
-			if (HitActor == nullptr) {
-				return;
-			}
-
-			// 캐릭터는 지형이 아니므로 그 아래부터 다시 찾음
-			if (CoreUObject::Cast<Engine::APawn>(HitActor) != nullptr) {
-				Origin.z = Hit.mPosition.z - 0.01f;
+		for (Engine::ULevel* Level : World->GetActiveLevels()) {
+			if (Level == nullptr) {
 				continue;
 			}
 
-			Cell.mWalkable = true;
-			Cell.mHeight = Hit.mPosition.z;
+			for (const auto& Actor : Level->GetActors()) {
+				if (Actor == nullptr || Actor->IsPendingDestroy() || Actor.get() == this || CoreUObject::Cast<Engine::APawn>(Actor.get()) != nullptr) {
+					continue;
+				}
 
-			return;
+				for (const auto& Component : Actor->GetComponents()) {
+					Engine::UPrimitiveComponent* Primitive{CoreUObject::Cast<Engine::UPrimitiveComponent>(Component.get())};
+
+					if (Primitive == nullptr || CoreUObject::Cast<Engine::UShapeComponent>(Primitive) != nullptr) {
+						continue;
+					}
+
+					if (Engine::RaycastMesh(&Primitive->GetMeshData(), Primitive->GetWorldMatrix(), Ray, Closest)) {
+						Found = true;
+					}
+				}
+			}
+		}
+
+		if (Found) {
+			Cell.mWalkable = true;
+			Cell.mHeight = mScanTopZ - Closest;
 		}
 	}
 

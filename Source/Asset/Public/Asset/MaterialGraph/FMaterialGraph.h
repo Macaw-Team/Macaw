@@ -15,7 +15,9 @@ namespace Asset {
         Multiply,
         ComponentMask,
         TextureObject,
-        TextureObjectParameter
+        TextureObjectParameter,
+        // 렌더러가 시작된 뒤 흐른 시간(초, TimeWrapSeconds 마다 0 으로 돌아감). UV 를 흘리는 등 시간에 따라 변하는 효과에 씀
+        Time
     };
 
     enum class EMaterialMipMode : Uint32 {
@@ -119,6 +121,10 @@ namespace Asset {
         static constexpr Uint32 MaxParameters{16};
         static constexpr Uint32 MaxTextures{8};
         static constexpr Uint32 ParameterSlot{7};
+        // Time 표현식이 읽는 프레임 상수 버퍼(float4, x = 초) 슬롯
+        static constexpr Uint32 FrameSlot{10};
+        // 시간이 커져 float 정밀도가 떨어지지 않도록 이 주기(초)로 되돌림
+        static constexpr float TimeWrapSeconds{3600.0f};
         static constexpr Uint32 TextureSlot{24};
         static constexpr Uint32 ClampSamplerSlot{2};
         static constexpr Uint32 TextureSamplerSlot{ClampSamplerSlot + 1};

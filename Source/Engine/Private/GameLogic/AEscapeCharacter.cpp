@@ -8,6 +8,7 @@
 #include "Engine/Component/UCapsuleComponent.h"
 #include "Engine/Component/UCharacterMovementComponent.h"
 #include "Engine/Component/USpringArmComponent.h"
+#include "Engine/Collision/FHitResult.h"
 #include "Engine/GameLogic/AEscapeGrid.h"
 
 #include <algorithm>
@@ -201,6 +202,46 @@ namespace Engine {
 
 		if (std::fabs(MouseDelta.y) > 0.0001f) {
 			Boom->AddControlPitchInput(-MouseDelta.y * GetLookSensitivity());
+		}
+	}
+
+	void AEscapeCharacter::Tick(float DeltaTime) {
+		Engine::ATestCharacter::Tick(DeltaTime);
+
+		if (!HasBegunPlay()) {
+			return;
+		}
+
+		ApplyGroundFlow(DeltaTime);
+	}
+
+	void AEscapeCharacter::ApplyGroundFlow(float DeltaTime) {
+		Engine::UCharacterMovementComponent* Movement{GetCharacterMovement()};
+
+		if (Movement == nullptr || !Movement->IsMovingOnGround() || !std::isfinite(DeltaTime) || DeltaTime <= 0.0f) {
+			return;
+		}
+
+		Engine::AEscapeGrid* Grid{ResolveGrid()};
+		Engine::USceneComponent* Updated{Movement->GetUpdatedComponent()};
+
+		if (Grid == nullptr || !Grid->HasCells() || Updated == nullptr) {
+			return;
+		}
+
+		const FVector Flow{Grid->GetFlowAt(GetFootLocation())};
+
+		if (Flow.LengthSquared() < 0.0001f) {
+			return;
+		}
+
+		// 걷기 이동은 이미 끝났으므로 흐름만큼 따로 옮김. 낭떠러지로 밀려나면 다음 틱 바닥 검사에서 낙하로 바뀜
+		const FVector Delta{Flow.x * DeltaTime, Flow.y * DeltaTime, 0.0f};
+		const FQuat Rotation{Updated->GetTransform().mRotation};
+		Engine::FHitResult Hit{};
+
+		if (Movement->SafeMoveUpdatedComponent(Delta, Rotation, true, Hit) && Hit.mBlockingHit) {
+			Movement->SlideAlongSurface(Delta * (1.0f - std::clamp(Hit.mTime, 0.0f, 1.0f)), Hit);
 		}
 	}
 
