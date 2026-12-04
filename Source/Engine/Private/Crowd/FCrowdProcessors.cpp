@@ -41,7 +41,7 @@ namespace Engine {
             const Engine::ECrowdHeading Old{Agents.mHeading[Index]};
             Engine::ECrowdHeading Next{Old};
 
-            // None은 할 일이 없고, Jump는 다음 단계에서 구현합니다.
+            // None은 할 일이 없고, Jump·HighJump는 BeginJump가 따로 받습니다.
             if (!CrowdHeading::FromCommand(Command, Next) || Next == Old) {
                 return;
             }
@@ -61,6 +61,92 @@ namespace Engine {
             Agents.mTurnPoint[Index] = Cell.mCenterX * CrowdHeading::DirX(Old) + Cell.mCenterY * CrowdHeading::DirY(Old) + Offset;
             Agents.mPendingHeading[Index] = Next;
             Agents.mHasPendingTurn[Index] = 1;
+        }
+    }
+
+    namespace {
+
+        constexpr float JumpClearance{0.5f};   ///< 점프 꼭대기가 건너는 칸·착지 바닥보다 이만큼은 높게 (m)
+        constexpr float JumpSearchStep{1.0f};  ///< 착지 바닥을 찾을 때 위아래로 훑는 간격 (m)
+        constexpr Int32 JumpSearchSteps{4};    ///< 위아래로 몇 번 훑나. 4 × 1m = 위아래 4m 안의 바닥만 봅니다
+
+        /**
+         * @brief (X, Y)에서 발 높이 Z에 가까운 걸을 수 있는 바닥을 찾습니다.
+         * @param[in] PreferHighest true면 가까운 바닥 대신 찾은 바닥 중 가장 높은 것을 고릅니다. 건너는 칸의 장애물 높이를 볼 때 씁니다.
+         * @return 찾았으면 true입니다.
+         */
+        bool FindFloorNear(const Engine::ICrowdGround& Ground, float X, float Y, float Z, bool PreferHighest, float& OutHeight) {
+            bool Found{};
+
+            for (Int32 Step{-JumpSearchSteps}; Step <= JumpSearchSteps; ++Step) {
+                const float ProbeZ{Z + static_cast<float>(Step) * JumpSearchStep};
+
+                if (!Ground.IsWalkable(X, Y, ProbeZ)) {
+                    continue;
+                }
+
+                const float Height{Ground.GetGroundHeight(X, Y, ProbeZ)};
+
+                if (std::abs(Height - ProbeZ) > JumpSearchStep) {
+                    continue;
+                }
+
+                if (!Found || (PreferHighest ? Height > OutHeight : std::abs(Height - Z) < std::abs(OutHeight - Z))) {
+                    OutHeight = Height;
+                    Found = true;
+                }
+            }
+
+            return Found;
+        }
+
+        /**
+         * @brief 점프를 시작합니다. 진행 방향으로 칸 mJumpDistanceCells개(높이 점프는 mHighJumpDistanceCells개)만큼 떨어진 곳에 내려앉는 포물선을 만듭니다.
+         * @details 꼭대기 높이는 mJumpHeight(높이 점프는 mHighJumpHeight)를 기본으로, 건너는 칸의 장애물(1×1 블록 위 바닥)이나 더 높은 착지 바닥보다
+         *          JumpClearance만큼 높게 올립니다. 올라가는 시간 + 내려오는 시간 = 공중 시간이고, 그동안 수평 거리를 일정한 속도로 갑니다.
+         */
+        void BeginJump(Engine::FCrowdAgents& Agents, Uint32 Index, const Engine::ICrowdGround& Ground, const Engine::FCrowdSettings& Settings, float CellSize) {
+            const Engine::ECrowdHeading Heading{Agents.mHeading[Index]};
+            const float DirX{CrowdHeading::DirX(Heading)};
+            const float DirY{CrowdHeading::DirY(Heading)};
+            const float X{Agents.mPosX[Index]};
+            const float Y{Agents.mPosY[Index]};
+            const float Z{Agents.mPosZ[Index]};
+            const float Gravity{std::max(Settings.mGravity, 0.1f)};
+            const bool IsHigh{Agents.mJumpIsHigh[Index] != 0};
+            const float Cells{std::max(IsHigh ? Settings.mHighJumpDistanceCells : Settings.mJumpDistanceCells, 0.0f)};
+            const float Distance{Cells * CellSize};
+
+            // 착지할 바닥. 못 찾으면 같은 높이로 뛰고, 내려앉을 바닥이 없으면 착지 때 낙하로 바뀝니다.
+            float LandZ{Z};
+            FindFloorNear(Ground, X + DirX * Distance, Y + DirY * Distance, Z, false, LandZ);
+
+            // 건너는 칸들(도약 칸과 착지 칸 사이)의 가장 높은 바닥. 1×1 블록이면 블록 윗면이 잡힙니다.
+            float Apex{std::max(IsHigh ? Settings.mHighJumpHeight : Settings.mJumpHeight, LandZ - Z + JumpClearance)};
+
+            for (Int32 Step{1}; static_cast<float>(Step) < Cells; ++Step) {
+                float Top{};
+                const float Along{static_cast<float>(Step) * CellSize};
+
+                if (FindFloorNear(Ground, X + DirX * Along, Y + DirY * Along, Z, true, Top)) {
+                    Apex = std::max(Apex, Top - Z + JumpClearance);
+                }
+            }
+
+            const float RiseSpeed{std::sqrt(2.0f * Gravity * Apex)};
+            const float FlightTime{RiseSpeed / Gravity + std::sqrt(2.0f * std::max(Apex - (LandZ - Z), 0.0f) / Gravity)};
+            const float Speed{FlightTime > 0.0f ? Distance / FlightTime : 0.0f};
+
+            Agents.mState[Index] = Engine::ECrowdAgentState::Jump;
+            Agents.mHasPendingJump[Index] = 0;
+            Agents.mHasPendingTurn[Index] = 0;
+            Agents.mJumpLandZ[Index] = LandZ;
+            Agents.mYaw[Index] = CrowdHeading::Yaw(Heading);
+            Agents.mVelX[Index] = DirX * Speed;
+            Agents.mVelY[Index] = DirY * Speed;
+            Agents.mVelZ[Index] = RiseSpeed;
+            Agents.mForceX[Index] = 0.0f;
+            Agents.mForceY[Index] = 0.0f;
         }
     }
 
@@ -160,6 +246,14 @@ namespace Engine {
                 const float LaneLimit{FrontIsWall ? Cell.mHalfSize - Context.mSettings.mAgentRadius : Cell.mHalfSize - 1.0f};
 
                 BeginTurn(Agents, Index, Cell, Info.mCommand, LaneLimit);
+
+                // 점프 명령: 칸 중심(진행 방향 축)에 닿으면 뜁니다. 그래서 칸 어디로 들어와도 같은 자리에서 뛰어 같은 칸에 내려앉습니다.
+                if (Info.mCommand == Engine::ECrowdCommand::Jump || Info.mCommand == Engine::ECrowdCommand::HighJump) {
+                    const Engine::ECrowdHeading Heading{Agents.mHeading[Index]};
+                    Agents.mJumpPoint[Index] = Cell.mCenterX * CrowdHeading::DirX(Heading) + Cell.mCenterY * CrowdHeading::DirY(Heading);
+                    Agents.mJumpIsHigh[Index] = Info.mCommand == Engine::ECrowdCommand::HighJump ? 1 : 0;
+                    Agents.mHasPendingJump[Index] = 1;
+                }
             }
 
             // 지난 프레임에 앞이 막힌 정도로 걷기와 막힘 대기를 나눕니다. 막힘이 먼저입니다.
@@ -191,6 +285,18 @@ namespace Engine {
             // 곡선의 가운데가 꺾는 지점을 지나갑니다. 늦게 돌면 바깥으로 부풀어 가장자리 밖으로 나갑니다.
             const float TurnRate{Agents.mTurnRate[Index]};
             const float TurnRadius{Agents.mWalkSpeed[Index] / TurnRate};
+
+            // 점프 지점에 닿으면 뜁니다. 그 뒤로는 착지할 때까지 걷기 계산을 하지 않습니다.
+            if (Agents.mHasPendingJump[Index] != 0) {
+                const Engine::ECrowdHeading Heading{Agents.mHeading[Index]};
+                const float Progress{Agents.mPosX[Index] * CrowdHeading::DirX(Heading) + Agents.mPosY[Index] * CrowdHeading::DirY(Heading)};
+
+                if (Progress >= Agents.mJumpPoint[Index]) {
+                    const Engine::FCrowdCell Cell{Context.mGround.FindCell(Agents.mPosX[Index], Agents.mPosY[Index], Agents.mPosZ[Index])};
+                    BeginJump(Agents, Index, Context.mGround, Settings, Cell.mHalfSize * 2.0f);
+                    continue;
+                }
+            }
 
             // 회전 지점에 닿으면 진행 방향을 바꿉니다.
             if (Agents.mHasPendingTurn[Index] != 0) {
@@ -258,7 +364,8 @@ namespace Engine {
             Uint32 Checked{};
 
             Context.mNeighbors.ForEachNear(X, Y, [&](Uint32 Other) {
-                if (Other == Index) {
+                // 공중에 있는 사람(점프·낙하)은 땅 위 사람을 밀지도 막지도 않습니다.
+                if (Other == Index || Agents.mState[Other] == Engine::ECrowdAgentState::Jump || Agents.mState[Other] == Engine::ECrowdAgentState::Fall) {
                     return true;
                 }
 
@@ -351,6 +458,34 @@ namespace Engine {
                     Agents.mRemove[Index] = Engine::ECrowdRemoveReason::Fell;
                 }
 
+                continue;
+            }
+
+            if (Agents.mState[Index] == Engine::ECrowdAgentState::Jump) {
+                // 점프: 낙하와 같은 포물선입니다. 내려오다가 착지 높이에 닿으면 그 자리 바닥에 서서 걷기로 돌아갑니다.
+                Agents.mVelZ[Index] -= Settings.mGravity * DeltaTime;
+                Agents.mPosX[Index] += Agents.mVelX[Index] * DeltaTime;
+                Agents.mPosY[Index] += Agents.mVelY[Index] * DeltaTime;
+                Agents.mPosZ[Index] += Agents.mVelZ[Index] * DeltaTime;
+
+                const float LandZ{Agents.mJumpLandZ[Index]};
+
+                if (Agents.mVelZ[Index] <= 0.0f && Agents.mPosZ[Index] <= LandZ) {
+                    const float ProbeZ{LandZ + 0.05f};
+
+                    if (Ground.IsWalkable(Agents.mPosX[Index], Agents.mPosY[Index], ProbeZ)) {
+                        // 착지. 다음 프레임 State가 새 칸 들어섬을 처리하고, 걷기 속도는 Steering이 다시 채웁니다.
+                        Agents.mPosZ[Index] = Ground.GetGroundHeight(Agents.mPosX[Index], Agents.mPosY[Index], ProbeZ);
+                        Agents.mVelZ[Index] = 0.0f;
+                        Agents.mState[Index] = Engine::ECrowdAgentState::Walk;
+                    } else {
+                        // 내려앉을 바닥이 없으면 그대로 떨어집니다.
+                        Agents.mState[Index] = Engine::ECrowdAgentState::Fall;
+                    }
+                }
+
+                const float AirSpeed{std::sqrt(Agents.mVelX[Index] * Agents.mVelX[Index] + Agents.mVelY[Index] * Agents.mVelY[Index])};
+                Agents.mAnimTime[Index] += DeltaTime * AirSpeed / std::max(Settings.mWalkSpeed, 0.01f);
                 continue;
             }
 

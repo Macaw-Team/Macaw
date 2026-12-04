@@ -107,13 +107,21 @@ namespace Engine {
         UPROPERTY(Edit, Serialize, Category = "Crowd Fall")
         float mFallRemoveDepth{20.0f};
 
-        // 점프 수평 거리(칸). 다음 단계에서 씁니다
+        // 점프 수평 거리(칸). 점프 칸 중심에서 뛰어 이만큼 앞 칸 중심에 내려앉습니다. 2면 1칸짜리 구멍이나 1×1 블록을 넘습니다
         UPROPERTY(Edit, Serialize, Category = "Crowd Jump")
         float mJumpDistanceCells{2.0f};
 
-        // 점프 최고 높이(m). 다음 단계에서 씁니다
+        // 점프 최고 높이(m, 도약 발 높이 기준). 4면 그리드 층(2m) 2칸 높이까지 솟는 높은 포물선입니다. 건너는 블록이나 착지 바닥이 더 높으면 그보다 0.5m 높게 자동으로 올립니다
         UPROPERTY(Edit, Serialize, Category = "Crowd Jump")
-        float mJumpHeight{1.5f};
+        float mJumpHeight{4.0f};
+
+        // 높이 점프 수평 거리(칸). 3이면 점프 칸 중심에서 3칸 앞 칸 중심에 내려앉아 사이의 2칸을 건너뜁니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Jump")
+        float mHighJumpDistanceCells{3.0f};
+
+        // 높이 점프 최고 높이(m, 도약 발 높이 기준). 일반 점프의 2배인 8(층 4칸)입니다. 건너는 블록이나 착지 바닥이 더 높으면 그보다 0.5m 높게 자동으로 올립니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Jump")
+        float mHighJumpHeight{8.0f};
 
         // 디버그 박스로 그릴 최대 인원. 그 이상은 시간만 잽니다
         UPROPERTY(Edit, Serialize, Category = "Crowd Debug")

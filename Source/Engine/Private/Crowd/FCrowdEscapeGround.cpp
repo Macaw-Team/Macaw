@@ -274,9 +274,12 @@ namespace Engine {
             break;
         }
         case Engine::EEscapeCommand::Jump:
-        case Engine::EEscapeCommand::HighJump:
-            // 점프는 아직 구현 전입니다. 군중 쪽 명령은 하나이고, 높이 점프는 높이 값을 정한 뒤 나눕니다.
+            // 점프: 1칸을 건너뜁니다.
             Info.mCommand = Engine::ECrowdCommand::Jump;
+            return Info;
+        case Engine::EEscapeCommand::HighJump:
+            // 높이 점프: 2칸을 건너뜁니다.
+            Info.mCommand = Engine::ECrowdCommand::HighJump;
             return Info;
         default:
             break;
