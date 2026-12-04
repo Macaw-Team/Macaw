@@ -549,6 +549,8 @@ namespace Engine {
 		}
 
 		Engine::FEscapeGridCell& Cell{mCells[ToIndex(Index)]};
+		const Engine::EEscapeCommand OldCommand{Cell.mCommand};
+		const Engine::EEscapeDirection OldDirection{Cell.mDirection};
 
 		if (Cell.mCommand == Engine::EEscapeCommand::None) {
 			++mCommandCount;
@@ -562,6 +564,10 @@ namespace Engine {
 			SetArrowSlotDirection(Cell.mArrowSlot, Direction);
 		} else {
 			Cell.mArrowSlot = AcquireArrowSlot(Index, Command, Direction);
+		}
+
+		if (Cell.mCommand != OldCommand || Cell.mDirection != OldDirection) {
+			NotifyCellInfoChanged(Index);
 		}
 
 		return true;
@@ -584,11 +590,30 @@ namespace Engine {
 		ReleaseArrowSlot(Cell.mArrowSlot);
 		Cell.mArrowSlot = -1;
 
+		NotifyCellInfoChanged(Index);
+
 		return true;
 	}
 
 	void AEscapeGrid::ClearCommands() {
 		CancelPreview();
+
+		// 명령이 있던 칸만 모아 두었다가 다 지운 뒤 알림. 구독자가 알림 안에서 다른 칸을 읽어도 지우는 중간 상태를 보지 않게 함
+		Core::TArray<Engine::FEscapeCellIndex> Changed{};
+
+		if (mCells.size() == static_cast<Index_t>(mGridWidth) * static_cast<Index_t>(mGridHeight) * static_cast<Index_t>(mGridDepth)) {
+			for (Int32 Z{}; Z < mGridDepth; ++Z) {
+				for (Int32 Y{}; Y < mGridHeight; ++Y) {
+					for (Int32 X{}; X < mGridWidth; ++X) {
+						const Engine::FEscapeCellIndex Index{X, Y, Z};
+
+						if (mCells[ToIndex(Index)].mCommand != Engine::EEscapeCommand::None) {
+							Changed.push_back(Index);
+						}
+					}
+				}
+			}
+		}
 
 		for (Engine::FEscapeGridCell& Cell : mCells) {
 			Cell.mCommand = Engine::EEscapeCommand::None;
@@ -598,10 +623,28 @@ namespace Engine {
 		}
 
 		mCommandCount = 0;
+
+		for (const Engine::FEscapeCellIndex& Index : Changed) {
+			NotifyCellInfoChanged(Index);
+		}
 	}
 
 	Int32 AEscapeGrid::GetCommandCount() const {
 		return mCommandCount;
+	}
+
+	Engine::AEscapeGrid::FCellInfoChangedDelegate& AEscapeGrid::GetOnCellInfoChanged() {
+		return mOnCellInfoChanged;
+	}
+
+	void AEscapeGrid::NotifyCellInfoChanged(const Engine::FEscapeCellIndex& Cell) {
+		if (!IsValidCell(Cell) || !mOnCellInfoChanged.IsBound()) {
+			return;
+		}
+
+		// 구독자가 알림 안에서 명령을 바꿔 배열이 다시 잡혀도 안전하도록 칸 데이터를 복사해서 넘김
+		const Engine::FEscapeGridCell Data{mCells[ToIndex(Cell)]};
+		mOnCellInfoChanged.Broadcast(this, Cell, Data);
 	}
 
 	bool AEscapeGrid::BeginPreview(const Engine::FEscapeCellIndex& Cell, Engine::EEscapeCommand Command, Engine::EEscapeDirection Direction) {
@@ -659,6 +702,8 @@ namespace Engine {
 		}
 
 		Engine::FEscapeGridCell& Cell{mCells[ToIndex(mPreviewCell)]};
+		const Engine::EEscapeCommand OldCommand{Cell.mCommand};
+		const Engine::EEscapeDirection OldDirection{Cell.mDirection};
 
 		if (Cell.mCommand == Engine::EEscapeCommand::None) {
 			++mCommandCount;
@@ -673,6 +718,10 @@ namespace Engine {
 		}
 
 		Cell.mArrowSlot = Slot;
+
+		if (Cell.mCommand != OldCommand || Cell.mDirection != OldDirection) {
+			NotifyCellInfoChanged(mPreviewCell);
+		}
 
 		return true;
 	}

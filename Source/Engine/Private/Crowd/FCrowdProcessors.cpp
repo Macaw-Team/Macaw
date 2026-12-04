@@ -193,6 +193,30 @@ namespace Engine {
         Engine::FCrowdAgents& Agents{Context.mAgents};
         const Engine::ICrowdGround& Ground{Context.mGround};
 
+        // 명령은 칸에 들어설 때 한 번만 받으므로, 칸 정보가 바뀐 칸에 이미 들어와 있는 사람은 바뀐 것을 모릅니다.
+        // 회피용 이웃 격자(이번 Tick의 Grid 단계에서 막 만든 것)로 그 칸 둘레의 사람만 꺼내, 마지막으로 들어선 칸이 그 칸인 사람의
+        // 대기 중인 회전·점프를 버리고 칸 층 번호를 비웁니다. 그러면 아래 반복에서 "칸에 들어섬"으로 보고 바뀐 명령을 새로 받습니다.
+        // 층 번호만 비우는 것은 X·Y를 남겨 스위치 인원(CountAgentsInCell)이 한 프레임도 비지 않게 하려는 것입니다.
+        // 지난 State 단계 뒤로 한 번 움직였으므로 칸 경계 밖으로 살짝 나간 사람도 잡도록 범위를 넓혀 찾고, 칸 번호로 거릅니다.
+        // 점프·낙하 중인 사람은 이웃 격자에 없지만, 내려앉으며 칸에 새로 들어서므로 그때 바뀐 정보를 받습니다.
+        constexpr float ChangedCellMargin{1.0f};
+
+        for (const Engine::FCrowdCell& Changed : Context.mChangedCells) {
+            const float Reach{Changed.mHalfSize + ChangedCellMargin};
+
+            Context.mNeighbors.ForEachInBox(Changed.mCenterX - Reach, Changed.mCenterY - Reach, Changed.mCenterX + Reach, Changed.mCenterY + Reach, [&](Uint32 Index) {
+                if (Index < Agents.Num() && Agents.mCellX[Index] == Changed.mX && Agents.mCellY[Index] == Changed.mY && Agents.mCellZ[Index] == Changed.mZ) {
+                    Agents.mHasPendingTurn[Index] = 0;
+                    Agents.mHasPendingJump[Index] = 0;
+                    Agents.mCellZ[Index] = Engine::FCrowdAgents::NoCell;
+                }
+
+                return true;
+            });
+        }
+
+        Context.mChangedCells.clear();
+
         for (Uint32 Index{}; Index < Agents.Num(); ++Index) {
             if (!IsOnGround(Agents, Index)) {
                 continue;

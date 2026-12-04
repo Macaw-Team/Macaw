@@ -77,6 +77,14 @@ namespace Engine {
         /** @brief 칸 위에 서 있는 인원을 셉니다. (스위치용) */
         Uint32 CountAgentsInCell(Int32 X, Int32 Y) const;
 
+        /**
+         * @brief 칸 정보(명령)가 바뀐 칸을 받아 둡니다. 다음 Tick의 State 단계에서 이미 그 칸에 있는 사람이 바뀐 정보를 다시 받습니다.
+         * @details 바로 처리하지 않는 까닭: 이웃 격자에 담긴 사람 번호는 Despawn 단계가 사람을 지우며 번호를 당기면 맞지 않습니다.
+         *          다음 Tick에서 이웃 격자를 새로 만든 직후에 처리해야 번호가 맞습니다.
+         * @param[in] Cell 바뀐 칸의 번호, 중심, 크기입니다.
+         */
+        void NotifyCellChanged(const Engine::FCrowdCell& Cell);
+
         /** @brief 지금 인원입니다. */
         Uint32 GetAgentCount() const;
 
@@ -103,6 +111,7 @@ namespace Engine {
         double mTotalMilliseconds{};                                           ///< 처리 단계 전체 시간(평균)
         Uint32 mPendingSpawn{};                                                ///< 아직 만들지 않은 인원
         Engine::ECrowdHeading mSpawnHeading{Engine::ECrowdHeading::North};     ///< 새로 만든 사람의 진행 방향
+        Core::TArray<Engine::FCrowdCell> mChangedCells{};                      ///< 다음 State 단계에서 다시 읽게 할 바뀐 칸
         std::mt19937 mRandom{20261204u};                                       ///< 생성 위치·속도용 난수
     };
 

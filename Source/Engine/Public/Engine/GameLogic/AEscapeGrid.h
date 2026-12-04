@@ -4,6 +4,7 @@
 #include "Core/Math/FVector.h"
 #include "Core/ReflectionMacros.h"
 #include "Core/Types.h"
+#include "CoreUObject/TDelegate.h"
 #include "CoreUObject/TObjectRef.h"
 #include "Engine/AActor.h"
 #include "Engine/Crowd/CrowdTypes.h"
@@ -130,6 +131,11 @@ namespace Engine {
 		GENERATED_BODY()
 
 	public:
+		// 칸 정보(놓인 명령)가 바뀌었을 때. 보낸 격자, 칸 번호, 바뀐 뒤의 칸 데이터를 전달함.
+		// 명령 배치·덮어쓰기·해제·미리보기 확정·전체 지우기에서 실제로 값이 바뀐 칸마다 한 번씩 부름
+		using FCellInfoChangedDelegate = CoreUObject::TDelegate<Engine::AEscapeGrid*, const Engine::FEscapeCellIndex&, const Engine::FEscapeGridCell&>;
+
+	public:
 		AEscapeGrid();
 		~AEscapeGrid() override;
 
@@ -182,6 +188,9 @@ namespace Engine {
 		void ClearCommands();
 		Int32 GetCommandCount() const;
 
+		// 칸 정보가 바뀔 때 부르는 델리게이트. 이미 그 칸에 들어와 있는 엔티티가 바뀐 정보를 다시 받게 할 때 구독
+		FCellInfoChangedDelegate& GetOnCellInfoChanged();
+
 		// 배치 미리보기. 한 번에 하나만 있으며, 확정하면 미리보기 파티클을 그대로 그 칸의 파티클로 넘겨 깜빡이지 않음
 		bool BeginPreview(const Engine::FEscapeCellIndex& Cell, Engine::EEscapeCommand Command, Engine::EEscapeDirection Direction);
 		bool HasPreview() const;
@@ -221,6 +230,8 @@ namespace Engine {
 
 	private:
 		Index_t ToIndex(const Engine::FEscapeCellIndex& Cell) const;
+		// 칸 정보가 바뀌었음을 구독자에게 알림
+		void NotifyCellInfoChanged(const Engine::FEscapeCellIndex& Cell);
 		// 층 Z 의 바닥면 높이
 		float GetLayerBottom(Int32 Z) const;
 		// 월드의 컨베이어가 덮는 칸에 흐름을 기록
@@ -302,6 +313,8 @@ namespace Engine {
 
 		Core::TArray<Engine::FEscapeGridCell> mCells{};
 		Int32 mCommandCount{};
+
+		FCellInfoChangedDelegate mOnCellInfoChanged{};
 
 		Core::TArray<Engine::FEscapeArrowSlot> mArrowSlots{};
 

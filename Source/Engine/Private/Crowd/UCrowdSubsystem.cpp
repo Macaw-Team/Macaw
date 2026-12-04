@@ -55,6 +55,7 @@ namespace Engine {
 
     void UCrowdSubsystem::Deinitialize() {
         // 월드가 정리되는 중이라 큐브 액터는 월드가 지웁니다. 여기서는 목록만 비웁니다.
+        BindCellInfoChanged(nullptr);
         mSimulation->Reset();
         Engine::UWorldSubsystem::Deinitialize();
     }
@@ -68,7 +69,8 @@ namespace Engine {
 
         // 격자 액터로 돌 때는 매 프레임 격자를 다시 찾아 붙입니다. 지워진 액터를 붙잡고 있지 않기 위해서입니다.
         if (mSimulation->UsesEscapeGrid()) {
-            const Engine::AEscapeGrid* Grid{Engine::AEscapeGrid::Find(World)};
+            Engine::AEscapeGrid* Grid{Engine::AEscapeGrid::Find(World)};
+            BindCellInfoChanged(Grid);
             const Core::TArray<Engine::FCrowdGoalBox> Goals{mSimulation->NeedsEscapeGoals(Grid) ? CollectGoals(*World) : Core::TArray<Engine::FCrowdGoalBox>{}};
             Core::FString Message{};
             mSimulation->BindEscapeGrid(Grid, Goals, Message);
@@ -103,6 +105,8 @@ namespace Engine {
     }
 
     void UCrowdSubsystem::Stop() {
+        BindCellInfoChanged(nullptr);
+
         if (Engine::UWorld* World{GetWorld()}) {
             mSimulation->Stop(*World);
         } else {
@@ -128,6 +132,44 @@ namespace Engine {
 
     Uint32 UCrowdSubsystem::GetFellCount() const {
         return mSimulation->GetStats().mFell;
+    }
+
+    void UCrowdSubsystem::BindCellInfoChanged(Engine::AEscapeGrid* Grid) {
+        if (mBoundGrid.Get() == Grid) {
+            return;
+        }
+
+        // 구독하던 격자가 아직 있으면 풉니다. 이미 지워졌으면 델리게이트도 함께 사라졌으므로 핸들만 잊습니다.
+        if (Engine::AEscapeGrid* Old{mBoundGrid.Get()}) {
+            Old->GetOnCellInfoChanged().Remove(mCellInfoChangedHandle);
+        }
+
+        mBoundGrid = Grid;
+        mCellInfoChangedHandle = {};
+
+        if (Grid != nullptr) {
+            mCellInfoChangedHandle = Grid->GetOnCellInfoChanged().AddDynamic(this, &Engine::UCrowdSubsystem::HandleCellInfoChanged);
+        }
+    }
+
+    void UCrowdSubsystem::HandleCellInfoChanged(Engine::AEscapeGrid* Grid, const Engine::FEscapeCellIndex& Cell, const Engine::FEscapeGridCell& Data) {
+        if (Grid == nullptr || !mSimulation->IsRunning()) {
+            return;
+        }
+
+        // 군중 칸 번호는 격자 칸 번호와 같습니다(FCrowdEscapeGround::MakeCell). 사람을 찾을 범위로 칸 중심과 크기를 함께 넘깁니다.
+        const FVector Center{Grid->GetCellCenter(Cell)};
+        Engine::FCrowdCell Changed{};
+        Changed.mX = Cell.mX;
+        Changed.mY = Cell.mY;
+        Changed.mZ = Cell.mZ;
+        Changed.mCenterX = Center.x;
+        Changed.mCenterY = Center.y;
+        Changed.mCenterZ = Center.z;
+        Changed.mHalfSize = Grid->GetCellSize() * 0.5f;
+        Changed.mExists = Data.mWalkable;
+
+        mSimulation->NotifyCellChanged(Changed);
     }
 
     Engine::FCrowdSettings& UCrowdSubsystem::GetSettings() {

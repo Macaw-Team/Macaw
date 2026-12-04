@@ -81,6 +81,7 @@ namespace Engine {
         mGround.reset();
         mEscapeGround = nullptr;
         mSpawnCells.clear();
+        mChangedCells.clear();
         mPendingSpawn = 0;
         mStats = {};
         mTotalMilliseconds = 0.0;
@@ -96,7 +97,7 @@ namespace Engine {
         // 프레임이 크게 튀면(중단점, 로딩) 사람이 벽을 뚫지 않게 시간을 자릅니다.
         const float StepTime{std::min(DeltaTime, 1.0f / 20.0f)};
 
-        Engine::FCrowdContext Context{mAgents, *mGround, mSettings, mNeighbors, mStats, mRandom, mSpawnCells, mPendingSpawn, mSpawnHeading, StepTime};
+        Engine::FCrowdContext Context{mAgents, *mGround, mSettings, mNeighbors, mStats, mRandom, mSpawnCells, mPendingSpawn, mSpawnHeading, StepTime, mChangedCells};
 
         using FClock = std::chrono::steady_clock;
         const auto FrameStart{FClock::now()};
@@ -131,6 +132,21 @@ namespace Engine {
         }
 
         return Count;
+    }
+
+    void FCrowdSimulation::NotifyCellChanged(const Engine::FCrowdCell& Cell) {
+        if (!IsRunning()) {
+            return;
+        }
+
+        // 한 프레임에 같은 칸이 여러 번 바뀌어도(전체 지우기 뒤 다시 놓기 등) 한 번만 다시 읽으면 됩니다.
+        for (const Engine::FCrowdCell& Pending : mChangedCells) {
+            if (Pending.mX == Cell.mX && Pending.mY == Cell.mY && Pending.mZ == Cell.mZ) {
+                return;
+            }
+        }
+
+        mChangedCells.push_back(Cell);
     }
 
     Uint32 FCrowdSimulation::GetAgentCount() const {

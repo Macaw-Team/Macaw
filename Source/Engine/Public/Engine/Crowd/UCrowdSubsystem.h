@@ -8,6 +8,8 @@
 
 #include "Core/Math/FVector.h"
 #include "Core/ReflectionMacros.h"
+#include "CoreUObject/TDelegate.h"
+#include "CoreUObject/TObjectRef.h"
 #include "Engine/Crowd/CrowdTypes.h"
 #include "Engine/Subsystem/UWorldSubsystem.h"
 
@@ -17,8 +19,11 @@
 
 namespace Engine {
 
+    class AEscapeGrid;
     class FCrowdSimulation;
     struct FCrowdSettings;
+    struct FEscapeCellIndex;
+    struct FEscapeGridCell;
 
     /**
      * @brief 월드의 군중을 소유하는 서브시스템입니다. 사람마다 액터를 두지 않고 배열 하나로 모두 돌립니다.
@@ -75,7 +80,21 @@ namespace Engine {
         Core::FString DescribeStatus() const;
          
     private:
+        /**
+         * @brief 격자의 칸 정보 변경 알림을 구독합니다. 이미 그 격자를 구독 중이면 아무것도 하지 않습니다.
+         * @param[in] Grid 구독할 격자입니다. nullptr이면 구독만 풉니다.
+         */
+        void BindCellInfoChanged(Engine::AEscapeGrid* Grid);
+
+        /**
+         * @brief 격자의 칸 정보가 바뀌었을 때 불립니다. 그 칸에 이미 들어와 있는 사람이 다음 Tick에 바뀐 정보를 다시 받게 합니다.
+         */
+        void HandleCellInfoChanged(Engine::AEscapeGrid* Grid, const Engine::FEscapeCellIndex& Cell, const Engine::FEscapeGridCell& Data);
+
+    private:
         std::unique_ptr<Engine::FCrowdSimulation> mSimulation; ///< 군중 본체. 헤더를 가볍게 하려고 앞 선언으로 둡니다
+        CoreUObject::TObjectRef<Engine::AEscapeGrid> mBoundGrid{};      ///< 칸 정보 변경을 구독 중인 격자. 지워지면 비어 보입니다
+        CoreUObject::FDelegateHandle mCellInfoChangedHandle{};          ///< 그 구독의 핸들
     };
 
 }

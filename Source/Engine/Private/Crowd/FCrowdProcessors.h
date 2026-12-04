@@ -37,6 +37,7 @@ namespace Engine {
         Uint32& mPendingSpawn;                                 ///< 아직 만들지 않은 인원
         Engine::ECrowdHeading mSpawnHeading{};                 ///< 새로 만든 사람의 진행 방향
         float mDeltaTime{};                                    ///< 이번 프레임 시간(초)
+        Core::TArray<Engine::FCrowdCell>& mChangedCells;       ///< 지난 Tick 뒤로 칸 정보(명령)가 바뀐 칸. State 단계가 처리하고 비웁니다
     };
 
     /**
