@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Core/Math/FQuat.h"
 #include "Core/Math/FRotator.h"
 #include "Core/Math/FVector.h"
 #include "Core/ReflectionMacros.h"
@@ -50,6 +51,24 @@ namespace Engine {
 		float GetCameraLagSpeed() const;
 		bool SetCameraLagSpeed(float Speed);
 
+		bool IsCameraRotationLagEnabled() const;
+		bool SetCameraRotationLagEnabled(bool Enabled);
+
+		float GetCameraRotationLagSpeed() const;
+		bool SetCameraRotationLagSpeed(float Speed);
+
+		float GetInitialPitch() const;
+		bool SetInitialPitch(float Pitch);
+
+		float GetMinPitch() const;
+		bool SetMinPitch(float Pitch);
+
+		float GetMaxPitch() const;
+		bool SetMaxPitch(float Pitch);
+
+		// 피치를 MinPitch~MaxPitch 범위로 자름
+		float ClampPitch(float Pitch) const;
+
 		const FRotator& GetControlRotation() const;
 		bool SetControlRotation(const FRotator& Rotation);
 		void AddControlYawInput(float DeltaDegrees);
@@ -79,16 +98,37 @@ namespace Engine {
 		UPROPERTY(Edit, Serialize, Category = "Camera Settings", Getter = ShouldUsePawnControlRotation, Setter = SetUsePawnControlRotation)
 		bool mUsePawnControlRotation{true};
 
+		// 플레이 시작 시 시점 피치(도). 음수일수록 아래를 내려다봄
+		UPROPERTY(Edit, Serialize, Category = "Camera Settings", Getter = GetInitialPitch, Setter = SetInitialPitch)
+		float mInitialPitch{-12.0f};
+
+		// 마우스로 위아래를 볼 때 허용하는 피치 범위(도)
+		UPROPERTY(Edit, Serialize, Category = "Camera Settings", Getter = GetMinPitch, Setter = SetMinPitch)
+		float mMinPitch{-65.0f};
+
+		UPROPERTY(Edit, Serialize, Category = "Camera Settings", Getter = GetMaxPitch, Setter = SetMaxPitch)
+		float mMaxPitch{50.0f};
+
 		UPROPERTY(Edit, Serialize, Category = "Lag", Getter = IsCameraLagEnabled, Setter = SetCameraLagEnabled)
 		bool mEnableCameraLag{true};
 
 		UPROPERTY(Edit, Serialize, Category = "Lag", Getter = GetCameraLagSpeed, Setter = SetCameraLagSpeed)
 		float mCameraLagSpeed{12.0f};
 
+		// 카메라 회전(좌우/상하 시점)이 목표 회전을 늦게 따라가게 함
+		UPROPERTY(Edit, Serialize, Category = "Lag", Getter = IsCameraRotationLagEnabled, Setter = SetCameraRotationLagEnabled)
+		bool mEnableCameraRotationLag{};
+
+		// 클수록 빨리 따라붙고, 작을수록 회전이 늦게 따라옴
+		UPROPERTY(Edit, Serialize, Category = "Lag", Getter = GetCameraRotationLagSpeed, Setter = SetCameraRotationLagSpeed)
+		float mCameraRotationLagSpeed{10.0f};
+
 		FRotator mControlRotation{-12.0f, 0.0f, 0.0f};
 		FVector mPreviousArmOrigin{};
 		float mCurrentArmLength{4.0f};
 		bool mHasPreviousOrigin{};
+		FQuat mPreviousRotation{};
+		bool mHasPreviousRotation{};
 	};
 
 }

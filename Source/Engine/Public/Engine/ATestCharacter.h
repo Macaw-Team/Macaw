@@ -41,12 +41,6 @@ namespace Engine {
 		float GetCrouchSpeed() const;
 		bool SetCrouchSpeed(float Speed);
 
-		float GetCameraDistance() const;
-		bool SetCameraDistance(float Distance);
-
-		float GetCameraTargetHeight() const;
-		bool SetCameraTargetHeight(float Height);
-
 		float GetLookSensitivity() const;
 		bool SetLookSensitivity(float Sensitivity);
 
@@ -76,12 +70,6 @@ namespace Engine {
 		UPROPERTY(Edit, Serialize, Category = "Character Movement", Getter = GetCrouchSpeed, Setter = SetCrouchSpeed)
 		float mCrouchSpeed{1.5f};
 
-		UPROPERTY(Edit, Serialize, Category = "Camera", Getter = GetCameraDistance, Setter = SetCameraDistance)
-		float mCameraDistance{4.0f};
-
-		UPROPERTY(Edit, Serialize, Category = "Camera", Getter = GetCameraTargetHeight, Setter = SetCameraTargetHeight)
-		float mCameraTargetHeight{0.5f};
-
 		UPROPERTY(Edit, Serialize, Category = "Camera", Getter = GetLookSensitivity, Setter = SetLookSensitivity)
 		float mLookSensitivity{0.18f};
 
@@ -90,6 +78,9 @@ namespace Engine {
 
 		bool mCrouching{};
 		bool mDancing{};
+		// 웅크리기 전 CameraBoom TargetOffset 높이(런타임 전용)
+		float mStandingCameraTargetHeight{0.5f};
+		bool mCameraCrouchApplied{};
 	};
 
 }

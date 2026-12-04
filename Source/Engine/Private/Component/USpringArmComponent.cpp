@@ -23,7 +23,10 @@ namespace Engine {
 		Engine::USceneComponent::BeginPlay();
 
 		mHasPreviousOrigin = false;
+		mHasPreviousRotation = false;
 		mCurrentArmLength = mTargetArmLength;
+
+		mControlRotation.pitch = ClampPitch(mInitialPitch);
 
 		if (const Engine::AActor* Owner{GetOwner()}) {
 			mControlRotation.yaw = FRotator{Owner->GetActorTransform().mRotation}.yaw;
@@ -44,6 +47,7 @@ namespace Engine {
 
 	void USpringArmComponent::EndPlay() {
 		mHasPreviousOrigin = false;
+		mHasPreviousRotation = false;
 		Engine::USceneComponent::EndPlay();
 	}
 
@@ -66,7 +70,16 @@ namespace Engine {
 		mPreviousArmOrigin = ArmOrigin;
 		mHasPreviousOrigin = true;
 
-		const FQuat DesiredRotation{ResolveDesiredRotation()};
+		FQuat DesiredRotation{ResolveDesiredRotation()};
+
+		// DeltaTime 0 (시작/리스폰) 이면 지연 없이 바로 맞춤
+		if (mEnableCameraRotationLag && mHasPreviousRotation && std::isfinite(DeltaTime) && DeltaTime > 0.0f && mCameraRotationLagSpeed > 0.0f) {
+			const float Alpha{std::clamp(DeltaTime * mCameraRotationLagSpeed, 0.0f, 1.0f)};
+			DesiredRotation = mPreviousRotation.Slerp(DesiredRotation, Alpha).Normalized();
+		}
+
+		mPreviousRotation = DesiredRotation;
+		mHasPreviousRotation = true;
 		const FVector BackDirection{DesiredRotation.RotateVector(FVector{-1.0f, 0.0f, 0.0f})};
 		float TargetLength{mTargetArmLength};
 
@@ -198,6 +211,77 @@ namespace Engine {
 		return true;
 	}
 
+	bool USpringArmComponent::IsCameraRotationLagEnabled() const {
+		return mEnableCameraRotationLag;
+	}
+
+	bool USpringArmComponent::SetCameraRotationLagEnabled(bool Enabled) {
+		mEnableCameraRotationLag = Enabled;
+
+		return true;
+	}
+
+	float USpringArmComponent::GetCameraRotationLagSpeed() const {
+		return mCameraRotationLagSpeed;
+	}
+
+	bool USpringArmComponent::SetCameraRotationLagSpeed(float Speed) {
+		if (!std::isfinite(Speed) || Speed < 0.0f) {
+			return false;
+		}
+
+		mCameraRotationLagSpeed = Speed;
+
+		return true;
+	}
+
+	float USpringArmComponent::GetInitialPitch() const {
+		return mInitialPitch;
+	}
+
+	bool USpringArmComponent::SetInitialPitch(float Pitch) {
+		if (!std::isfinite(Pitch) || Pitch < -89.0f || Pitch > 89.0f) {
+			return false;
+		}
+
+		mInitialPitch = Pitch;
+
+		return true;
+	}
+
+	float USpringArmComponent::GetMinPitch() const {
+		return mMinPitch;
+	}
+
+	bool USpringArmComponent::SetMinPitch(float Pitch) {
+		if (!std::isfinite(Pitch) || Pitch < -89.0f || Pitch > 89.0f) {
+			return false;
+		}
+
+		mMinPitch = Pitch;
+
+		return true;
+	}
+
+	float USpringArmComponent::GetMaxPitch() const {
+		return mMaxPitch;
+	}
+
+	bool USpringArmComponent::SetMaxPitch(float Pitch) {
+		if (!std::isfinite(Pitch) || Pitch < -89.0f || Pitch > 89.0f) {
+			return false;
+		}
+
+		mMaxPitch = Pitch;
+
+		return true;
+	}
+
+	float USpringArmComponent::ClampPitch(float Pitch) const {
+		// Min/Max 를 따로 편집하는 동안 순서가 뒤바뀌어도 동작하도록 작은 값을 하한으로 사용
+		return std::clamp(Pitch, std::min(mMinPitch, mMaxPitch), std::max(mMinPitch, mMaxPitch));
+	}
+
 	const FRotator& USpringArmComponent::GetControlRotation() const {
 		return mControlRotation;
 	}
@@ -225,7 +309,7 @@ namespace Engine {
 			return;
 		}
 
-		mControlRotation.pitch = std::clamp(mControlRotation.pitch + DeltaDegrees, -65.0f, 50.0f);
+		mControlRotation.pitch = ClampPitch(mControlRotation.pitch + DeltaDegrees);
 	}
 
 	float USpringArmComponent::GetCurrentArmLength() const {
