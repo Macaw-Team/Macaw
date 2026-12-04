@@ -1443,11 +1443,13 @@ namespace Engine {
      * @brief 뷰포트 입력을 받아 프레임 시간에 따라 액터의 동작을 갱신합니다.
      */
     bool Engine::UWorld::Input(const Core::FInput& Input, float DeltaTime) {
-        if ((mWorldType != Engine::EWorldType::Game && mWorldType != Engine::EWorldType::PIE) || mPlayState != Engine::EWorldPlayState::Playing || IsDispatching() || !CanBeginActor() || !std::isfinite(DeltaTime) || DeltaTime < 0.0f) {
+        const bool Paused{mPlayState == Engine::EWorldPlayState::Paused};
+
+        if ((mWorldType != Engine::EWorldType::Game && mWorldType != Engine::EWorldType::PIE) || (mPlayState != Engine::EWorldPlayState::Playing && !Paused) || IsDispatching() || !CanBeginActor() || !std::isfinite(DeltaTime) || DeltaTime < 0.0f) {
             return false;
         }
 
-        if (mLuaRuntime != nullptr) {
+        if (!Paused && mLuaRuntime != nullptr) {
             mLuaRuntime->SetFrameInput(Input);
         }
 
@@ -1457,6 +1459,11 @@ namespace Engine {
 
         *mFrameInput = Input;
         mHasFrameInput = true;
+
+        // 일시정지 중에는 입력을 저장만 해서 일시정지 Tick(HUD 등)이 GetFrameInput으로 읽게 하고 액터에는 전달하지 않는다
+        if (Paused) {
+            return false;
+        }
 
 		if (Engine::APlayerController* Controller{GetFirstPlayerController()}) {
 			if (!Input.IsGameInputEnabled() || !Controller->HasBegunPlay()) {

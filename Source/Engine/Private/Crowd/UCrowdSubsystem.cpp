@@ -83,7 +83,7 @@ namespace Engine {
         mSimulation->Tick(*World, DeltaTime);
     }
 
-    bool UCrowdSubsystem::Start(const FVector& SpawnLocation, float SpawnRadius, Uint32 Count, Engine::ECrowdHeading Heading, Core::FString& Message) {
+    bool UCrowdSubsystem::AddSpawn(const FVector& SpawnLocation, float SpawnRadius, Uint32 Count, Engine::ECrowdHeading Heading, Core::FString& Message) {
         Engine::UWorld* World{GetWorld()};
 
         if (World == nullptr) {
@@ -101,7 +101,7 @@ namespace Engine {
             return false;
         }
 
-        return mSimulation->Start(*World, SpawnLocation, SpawnRadius, Count, Heading, Message);
+        return mSimulation->AddSpawn(SpawnLocation, SpawnRadius, Count, Heading, Message);
     }
 
     void UCrowdSubsystem::Stop() {
@@ -116,10 +116,6 @@ namespace Engine {
 
     bool UCrowdSubsystem::IsRunning() const {
         return mSimulation->IsRunning();
-    }
-
-    Uint32 UCrowdSubsystem::CountAgentsInCell(Int32 CellX, Int32 CellY) const {
-        return mSimulation->CountAgentsInCell(CellX, CellY);
     }
 
     Uint32 UCrowdSubsystem::GetAgentCount() const {

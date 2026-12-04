@@ -2,7 +2,9 @@
 #include "Core/FilePath.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "Engine/APlayerController.h"
+#include "Engine/UGameInstance.h"
 #include "Engine/UI/FWidgetDrawList.h"
+#include "Engine/UI/UUISettingsSubsystem.h"
 #include "Engine/UI/UUserWidget.h"
 #include "Engine/UI/UWidgetAsset.h"
 #include "Engine/UI/WidgetAssets.h"
@@ -140,18 +142,36 @@ namespace Engine {
 		return mWidgets;
 	}
 
+	float AHUD::GetUIScale(const FVector2& ViewportSize) const {
+		if (ViewportSize.y <= 0.0f) {
+			return 1.0f;
+		}
+
+		const Engine::UWorld* World{GetWorld()};
+		const Engine::UGameInstance* GameInstance{World != nullptr ? World->GetGameInstance() : nullptr};
+		const Engine::UUISettingsSubsystem* Settings{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UUISettingsSubsystem>() : nullptr};
+		const float UserScale{Settings != nullptr ? Settings->GetUserUIScale() : 1.0f};
+
+		return ViewportSize.y / ReferenceViewportHeight * UserScale;
+	}
+
 	void AHUD::CollectHUDDrawCommands(Engine::FWidgetDrawList& OutDrawList, const FVector2& ViewportSize) const {
 		if (!mShowHUD || ViewportSize.x <= 0.0f || ViewportSize.y <= 0.0f) {
 			return;
 		}
 
-		const Engine::FWidgetRect FullViewport{0.0f, 0.0f, ViewportSize.x, ViewportSize.y};
+		// 위젯은 논리 뷰포트에 배치하고, 모은 명령만 실제 픽셀로 키운다
+		const float Scale{GetUIScale(ViewportSize)};
+		const Engine::FWidgetRect FullViewport{0.0f, 0.0f, ViewportSize.x / Scale, ViewportSize.y / Scale};
+		const Index_t FirstCommand{OutDrawList.GetCommandCount()};
 
 		for (const auto& Widget : mWidgets) {
 			if (Widget != nullptr && Widget->IsRendered()) {
 				Widget->CollectDrawCommands(FullViewport, 1.0f, 0, OutDrawList);
 			}
 		}
+
+		OutDrawList.ScaleCommands(FirstCommand, Scale);
 	}
 
 	bool AHUD::HandlePointerMove(const FVector2& PointerPosition, const FVector2& ViewportSize) {
@@ -159,13 +179,16 @@ namespace Engine {
 			return false;
 		}
 
-		const Engine::FWidgetRect FullViewport{0.0f, 0.0f, ViewportSize.x, ViewportSize.y};
+		// 그릴 때와 같은 논리 좌표계로 포인터를 옮긴다
+		const float Scale{GetUIScale(ViewportSize)};
+		const Engine::FWidgetRect FullViewport{0.0f, 0.0f, ViewportSize.x / Scale, ViewportSize.y / Scale};
+		const FVector2 LogicalPointer{PointerPosition.x / Scale, PointerPosition.y / Scale};
 		bool Handled{};
 
 		for (Index_t Index{mWidgets.size()}; Index > 0; --Index) {
 			Engine::UUserWidget* Widget{mWidgets[Index - 1].get()};
 
-			if (Widget != nullptr && Widget->IsRendered() && Widget->HandlePointerMove(FullViewport, PointerPosition)) {
+			if (Widget != nullptr && Widget->IsRendered() && Widget->HandlePointerMove(FullViewport, LogicalPointer)) {
 				Handled = true;
 			}
 		}
@@ -178,12 +201,15 @@ namespace Engine {
 			return false;
 		}
 
-		const Engine::FWidgetRect FullViewport{0.0f, 0.0f, ViewportSize.x, ViewportSize.y};
+		// 그릴 때와 같은 논리 좌표계로 포인터를 옮긴다
+		const float Scale{GetUIScale(ViewportSize)};
+		const Engine::FWidgetRect FullViewport{0.0f, 0.0f, ViewportSize.x / Scale, ViewportSize.y / Scale};
+		const FVector2 LogicalPointer{PointerPosition.x / Scale, PointerPosition.y / Scale};
 
 		for (Index_t Index{mWidgets.size()}; Index > 0; --Index) {
 			Engine::UUserWidget* Widget{mWidgets[Index - 1].get()};
 
-			if (Widget != nullptr && Widget->IsHitTestable() && Widget->HandlePointerDown(FullViewport, PointerPosition)) {
+			if (Widget != nullptr && Widget->IsHitTestable() && Widget->HandlePointerDown(FullViewport, LogicalPointer)) {
 				return true;
 			}
 		}
@@ -196,13 +222,16 @@ namespace Engine {
 			return false;
 		}
 
-		const Engine::FWidgetRect FullViewport{0.0f, 0.0f, ViewportSize.x, ViewportSize.y};
+		// 그릴 때와 같은 논리 좌표계로 포인터를 옮긴다
+		const float Scale{GetUIScale(ViewportSize)};
+		const Engine::FWidgetRect FullViewport{0.0f, 0.0f, ViewportSize.x / Scale, ViewportSize.y / Scale};
+		const FVector2 LogicalPointer{PointerPosition.x / Scale, PointerPosition.y / Scale};
 		bool Handled{};
 
 		for (Index_t Index{mWidgets.size()}; Index > 0; --Index) {
 			Engine::UUserWidget* Widget{mWidgets[Index - 1].get()};
 
-			if (Widget != nullptr && Widget->IsRendered() && Widget->HandlePointerUp(FullViewport, PointerPosition)) {
+			if (Widget != nullptr && Widget->IsRendered() && Widget->HandlePointerUp(FullViewport, LogicalPointer)) {
 				Handled = true;
 			}
 		}

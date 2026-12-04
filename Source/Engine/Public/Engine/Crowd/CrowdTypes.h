@@ -72,6 +72,8 @@ namespace Engine {
         bool mExists{};      ///< 걸을 수 있는 칸이면 true입니다. 맵 밖이나 빈 칸이면 false입니다.
         bool mStairs{};      ///< 계단 칸이면 true입니다
         Engine::ECrowdHeading mRiseHeading{Engine::ECrowdHeading::North}; ///< 계단이 올라가는 방향. mStairs일 때만 뜻이 있습니다
+        float mFlowX{};      ///< 컨베이어가 이 칸 위의 사람을 미는 속도의 X 성분(m/s). 컨베이어가 없으면 0
+        float mFlowY{};      ///< 컨베이어가 이 칸 위의 사람을 미는 속도의 Y 성분(m/s). 컨베이어가 없으면 0
     };
 
     /**

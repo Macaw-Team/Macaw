@@ -1,15 +1,384 @@
 #include "Engine/Week15/AGameplayHUD.h"
 
+#include "Core/Input.h"
+#include "CoreUObject/Reflection/Cast.h"
+#include "Engine/APlayerController.h"
+#include "Engine/FWorldContext.h"
+#include "Engine/GameLogic/AEscapeCharacter.h"
+#include "Engine/GameLogic/AEscapeCommandPickup.h"
+#include "Engine/Subsystem/UScreenTransitionSubsystem.h"
+#include "Engine/UGameInstance.h"
+#include "Engine/ULevel.h"
+#include "Engine/UWorld.h"
+#include "Engine/Week15/AHelpTriggerVolume.h"
+#include "Engine/Week15/UCommandSelectorWidget.h"
 #include "Engine/Week15/UControlsBarWidget.h"
+#include "Engine/Week15/UPauseMenuWidget.h"
+#include "Engine/Week15/UPickupHelpOverlayWidget.h"
+#include "Engine/Week15/UStageClearSubsystem.h"
 
 namespace Engine {
-	AGameplayHUD::AGameplayHUD() = default;
+	namespace {
+		// 루트 아이템 도움말 창은 클리어 배너(900) 위, 일시정지 메뉴 아래에 둔다
+		constexpr Int32 PickupHelpZOrder{1050};
+		// 일시정지 메뉴를 클리어 배너(900)와 스테이지 클리어의 레벨 선택 오버레이(1000)보다 위에 둔다
+		constexpr Int32 PauseMenuZOrder{1100};
+
+		// 화면 전환이 끝난 뒤 명령 목록이 내려오기까지의 시간(초)
+		constexpr float CommandListIntroDelaySeconds{0.3f};
+		// 명령 목록이 출발한 뒤 조작법 띠가 출발하기까지의 간격(초)
+		constexpr float ControlsBarIntroGapSeconds{0.25f};
+	}
+
+	AGameplayHUD::AGameplayHUD() {
+		// 일시정지 중에도 HUD와 위젯이 돌아야 일시정지 메뉴를 다룰 수 있다
+		GetPrimaryActorTick().SetTickEvenWhenPaused(true);
+	}
 
 	AGameplayHUD::~AGameplayHUD() = default;
 
 	void AGameplayHUD::BeginPlay() {
 		Engine::AGameHUD::BeginPlay();
 
-		CreateAndAddWidget<Engine::UControlsBarWidget>();
+		if (Engine::UControlsBarWidget* ControlsBar{CreateAndAddWidget<Engine::UControlsBarWidget>()}) {
+			ControlsBar->SetIntroDelay(CommandListIntroDelaySeconds + ControlsBarIntroGapSeconds);
+			mControlsBar = CoreUObject::MakeObjectRef(ControlsBar);
+		}
+
+		if (Engine::UCommandSelectorWidget* CommandList{CreateAndAddWidget<Engine::UCommandSelectorWidget>()}) {
+			CommandList->SetIntroDelay(CommandListIntroDelaySeconds);
+			mCommandList = CoreUObject::MakeObjectRef(CommandList);
+		}
+
+		// 처음에는 숨겨 두고 루트 아이템을 주우면 띄운다
+		if (Engine::UPickupHelpOverlayWidget* PickupHelp{CreateAndAddWidget<Engine::UPickupHelpOverlayWidget>(PickupHelpZOrder)}) {
+			mPickupHelp = CoreUObject::MakeObjectRef(PickupHelp);
+		}
+
+		// 처음에는 숨겨 두고 Esc로 띄운다
+		if (Engine::UPauseMenuWidget* PauseMenu{CreateAndAddWidget<Engine::UPauseMenuWidget>(PauseMenuZOrder)}) {
+			mPauseMenu = CoreUObject::MakeObjectRef(PauseMenu);
+		}
+	}
+
+	void AGameplayHUD::Tick(float DeltaTime) {
+		Engine::AGameHUD::Tick(DeltaTime);
+
+		InitializeControlsHelp();
+		UpdatePickupPrompt();
+		ShowKeysAfterPickupHelp();
+		HandleHelpInput();
+		UpdateStageClearPrompt();
+		UpdateLevelSelectPrompt();
+		UpdateControlsHelp();
+		UpdateHelpHint();
+		UpdateCommandList();
+		HandlePauseInput();
+	}
+
+	void AGameplayHUD::ShowControlsHint(Uint32 KeyMask) {
+		const Uint32 Keys{mHelpKeys | (KeyMask & GetAvailableHelpKeys())};
+
+		if (Keys == mHelpKeys) {
+			return;
+		}
+
+		mHelpKeys = Keys;
+		mHelpDirty = true;
+	}
+
+	void AGameplayHUD::InitializeControlsHelp() {
+		const Engine::UWorld* World{GetWorld()};
+		Engine::UControlsBarWidget* ControlsBar{mControlsBar.Get()};
+
+		// 레벨의 액터가 모두 준비된 첫 Tick에 한 번만 정한다
+		if (mHelpInitialized || World == nullptr || ControlsBar == nullptr) {
+			return;
+		}
+
+		mHelpInitialized = true;
+
+		bool ShowOnStart{};
+
+		for (const Engine::ULevel* Level : World->GetActiveLevels()) {
+			if (Level == nullptr) {
+				continue;
+			}
+
+			for (const auto& Actor : Level->GetActors()) {
+				const Engine::AHelpTriggerVolume* Help{CoreUObject::Cast<Engine::AHelpTriggerVolume>(Actor.get())};
+
+				if (Help != nullptr && !Help->IsPendingDestroy()) {
+					ShowOnStart = ShowOnStart || Help->IsShownOnLevelStart();
+					mHiddenHelpKeys |= Help->GetHiddenKeyMask();
+				}
+			}
+		}
+
+		if (ShowOnStart && GetAvailableHelpKeys() != 0) {
+			// 띠의 시작 연출(대기 후 올라오기)을 그대로 쓴다
+			mHelpKeys = GetAvailableHelpKeys();
+			mHelpDirty = false;
+			ControlsBar->SetControlsKeys(mHelpKeys);
+
+			return;
+		}
+
+		// 이보다 먼저 들어온 힌트에서도 이 레벨에서 숨기는 항목은 뺀다
+		mHelpKeys &= GetAvailableHelpKeys();
+		// 남은 힌트가 있으면 UpdateControlsHelp가 올리고, 그 전까지는 시작 연출 없이 내려 둔다
+		ControlsBar->SlideOut();
+	}
+
+	void AGameplayHUD::UpdatePickupPrompt() {
+		Engine::AEscapeCommandPickup* Pickup{GetPickupInRange()};
+		const bool InRange{Pickup != nullptr};
+
+		HandlePickupCollected();
+		mTrackedPickup = Pickup;
+
+		if (Pickup != nullptr) {
+			mTrackedCommand = Pickup->GetCommand();
+		}
+
+		if (InRange == mPickupPrompt) {
+			return;
+		}
+
+		mPickupPrompt = InRange;
+		mHelpDirty = true;
+
+		// 들어올 때 끄므로 벗어난 뒤에도 닫힌 채 남는다. 범위 안에서 새로 들어온 힌트는 벗어난 뒤에 뜬다
+		if (InRange) {
+			mHelpKeys = 0;
+		}
+	}
+
+	Engine::AEscapeCommandPickup* AGameplayHUD::GetPickupInRange() const {
+		const Engine::UWorld* World{GetWorld()};
+		const Engine::APlayerController* Controller{World != nullptr ? World->GetFirstPlayerController() : nullptr};
+		const Engine::AEscapeCharacter* Character{Controller != nullptr ? CoreUObject::Cast<Engine::AEscapeCharacter>(Controller->GetPawn()) : nullptr};
+
+		return Character != nullptr ? Character->GetNearbyPickup() : nullptr;
+	}
+
+	void AGameplayHUD::HandlePickupCollected() {
+		// 지난 Tick에 범위 안에 아이템이 없었으면 볼 것이 없다
+		if (!mPickupPrompt) {
+			return;
+		}
+
+		// 범위를 벗어난 아이템은 레벨에 남아 있고, 주운 아이템은 파괴된다
+		const Engine::AEscapeCommandPickup* Tracked{mTrackedPickup.Get()};
+
+		if (Tracked != nullptr && !Tracked->IsPendingDestroy()) {
+			return;
+		}
+
+		const Engine::UStageClearSubsystem* StageClear{GetStageClear()};
+		Engine::UPickupHelpOverlayWidget* PickupHelp{mPickupHelp.Get()};
+
+		if (PickupHelp == nullptr || IsScreenTransitioning() || (StageClear != nullptr && StageClear->IsStageClearActive())) {
+			return;
+		}
+
+		PickupHelp->Open(mTrackedCommand);
+
+		// 점프를 얻으면 가진 명령이 둘 이상이 되므로 명령 전환을 알려 준다
+		if (mTrackedCommand == Engine::EEscapeCommand::Jump) {
+			mKeysAfterPickupHelp = Engine::ControlsKey::ChangeCommand;
+		}
+	}
+
+	void AGameplayHUD::ShowKeysAfterPickupHelp() {
+		if (mKeysAfterPickupHelp == 0 || IsPickupHelpOpen()) {
+			return;
+		}
+
+		mHiddenHelpKeys &= ~mKeysAfterPickupHelp;
+		ShowControlsHint(mKeysAfterPickupHelp);
+		mKeysAfterPickupHelp = 0;
+	}
+
+	bool AGameplayHUD::IsPickupHelpOpen() const {
+		const Engine::UPickupHelpOverlayWidget* PickupHelp{mPickupHelp.Get()};
+
+		return PickupHelp != nullptr && PickupHelp->IsOpen();
+	}
+
+	Uint32 AGameplayHUD::GetAvailableHelpKeys() const {
+		return Engine::ControlsKey::All & ~mHiddenHelpKeys;
+	}
+
+	void AGameplayHUD::HandleHelpInput() {
+		const Engine::UPauseMenuWidget* PauseMenu{mPauseMenu.Get()};
+		const Engine::UWorld* World{GetWorld()};
+		const Core::FInput* Input{World != nullptr ? World->GetFrameInput() : nullptr};
+		const Engine::UStageClearSubsystem* StageClear{GetStageClear()};
+
+		if (mPickupPrompt || IsPickupHelpOpen() || (StageClear != nullptr && StageClear->IsStageClearActive())) {
+			return;
+		}
+
+		if ((PauseMenu != nullptr && PauseMenu->IsOpen()) || Input == nullptr || !Input->WasPressed(Core::EKey::H, Core::EInputRoute::Game)) {
+			return;
+		}
+
+		mHelpKeys = mHelpKeys != 0 ? 0 : GetAvailableHelpKeys();
+		mHelpDirty = true;
+	}
+
+	void AGameplayHUD::UpdateControlsHelp() {
+		Engine::UControlsBarWidget* ControlsBar{mControlsBar.Get()};
+		const Engine::UStageClearSubsystem* StageClear{GetStageClear()};
+
+		if (!mHelpDirty || ControlsBar == nullptr || mHiddenForLevelSelect || IsScreenTransitioning() ||
+			(StageClear != nullptr && StageClear->IsStageClearActive())) {
+			return;
+		}
+
+		if (mPickupPrompt) {
+			if (ShowControlsBar(Engine::EControlsPromptSet::Pickup, Engine::ControlsKey::All)) {
+				mHelpDirty = false;
+			}
+		} else if (mHelpKeys == 0) {
+			ControlsBar->SlideOut();
+			mHelpDirty = false;
+		} else if (ShowControlsBar(Engine::EControlsPromptSet::Controls, mHelpKeys)) {
+			mHelpDirty = false;
+		}
+	}
+
+	void AGameplayHUD::UpdateHelpHint() {
+		Engine::UControlsBarWidget* ControlsBar{mControlsBar.Get()};
+		const Engine::UPauseMenuWidget* PauseMenu{mPauseMenu.Get()};
+		const Engine::UStageClearSubsystem* StageClear{GetStageClear()};
+
+		if (ControlsBar == nullptr) {
+			return;
+		}
+
+		// H가 듣지 않는 동안과, 힌트 항목을 바꾸려고 띠를 잠시 내리는 동안에는 안내를 숨긴다
+		const bool Blocked{(PauseMenu != nullptr && PauseMenu->IsOpen()) || IsPickupHelpOpen() || (StageClear != nullptr && StageClear->IsStageClearActive())};
+		const bool Swapping{mHelpDirty && (mPickupPrompt || mHelpKeys != 0)};
+
+		ControlsBar->SetHelpHintAllowed(!Blocked && !Swapping);
+	}
+
+	bool AGameplayHUD::IsScreenTransitioning() const {
+		const Engine::UWorld* World{GetWorld()};
+		const Engine::UGameInstance* GameInstance{World != nullptr ? World->GetGameInstance() : nullptr};
+		const Engine::UScreenTransitionSubsystem* ScreenTransition{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UScreenTransitionSubsystem>() : nullptr};
+
+		return ScreenTransition != nullptr && ScreenTransition->IsTransitioning();
+	}
+
+	void AGameplayHUD::UpdateCommandList() {
+		Engine::UCommandSelectorWidget* CommandList{mCommandList.Get()};
+		const Engine::UPauseMenuWidget* PauseMenu{mPauseMenu.Get()};
+		const Engine::UStageClearSubsystem* StageClear{GetStageClear()};
+
+		if (CommandList == nullptr) {
+			return;
+		}
+
+		const bool StageClearActive{StageClear != nullptr && StageClear->IsStageClearActive()};
+		const bool LevelSelectOpen{PauseMenu != nullptr && PauseMenu->IsLevelSelectOpen()};
+
+		// 새로 얻은 명령은 루트 아이템 도움말 창이 닫힌 뒤에 나타나게 한다
+		CommandList->SetTransitionHeld(IsPickupHelpOpen());
+		CommandList->SetShouldShow(!StageClearActive && !LevelSelectOpen);
+	}
+
+	void AGameplayHUD::UpdateLevelSelectPrompt() {
+		Engine::UControlsBarWidget* ControlsBar{mControlsBar.Get()};
+		const Engine::UPauseMenuWidget* PauseMenu{mPauseMenu.Get()};
+
+		if (ControlsBar == nullptr) {
+			return;
+		}
+
+		const bool LevelSelectOpen{PauseMenu != nullptr && PauseMenu->IsLevelSelectOpen()};
+
+		if (LevelSelectOpen && !mHiddenForLevelSelect) {
+			ControlsBar->SlideOut();
+			mHiddenForLevelSelect = true;
+		} else if (!LevelSelectOpen && mHiddenForLevelSelect) {
+			mHiddenForLevelSelect = false;
+			mHelpDirty = true;
+		}
+	}
+
+	void AGameplayHUD::UpdateStageClearPrompt() {
+		const Engine::UControlsBarWidget* ControlsBar{mControlsBar.Get()};
+		const Engine::UStageClearSubsystem* StageClear{GetStageClear()};
+
+		if (ControlsBar == nullptr || StageClear == nullptr) {
+			return;
+		}
+
+		if (StageClear->IsStageClearActive()) {
+			mStageClearPrompt = true;
+
+			if (StageClear->IsAwaitingContinue()) {
+				ShowControlsBar(Engine::EControlsPromptSet::StageClear, Engine::ControlsKey::All);
+			} else {
+				mControlsBar.Get()->SlideOut();
+			}
+		} else if (mStageClearPrompt) {
+			// 클리어 연출을 시작하지 못한 경우
+			mStageClearPrompt = false;
+			mHelpDirty = true;
+		}
+	}
+
+	bool AGameplayHUD::ShowControlsBar(Engine::EControlsPromptSet Set, Uint32 KeyMask) {
+		Engine::UControlsBarWidget* ControlsBar{mControlsBar.Get()};
+
+		if (ControlsBar == nullptr) {
+			return false;
+		}
+
+		const bool KeysDiffer{Set == Engine::EControlsPromptSet::Controls && ControlsBar->GetControlsKeys() != KeyMask};
+
+		if (ControlsBar->GetPromptSet() != Set || KeysDiffer) {
+			if (!ControlsBar->IsSlidDown()) {
+				ControlsBar->SlideOut();
+
+				return false;
+			}
+
+			ControlsBar->SetPromptSet(Set);
+			ControlsBar->SetControlsKeys(KeyMask);
+		}
+
+		ControlsBar->SlideIn();
+
+		return true;
+	}
+
+	const Engine::UStageClearSubsystem* AGameplayHUD::GetStageClear() const {
+		const Engine::UWorld* World{GetWorld()};
+
+		return World != nullptr ? World->GetSubsystem<Engine::UStageClearSubsystem>() : nullptr;
+	}
+
+	void AGameplayHUD::HandlePauseInput() {
+		Engine::UPauseMenuWidget* PauseMenu{mPauseMenu.Get()};
+		Engine::UWorld* World{GetWorld()};
+		const Core::FInput* Input{World != nullptr ? World->GetFrameInput() : nullptr};
+
+		// Shift를 함께 눌러도 Escape 눌림으로 잡힌다. 에디터 PIE는 Shift+Esc로 정지하지 않으므로 그걸로 시험한다
+		// 루트 아이템 도움말 창이 떠 있으면 Esc는 그 창이 닫기로 처리한다
+		if (PauseMenu == nullptr || PauseMenu->IsOpen() || IsPickupHelpOpen() || Input == nullptr || !Input->WasPressed(Core::EKey::Escape, Core::EInputRoute::Game)) {
+			return;
+		}
+
+		// 화면 전환 중에는 띄우지 않는다
+		if (IsScreenTransitioning()) {
+			return;
+		}
+
+		PauseMenu->Open();
 	}
 }

@@ -4,6 +4,7 @@
 #include "Engine/Audio/UAudioSubsystem.h"
 #include "Engine/UGameInstance.h"
 #include "Engine/UI/UButton.h"
+#include "Engine/UI/USlider.h"
 #include "Engine/UI/UUserWidget.h"
 #include "Engine/UWorld.h"
 
@@ -32,6 +33,17 @@ namespace Engine {
 			PlayOwnerSound(*OwnerPointer, HoverSoundPath);
 		});
 		Button.GetOnClicked().Add([OwnerPointer]() {
+			PlayOwnerSound(*OwnerPointer, ClickSoundPath);
+		});
+	}
+
+	void BindMenuSliderSounds(Engine::USlider& Slider, const Engine::UUserWidget& Owner) {
+		// 슬라이더는 Owner의 위젯 트리가 소유하므로 구독이 Owner보다 오래 남지 않는다
+		const Engine::UUserWidget* OwnerPointer{&Owner};
+		Slider.GetOnHovered().Add([OwnerPointer]() {
+			PlayOwnerSound(*OwnerPointer, HoverSoundPath);
+		});
+		Slider.GetOnDragEnded().Add([OwnerPointer]() {
 			PlayOwnerSound(*OwnerPointer, ClickSoundPath);
 		});
 	}

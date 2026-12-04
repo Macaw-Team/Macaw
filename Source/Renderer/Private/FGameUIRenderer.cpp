@@ -2,9 +2,11 @@
 #include "FTextRenderer.h"
 #include "Asset/UTexture2D.h"
 #include "Core/Math/FVector2.h"
+#include "CoreUObject/Reflection/NewObject.h"
 #include "Engine/FDrawText.h"
 #include "Engine/UI/FWidgetDrawList.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace Renderer {
@@ -32,7 +34,7 @@ namespace Renderer {
 
 		Core::FString Error{};
 
-		return mConstants.Create(Device, Error) && SUCCEEDED(Device->CreateSamplerState(&Sampler, mSampler.GetAddressOf())) && SUCCEEDED(Device->CreateRasterizerState(&Rasterizer, mRasterizer.GetAddressOf()));
+		return mConstants.Create(Device, Error) && mBlurConstants.Create(Device, Error) && SUCCEEDED(Device->CreateSamplerState(&Sampler, mSampler.GetAddressOf())) && SUCCEEDED(Device->CreateRasterizerState(&Rasterizer, mRasterizer.GetAddressOf()));
 	}
 
 	bool FGameUIRenderer::CreateShaders(ID3D11Device* Device, std::span<const Uint8> VertexCode, std::span<const Uint8> PixelCode) {
@@ -53,7 +55,122 @@ namespace Renderer {
 		return true;
 	}
 
-	Uint32 FGameUIRenderer::Render(ID3D11Device* Device, ID3D11DeviceContext* Context, const Engine::FWidgetDrawList& DrawList, const FVector2& ViewportSize, Renderer::FTextRenderer* TextRenderer, ID3D11BlendState* BlendState, ID3D11DepthStencilState* DepthDisabledState) {
+	bool FGameUIRenderer::CreateBlurShaders(ID3D11Device* Device, std::span<const Uint8> VertexCode, std::span<const Uint8> DownsampleCode, std::span<const Uint8> GaussianCode) {
+		if (Device == nullptr) {
+			return false;
+		}
+
+		Microsoft::WRL::ComPtr<ID3D11VertexShader> Vertex{};
+		Microsoft::WRL::ComPtr<ID3D11PixelShader> Downsample{};
+		Microsoft::WRL::ComPtr<ID3D11PixelShader> Gaussian{};
+
+		if (FAILED(Device->CreateVertexShader(VertexCode.data(), VertexCode.size(), nullptr, Vertex.GetAddressOf())) || FAILED(Device->CreatePixelShader(DownsampleCode.data(), DownsampleCode.size(), nullptr, Downsample.GetAddressOf())) || FAILED(Device->CreatePixelShader(GaussianCode.data(), GaussianCode.size(), nullptr, Gaussian.GetAddressOf()))) {
+			return false;
+		}
+
+		mBlurVertexShader = std::move(Vertex);
+		mDownsamplePixelShader = std::move(Downsample);
+		mGaussianPixelShader = std::move(Gaussian);
+
+		return true;
+	}
+
+	bool FGameUIRenderer::PrepareBlurTargets(ID3D11Device* Device, Uint32 Width, Uint32 Height) {
+		if (Device == nullptr || Width == 0u || Height == 0u) {
+			return false;
+		}
+
+		if (mBlurTargets[0] != nullptr && mBlurTargets[0]->GetSizeX() == Width && mBlurTargets[0]->GetSizeY() == Height) {
+			return true;
+		}
+
+		const Asset::ETextureUsage Usage{Asset::ETextureUsage::ShaderResource | Asset::ETextureUsage::RenderTarget};
+
+		for (auto& Target : mBlurTargets) {
+			std::unique_ptr<Asset::UTexture2D> Texture{CoreUObject::NewObject<Asset::UTexture2D>()};
+
+			if (Texture == nullptr || !Texture->Configure(Width, Height, Asset::ETextureFormat::RGBA8, Usage) || !Texture->CreateResources(Device)) {
+				mBlurTargets[0].reset();
+				mBlurTargets[1].reset();
+
+				return false;
+			}
+
+			Target = std::move(Texture);
+		}
+
+		return true;
+	}
+
+	bool FGameUIRenderer::RenderBackgroundBlur(ID3D11Device* Device, ID3D11DeviceContext* Context, const Engine::FWidgetDrawCommand& Command, Asset::UTexture2D& TargetColor, const FVector2& ViewportSize, Uint32& InOutDrawCalls) {
+		// 1/4 해상도에서 흐리므로 표준편차도 1/4로 줄인다. 탭은 한쪽 최대 MaxTaps개이며 넘치면 탭 간격을 넓힌다
+		constexpr float DownsampleFactor{4.0f};
+		constexpr float MaxTaps{24.0f};
+
+		if (mBlurVertexShader == nullptr || mDownsamplePixelShader == nullptr || mGaussianPixelShader == nullptr || TargetColor.GetShaderResourceView() == nullptr || TargetColor.GetRenderTargetView() == nullptr) {
+			return false;
+		}
+
+		const Uint32 SourceWidth{TargetColor.GetSizeX()};
+		const Uint32 SourceHeight{TargetColor.GetSizeY()};
+		const Uint32 BlurWidth{std::max<Uint32>((SourceWidth + 3u) / 4u, 1u)};
+		const Uint32 BlurHeight{std::max<Uint32>((SourceHeight + 3u) / 4u, 1u)};
+
+		if (!PrepareBlurTargets(Device, BlurWidth, BlurHeight)) {
+			return false;
+		}
+
+		const float Sigma{std::max(Command.mBlurStrength / DownsampleFactor, 0.01f)};
+		const float Reach{std::ceil(3.0f * Sigma)};
+		const float Radius{std::min(Reach, MaxTaps)};
+		const float Step{Reach / std::max(Radius, 1.0f)};
+
+		ID3D11ShaderResourceView* NullSRV{};
+		ID3D11SamplerState* Sampler{mSampler.Get()};
+		const D3D11_VIEWPORT BlurViewport{0.0f, 0.0f, static_cast<float>(BlurWidth), static_cast<float>(BlurHeight), 0.0f, 1.0f};
+
+		Context->IASetInputLayout(nullptr);
+		Context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+		Context->VSSetShader(mBlurVertexShader.Get(), nullptr, 0u);
+		Context->PSSetSamplers(0u, 1u, &Sampler);
+		Context->RSSetState(mRasterizer.Get());
+		Context->RSSetViewports(1u, &BlurViewport);
+		Context->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFFu);
+
+		const auto RunPass = [&](ID3D11PixelShader* Shader, Asset::UTexture2D& Source, Asset::UTexture2D& Destination, const FGameUIBlurConstants& Constants) {
+			ID3D11RenderTargetView* Output{Destination.GetRenderTargetView()};
+			ID3D11ShaderResourceView* Input{Source.GetShaderResourceView()};
+
+			Context->PSSetShaderResources(0u, 1u, &NullSRV);
+			Context->OMSetRenderTargets(1u, &Output, nullptr);
+			mBlurConstants.Update(Context, Constants);
+			mBlurConstants.Bind(Context, RenderCore::EShaderStage::Pixel, 0u);
+			Context->PSSetShader(Shader, nullptr, 0u);
+			Context->PSSetShaderResources(0u, 1u, &Input);
+			Context->Draw(3u, 0u);
+			++InOutDrawCalls;
+		};
+
+		const FVector4 SourceTexel{1.0f / static_cast<float>(SourceWidth), 1.0f / static_cast<float>(SourceHeight), 0.0f, 0.0f};
+		const FVector4 BlurTexel{1.0f / static_cast<float>(BlurWidth), 1.0f / static_cast<float>(BlurHeight), Radius, Step};
+
+		// 출력 타깃을 풀고 원본을 읽어 1/4로 줄인 뒤 가로·세로 순으로 흐린다
+		Context->OMSetRenderTargets(0u, nullptr, nullptr);
+		RunPass(mDownsamplePixelShader.Get(), TargetColor, *mBlurTargets[0], {SourceTexel, {}});
+		RunPass(mGaussianPixelShader.Get(), *mBlurTargets[0], *mBlurTargets[1], {BlurTexel, {1.0f, 0.0f, Sigma, 0.0f}});
+		RunPass(mGaussianPixelShader.Get(), *mBlurTargets[1], *mBlurTargets[0], {BlurTexel, {0.0f, 1.0f, Sigma, 0.0f}});
+
+		// UI 출력 상태로 되돌린다
+		ID3D11RenderTargetView* UITarget{TargetColor.GetRenderTargetView()};
+		const D3D11_VIEWPORT FullViewport{0.0f, 0.0f, ViewportSize.x, ViewportSize.y, 0.0f, 1.0f};
+		Context->PSSetShaderResources(0u, 1u, &NullSRV);
+		Context->OMSetRenderTargets(1u, &UITarget, nullptr);
+		Context->RSSetViewports(1u, &FullViewport);
+
+		return true;
+	}
+
+	Uint32 FGameUIRenderer::Render(ID3D11Device* Device, ID3D11DeviceContext* Context, const Engine::FWidgetDrawList& DrawList, const FVector2& ViewportSize, Asset::UTexture2D* TargetColor, Renderer::FTextRenderer* TextRenderer, ID3D11BlendState* BlendState, ID3D11DepthStencilState* DepthDisabledState) {
 		if (Context == nullptr || DrawList.IsEmpty() || ViewportSize.x <= 0.0f || ViewportSize.y <= 0.0f) {
 			return 0u;
 		}
@@ -120,8 +237,18 @@ namespace Renderer {
 
 			ID3D11ShaderResourceView* TextureSRV{};
 			bool UseTexture{};
+			FVector4 UVRect{Command.mUVRect};
 
-			if (Command.mType == Engine::EWidgetDrawCommandType::TexturedRect && Command.mTexture != nullptr) {
+			if (Command.mType == Engine::EWidgetDrawCommandType::BackgroundBlur) {
+				if (TargetColor == nullptr || !RenderBackgroundBlur(Device, Context, Command, *TargetColor, ViewportSize, DrawCalls)) {
+					continue;
+				}
+
+				// 흐린 화면에서 위젯 영역에 해당하는 부분을 그대로 옮겨 그린다
+				TextureSRV = mBlurTargets[0]->GetShaderResourceView();
+				UseTexture = true;
+				UVRect = {Command.mRect.mX / ViewportSize.x, Command.mRect.mY / ViewportSize.y, (Command.mRect.mX + Command.mRect.mWidth) / ViewportSize.x, (Command.mRect.mY + Command.mRect.mHeight) / ViewportSize.y};
+			} else if (Command.mType == Engine::EWidgetDrawCommandType::TexturedRect && Command.mTexture != nullptr) {
 				if (Command.mTexture->GetShaderResourceView() == nullptr && Device != nullptr) {
 					Command.mTexture->CreateResources(Device);
 				}
@@ -137,9 +264,16 @@ namespace Renderer {
 
 			FGameUIConstants Constants{};
 			Constants.mRectNDC = {LeftNDC, TopNDC, RightNDC, BottomNDC};
-			Constants.mUVRect = Command.mUVRect;
+			Constants.mUVRect = UVRect;
 			Constants.mColor = Command.mColor;
 			Constants.mOptions = {UseTexture ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f};
+
+			const Engine::FWidgetRectStyle& Style{Command.mRectStyle};
+			const float MaxRadius{0.5f * std::min(Command.mRect.mWidth, Command.mRect.mHeight)};
+			const float CornerRadius{std::isfinite(Style.mCornerRadius) ? std::clamp(Style.mCornerRadius, 0.0f, MaxRadius) : 0.0f};
+			const float OutlineThickness{Style.HasVisibleOutline() && std::isfinite(Style.mOutlineThickness) ? Style.mOutlineThickness : 0.0f};
+			Constants.mShape = {Command.mRect.mWidth, Command.mRect.mHeight, CornerRadius, OutlineThickness};
+			Constants.mOutlineColor = Style.mOutlineColor;
 
 			mConstants.Update(Context, Constants);
 			mConstants.Bind(Context, RenderCore::EShaderStage::Vertex | RenderCore::EShaderStage::Pixel, 0u);
@@ -167,7 +301,15 @@ namespace Renderer {
 	}
 
 	std::size_t FGameUIRenderer::GetResourceBytes() const {
-		return sizeof(FGameUIConstants);
+		std::size_t Bytes{sizeof(FGameUIConstants) + sizeof(FGameUIBlurConstants)};
+
+		for (const auto& Target : mBlurTargets) {
+			if (Target != nullptr) {
+				Bytes += static_cast<std::size_t>(Target->GetSizeX()) * Target->GetSizeY() * 4u;
+			}
+		}
+
+		return Bytes;
 	}
 
 }

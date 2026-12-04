@@ -36,18 +36,17 @@ namespace Engine {
         FCrowdSimulation& operator=(const FCrowdSimulation&) = delete;
 
         /**
-         * @brief 맵의 격자 액터(AEscapeGrid)로 군중을 시작합니다. 이미 돌고 있으면 지우고 새로 시작합니다.
-         * @details 격자는 자기 BeginPlay에서 칸을 만들므로 여기서는 준비만 합니다.
-         *          BindEscapeGrid()로 칸이 있는 격자를 처음 받은 프레임부터 사람을 만듭니다.
-         * @param[in] World 플레이 중인 월드입니다.
+         * @brief 스포너 하나의 생성 요청을 군중에 더합니다. 군중이 아직 없으면 먼저 만듭니다.
+         * @details 이미 돌고 있는 군중은 지우지 않습니다. 스포너가 여럿이거나 같은 스포너가 여러 번 불러도 모두 한 군중에 들어갑니다.
+         *          격자가 아직 칸을 만들기 전이면 요청을 받아 두었다가, BindEscapeGrid()로 칸이 있는 격자를 처음 받은 프레임에 생성 칸을 고릅니다.
          * @param[in] SpawnLocation 스포너 위치입니다.
          * @param[in] SpawnRadius 사람을 만들 칸을 고르는 수평 반경(m)입니다.
          * @param[in] Count 만들 인원입니다.
-         * @param[in] Heading 처음 진행 방향입니다.
+         * @param[in] Heading 이 요청으로 만든 사람의 처음 진행 방향입니다.
          * @param[out] Message 결과 요약입니다.
-         * @return 시작했으면 true입니다.
+         * @return 요청을 받았으면 true입니다. 생성 칸이 없으면 false입니다.
          */
-        bool Start(Engine::UWorld& World, const FVector& SpawnLocation, float SpawnRadius, Uint32 Count, Engine::ECrowdHeading Heading, Core::FString& Message);
+        bool AddSpawn(const FVector& SpawnLocation, float SpawnRadius, Uint32 Count, Engine::ECrowdHeading Heading, Core::FString& Message);
 
         /** @brief 격자 액터로 돌고 있으면 true입니다. 돌고 있는 동안 매 프레임 BindEscapeGrid()를 불러야 합니다. */
         bool UsesEscapeGrid() const;
@@ -75,9 +74,6 @@ namespace Engine {
         /** @brief 군중이 돌고 있으면 true입니다. */
         bool IsRunning() const;
 
-        /** @brief 칸 위에 서 있는 인원을 셉니다. (스위치용) */
-        Uint32 CountAgentsInCell(Int32 X, Int32 Y) const;
-
         /**
          * @brief 칸 정보(명령)가 바뀐 칸을 받아 둡니다. 다음 Tick의 State 단계에서 이미 그 칸에 있는 사람이 바뀐 정보를 다시 받습니다.
          * @details 바로 처리하지 않는 까닭: 이웃 격자에 담긴 사람 번호는 Despawn 단계가 사람을 지우며 번호를 당기면 맞지 않습니다.
@@ -99,6 +95,23 @@ namespace Engine {
         Core::FString DescribeStatus() const;
 
     private:
+        /** @brief 스포너 하나의 생성 요청입니다. */
+        struct FSpawnRequest {
+            FVector mLocation{};                                               ///< 스포너 위치
+            float mRadius{};                                                   ///< 생성 칸 반경(m)
+            Uint32 mPending{};                                                 ///< 아직 만들지 않은 인원
+            Engine::ECrowdHeading mHeading{Engine::ECrowdHeading::North};      ///< 처음 진행 방향
+            Core::TArray<Engine::FCrowdCell> mCells{};                         ///< 생성 칸 (격자가 준비된 뒤 고름)
+            bool mResolved{};                                                  ///< 생성 칸을 골랐으면 true
+        };
+
+        /** @brief 요청의 생성 칸을 고릅니다. 칸이 없으면 인원을 0으로 만들고 Message에 원인을 남깁니다. */
+        bool ResolveSpawn(FSpawnRequest& Request, Core::FString& Message) const;
+
+        /** @brief 모든 요청의 남은 인원 합입니다. */
+        Uint32 GetPendingSpawn() const;
+
+    private:
         Engine::FCrowdSettings mSettings{};                                    ///< 조정 변수
         Engine::FCrowdAgents mAgents{};                                        ///< 군중 데이터
         Engine::FCrowdNeighborGrid mNeighbors{};                               ///< 이웃 찾기 격자
@@ -109,10 +122,8 @@ namespace Engine {
         Engine::FCrowdEscapeGround* mEscapeGround{};                           ///< 격자 액터 창구 (mGround가 소유)
         Core::TArray<std::unique_ptr<Engine::FCrowdProcessor>> mProcessors{};  ///< 처리 단계 (고정 순서)
         Core::TArray<double> mProcessorMilliseconds{};                         ///< 단계별 걸린 시간(평균)
-        Core::TArray<Engine::FCrowdCell> mSpawnCells{};                        ///< 생성할 칸 목록
+        Core::TArray<FSpawnRequest> mSpawnRequests{};                          ///< 스포너별 생성 요청. 다 만들면 지웁니다
         double mTotalMilliseconds{};                                           ///< 처리 단계 전체 시간(평균)
-        Uint32 mPendingSpawn{};                                                ///< 아직 만들지 않은 인원
-        Engine::ECrowdHeading mSpawnHeading{Engine::ECrowdHeading::North};     ///< 새로 만든 사람의 진행 방향
         Core::TArray<Engine::FCrowdCell> mChangedCells{};                      ///< 다음 State 단계에서 다시 읽게 할 바뀐 칸
         std::mt19937 mRandom{20261204u};                                       ///< 생성 위치·속도용 난수
     };

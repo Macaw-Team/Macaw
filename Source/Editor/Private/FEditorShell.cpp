@@ -327,7 +327,8 @@ void FLevelEditorToolkit::FEditorShell::DrawMenu() {
 			mToolkit.mLevelEditor->RequestSimulate(&mToolkit.mPlatform->GetInput());
 		} else if (mToolkit.mPlaySession->CanToggleEject() && Input.WasPressed(EKey::F8)) {
 			mToolkit.mPlaySession->ToggleEject();
-		} else if (mToolkit.mPlaySession->IsActive() && !mToolkit.mDrawers->HasOpenDrawer() && Input.WasPressed(EKey::Escape)) {
+		} else if (mToolkit.mPlaySession->IsActive() && !mToolkit.mDrawers->HasOpenDrawer() && Input.WasPressed(EKey::Escape) && !Input.IsDown(EKey::Shift)) {
+            // Shift+Esc는 게임(일시정지 등)이 쓰도록 PIE 정지에서 제외한다
             mToolkit.mLevelEditor->RequestStop();
         }
     }

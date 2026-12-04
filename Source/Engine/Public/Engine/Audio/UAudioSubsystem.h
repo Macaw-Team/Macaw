@@ -29,10 +29,26 @@ namespace Engine {
 		// 오디오 장치가 없거나 파일을 열지 못하면 false
 		bool PlaySound2D(const Core::FString& Path, float Volume = 1.0f);
 
+		// 모든 소리에 곱해지는 마스터 볼륨(0~1). 범위를 벗어나면 잘라 넣는다
+		void SetMasterVolume(float Volume);
+		float GetMasterVolume() const;
+
+		// 음소거. 켜도 마스터 볼륨 값은 유지되어 끄면 그 값으로 돌아간다
+		void SetMuted(bool Muted);
+		bool IsMuted() const;
+
+	private:
+		// 마스터 볼륨과 음소거 상태를 오디오 엔진에 반영한다
+		void ApplyMasterVolume();
+
 	private:
 		// miniaudio 타입을 헤더 밖에 숨긴다
 		struct FImpl;
 		std::unique_ptr<FImpl> mImpl;
+
+		// 오디오 장치가 없어도 설정 값은 유지한다
+		float mMasterVolume{1.0f};
+		bool mMuted{};
 	};
 
 }

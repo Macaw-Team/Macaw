@@ -9,6 +9,7 @@
 #include <miniaudio.h>
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <vector>
 
@@ -41,6 +42,7 @@ namespace Engine {
 		}
 
 		mImpl->mEngineReady = true;
+		ApplyMasterVolume();
 	}
 
 	void UAudioSubsystem::Deinitialize() {
@@ -119,6 +121,32 @@ namespace Engine {
 
 		mImpl->mOneShots.push_back(std::move(Sound));
 		return true;
+	}
+
+	void UAudioSubsystem::SetMasterVolume(float Volume) {
+		mMasterVolume = std::isfinite(Volume) ? std::clamp(Volume, 0.0f, 1.0f) : mMasterVolume;
+		ApplyMasterVolume();
+	}
+
+	float UAudioSubsystem::GetMasterVolume() const {
+		return mMasterVolume;
+	}
+
+	void UAudioSubsystem::SetMuted(bool Muted) {
+		mMuted = Muted;
+		ApplyMasterVolume();
+	}
+
+	bool UAudioSubsystem::IsMuted() const {
+		return mMuted;
+	}
+
+	void UAudioSubsystem::ApplyMasterVolume() {
+		if (mImpl == nullptr || !mImpl->mEngineReady) {
+			return;
+		}
+
+		ma_engine_set_volume(&mImpl->mEngine, mMuted ? 0.0f : mMasterVolume);
 	}
 
 }

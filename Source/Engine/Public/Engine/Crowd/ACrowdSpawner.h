@@ -17,8 +17,10 @@ namespace Engine {
     class UArrowComponent;
 
     /**
-     * @brief 플레이를 시작하면 군중 서브시스템에 "시작"을 부르는 배치용 액터입니다. UE Mass의 AMassSpawner 자리입니다.
-     * @details 군중 본체는 월드 서브시스템이고 사람마다 액터가 없습니다. 이 액터는 시작 설정만 들고 있습니다.
+     * @brief 군중 서브시스템에 사람을 더하는 배치용 액터입니다. UE Mass의 AMassSpawner 자리입니다.
+     * @details 군중 본체는 월드 서브시스템이고 사람마다 액터가 없습니다. 이 액터는 생성 설정만 들고 있습니다.
+     *          맵에 여러 개 둘 수 있고, 모두 한 군중에 사람을 더합니다. 조정 변수(Settings)는 군중을 처음 만든 스포너의 것을 씁니다.
+     *          SpawnOnBeginPlay를 끄면 플레이 시작 때 만들지 않고, 게임 로직(C++)이 SpawnCrowd()를 부를 때 만듭니다.
      *          맵의 격자 액터(AEscapeGrid)로 돌고, 사람은 이 액터가 선 칸과 SpawnRadius 안의 같은 높이 칸에 생깁니다.
      *          맵에 격자 액터가 없으면 시작하지 않고 경고를 남깁니다.
      *          처음 진행 방향은 이 액터의 화살표 방향(동서남북 중 가까운 쪽)입니다.
@@ -35,6 +37,13 @@ namespace Engine {
         bool InitializeDefaultComponents() override;
         void BeginPlay() override;
 
+        /**
+         * @brief 이 스포너 자리에서 사람 Count명을 군중에 더합니다. 게임 로직 이벤트(스위치, 체크포인트, 스테이지 시작 등)에서 부릅니다.
+         * @details 부를 때마다 한 번씩 더합니다. 같은 스포너를 두 번 부르면 두 무리가 생깁니다.
+         * @return 요청을 받았으면 true입니다. 플레이 중이 아니거나 격자·바닥 칸이 없으면 false이고 로그에 원인을 남깁니다.
+         */
+        bool SpawnCrowd();
+
         Int32 GetCount() const;
         bool SetCount(Int32 Count);
 
@@ -45,6 +54,10 @@ namespace Engine {
         Engine::UArrowComponent* GetArrowComponent() const;
 
     private:
+        // 플레이 시작 때 바로 만들지. 끄면 게임 로직이 SpawnCrowd()를 부를 때 만듭니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd")
+        bool mSpawnOnBeginPlay{true};
+
         // 만들 인원
         UPROPERTY(Edit, Serialize, Category = "Crowd", Getter = GetCount, Setter = SetCount)
         Int32 mCount{500};

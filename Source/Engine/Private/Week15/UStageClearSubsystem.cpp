@@ -15,11 +15,18 @@
 #include "Engine/EPlayerInputMode.h"
 #include "Engine/EViewTargetBlendFunction.h"
 #include "Engine/FWorldContext.h"
+#include "Engine/Crowd/UCrowdSubsystem.h"
 #include "Engine/UGameInstance.h"
 #include "Engine/ULevel.h"
 #include "Engine/UWorld.h"
 #include "Engine/UWorldSettings.h"
 #include "Engine/Subsystem/UScreenTransitionSubsystem.h"
+#include "Engine/AHUD.h"
+#include "Engine/Week15/AMainMenuGameMode.h"
+#include "Engine/Week15/ULevelSelectOverlayWidget.h"
+#include "Engine/Week15/UStageClearBannerWidget.h"
+#include "Engine/Week15/Week15Levels.h"
+#include "CoreUObject/Reflection/NewObject.h"
 
 #include <algorithm>
 #include <cmath>
@@ -44,6 +51,10 @@ namespace Engine {
 		constexpr float FallbackFieldOfViewDegrees{60.0f};
 		// 너무 작은 맵에서도 카메라가 중심에 붙지 않도록 하는 최소 반지름
 		constexpr float MinimumRadius{1.0f};
+		// 스테이지 선택 오버레이를 다른 HUD 위젯보다 위에 둔다
+		constexpr Int32 StageSelectZOrder{1000};
+		// 클리어 배너는 다른 HUD 위젯보다 위, 스테이지 선택 오버레이보다 아래에 둔다
+		constexpr Int32 BannerZOrder{900};
 	}
 
 	UStageClearSubsystem::UStageClearSubsystem() = default;
@@ -53,7 +64,10 @@ namespace Engine {
 	void UStageClearSubsystem::Deinitialize() {
 		// 월드가 종료되며 액터를 정리하므로 참조만 비운다
 		mPhase = EPhase::Idle;
+		mCrowdArrivalHandled = false;
 		mOrbitCamera = {};
+		mStageSelect = {};
+		mBanner = {};
 
 		Engine::UWorldSubsystem::Deinitialize();
 	}
@@ -63,7 +77,7 @@ namespace Engine {
 
 		const float Step{std::isfinite(DeltaTime) ? std::max(DeltaTime, 0.0f) : 0.0f};
 
-		// TEMP: 클리어 연출 테스트용 F9 트리거. 게임플레이 코드에서 StartStageClear를 부르면 지운다
+		// TEMP: 골까지 가지 않고 클리어 연출을 확인하는 F9 트리거. 테스트가 끝나면 지운다
 		if (mPhase == EPhase::Idle) {
 			const Engine::UWorld* World{GetWorld()};
 			const Core::FInput* Input{World != nullptr ? World->GetFrameInput() : nullptr};
@@ -72,6 +86,10 @@ namespace Engine {
 			if (Input != nullptr && Input->WasPressed(static_cast<Core::EKey>(0x78), Core::EInputRoute::Game)) {
 				StartStageClear();
 			}
+		}
+
+		if (mPhase == EPhase::Idle && !mCrowdArrivalHandled && HasCrowdArrived()) {
+			mCrowdArrivalHandled = StartStageClear();
 		}
 
 		switch (mPhase) {
@@ -86,7 +104,9 @@ namespace Engine {
 				break;
 
 			case EPhase::Blending:
-			case EPhase::WaitingForInput: {
+			case EPhase::WaitingForInput:
+			case EPhase::SelectingStage: {
+				// 오버레이 뒤에서도 공전을 계속해 흐린 배경이 천천히 움직이게 한다
 				mOrbitYawDegrees = std::fmod(mOrbitYawDegrees + OrbitDegreesPerSecond * Step, 360.0f);
 				UpdateOrbitCamera();
 
@@ -97,9 +117,20 @@ namespace Engine {
 					if (CameraManager == nullptr || !CameraManager->IsBlending()) {
 						mPhase = EPhase::WaitingForInput;
 					}
-				} else if (WasContinuePressed()) {
-					LeaveStage();
+				} else if (mPhase == EPhase::WaitingForInput) {
+					if (WasContinuePressed()) {
+						DismissBanner();
+
+						if (OpenStageSelect()) {
+							mPhase = EPhase::SelectingStage;
+						} else {
+							const Engine::UWorld* World{GetWorld()};
+							const Engine::UWorldSettings* WorldSettings{World != nullptr ? World->GetWorldSettings() : nullptr};
+							LeaveStage(WorldSettings != nullptr ? WorldSettings->GetDefaultTargetMap() : Core::FString{});
+						}
+					}
 				}
+				// SelectingStage에서는 오버레이가 직접 입력을 받아 스테이지를 옮긴다
 				break;
 			}
 		}
@@ -112,6 +143,11 @@ namespace Engine {
 			return false;
 		}
 
+		// 메인 메뉴는 스테이지가 아니므로 클리어 연출을 하지 않는다
+		if (CoreUObject::Cast<Engine::AMainMenuGameMode>(World->GetAuthGameMode()) != nullptr) {
+			return false;
+		}
+
 		mPhase = EPhase::Requested;
 
 		return true;
@@ -119,6 +155,17 @@ namespace Engine {
 
 	bool UStageClearSubsystem::IsStageClearActive() const {
 		return mPhase != EPhase::Idle;
+	}
+
+	bool UStageClearSubsystem::IsAwaitingContinue() const {
+		return mPhase == EPhase::WaitingForInput;
+	}
+
+	bool UStageClearSubsystem::HasCrowdArrived() const {
+		const Engine::UWorld* World{GetWorld()};
+		const Engine::UCrowdSubsystem* Crowd{World != nullptr ? World->GetSubsystem<Engine::UCrowdSubsystem>() : nullptr};
+
+		return Crowd != nullptr && Crowd->GetArrivedCount() > 0;
 	}
 
 	bool UStageClearSubsystem::BeginOrbit() {
@@ -184,6 +231,8 @@ namespace Engine {
 		if (WorldSettings == nullptr || WorldSettings->GetDefaultTargetMap().empty()) {
 			MACAW_LOG(LogStageClear, Warning, "[StageClear] WorldSettings has no DefaultTargetMap; input will not leave this stage");
 		}
+
+		ShowBanner();
 
 		mPhase = EPhase::Blending;
 
@@ -286,17 +335,87 @@ namespace Engine {
 			Input->WasPressed(Core::EKey::Enter, Core::EInputRoute::Game);
 	}
 
-	void UStageClearSubsystem::LeaveStage() {
+	void UStageClearSubsystem::ShowBanner() {
+		Engine::UWorld* World{GetWorld()};
+		Engine::AHUD* Hud{World != nullptr ? World->GetHUD() : nullptr};
+
+		if (Hud == nullptr) {
+			MACAW_LOG(LogStageClear, Warning, "[StageClear] No HUD; skipping the stage clear banner");
+			return;
+		}
+
+		std::unique_ptr<Engine::UStageClearBannerWidget> Widget{CoreUObject::NewObject<Engine::UStageClearBannerWidget>()};
+
+		if (Widget == nullptr) {
+			return;
+		}
+
+		Engine::UStageClearBannerWidget* RawWidget{Widget.get()};
+
+		if (!Hud->AddWidget(std::move(Widget), BannerZOrder)) {
+			MACAW_LOG(LogStageClear, Warning, "[StageClear] Could not add the stage clear banner to the HUD");
+			return;
+		}
+
+		mBanner = CoreUObject::MakeObjectRef(RawWidget);
+	}
+
+	void UStageClearSubsystem::DismissBanner() {
+		if (Engine::UStageClearBannerWidget* Banner{mBanner.Get()}) {
+			Banner->Dismiss();
+		}
+	}
+
+	bool UStageClearSubsystem::OpenStageSelect() {
+		Engine::UWorld* World{GetWorld()};
+		Engine::AHUD* Hud{World != nullptr ? World->GetHUD() : nullptr};
+
+		if (Hud == nullptr) {
+			MACAW_LOG(LogStageClear, Warning, "[StageClear] No HUD; skipping the stage select overlay");
+			return false;
+		}
+
+		std::unique_ptr<Engine::ULevelSelectOverlayWidget> Widget{CoreUObject::NewObject<Engine::ULevelSelectOverlayWidget>()};
+
+		if (Widget == nullptr) {
+			return false;
+		}
+
+		const Engine::UWorldSettings* WorldSettings{World->GetWorldSettings()};
+		Widget->SetNextLevelIndex(WorldSettings != nullptr ? Engine::Week15::FindLevelIndex(WorldSettings->GetDefaultTargetMap()) : -1);
+
+		// 위에 일시정지 메뉴가 떠 있는 동안에는 키 입력을 받지 않는다
+		Widget->SetIgnoreInputWhilePaused(true);
+
+		Engine::ULevelSelectOverlayWidget* RawWidget{Widget.get()};
+
+		if (!Hud->AddWidget(std::move(Widget), StageSelectZOrder)) {
+			MACAW_LOG(LogStageClear, Warning, "[StageClear] Could not add the stage select overlay to the HUD");
+			return false;
+		}
+
+		mStageSelect = CoreUObject::MakeObjectRef(RawWidget);
+
+		// 오버레이를 마우스로 고를 수 있게 커서를 보인다. 다음 스테이지는 새 컨트롤러로 시작하므로 되돌리지 않는다
+		if (Engine::APlayerController* Controller{World->GetFirstPlayerController()}) {
+			Controller->SetShowMouseCursor(true);
+		}
+
+		return true;
+	}
+
+	void UStageClearSubsystem::LeaveStage(const Core::FString& TargetScenePath) {
 		Engine::UWorld* World{GetWorld()};
 		const Engine::UWorldSettings* WorldSettings{World != nullptr ? World->GetWorldSettings() : nullptr};
 
-		if (WorldSettings == nullptr || WorldSettings->GetDefaultTargetMap().empty()) {
+		if (WorldSettings == nullptr || TargetScenePath.empty()) {
+			MACAW_LOG(LogStageClear, Warning, "[StageClear] No target stage; staying on this stage");
 			return;
 		}
 
 		Engine::FLevelTransitionRequest Request{};
 		Request.mMode = WorldSettings->GetDefaultTransitionMode();
-		Request.mTargetScenePath = WorldSettings->GetDefaultTargetMap();
+		Request.mTargetScenePath = TargetScenePath;
 
 		Engine::UGameInstance* GameInstance{World->GetGameInstance()};
 		Engine::UScreenTransitionSubsystem* ScreenTransition{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UScreenTransitionSubsystem>() : nullptr};

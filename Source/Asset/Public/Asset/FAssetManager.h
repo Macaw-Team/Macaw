@@ -39,6 +39,7 @@ namespace Asset {
     class USkeletalMesh;
     class USkeleton;
     class UTexture2D;
+    class FAnimatedTexture;
     class UMaterial;
     class UMaterialInstance;
     class ULevelSequence;
@@ -250,6 +251,14 @@ namespace Asset {
          * @return 캐시된 에셋의 비소유 주소이며, 로드에 실패하면 nullptr입니다.
          */
         Asset::UAnimSequence* LoadAnimSequence(const std::filesystem::path& Path, Core::FString& Error);
+
+        /**
+         * @brief GIF 파일을 캐시에서 조회하거나 프레임 텍스처로 풀어 보관합니다.
+         * @param[in] Path 불러올 콘텐츠 안의 GIF 파일 경로입니다.
+         * @param[out] Error 실패 원인을 받을 오류 문자열입니다.
+         * @return 캐시와 함께 소유하는 움직이는 텍스처이며, 로드에 실패하면 nullptr입니다.
+         */
+        std::shared_ptr<const Asset::FAnimatedTexture> LoadAnimatedTexture(const std::filesystem::path& Path, Core::FString& Error);
 
         /**
          * @brief 텍스처 에셋을 캐시에서 조회하거나 파일에서 로드하여 보관합니다.
@@ -599,6 +608,11 @@ namespace Asset {
          * @brief 정규화한 상대 경로별로 소유하는 텍스처 에셋 캐시입니다.
          */
         Core::TMap<Core::FString, std::unique_ptr<Asset::UTexture2D>> mTextures{};
+
+        /**
+         * @brief 정규화한 상대 경로별로 사용자와 함께 소유하는 움직이는 텍스처 캐시입니다.
+         */
+        Core::TMap<Core::FString, std::shared_ptr<const Asset::FAnimatedTexture>> mAnimatedTextures{};
 
         /**
          * @brief 정규화한 상대 경로별로 소유하는 머티리얼 캐시입니다.

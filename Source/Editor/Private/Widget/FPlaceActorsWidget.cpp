@@ -169,6 +169,13 @@ namespace Editor {
                 continue;
             }
 
+            // 군중 스포너. 화살표 방향이 군중의 처음 진행 방향입니다.
+            if (Name == "ACrowdSpawner") {
+                DrawEntry(Name, "Crowd Spawner", "ArrowComponent", Editor::EPlaceActorIcon::Pawn);
+
+                continue;
+            }
+
             if (Name == "APawn") {
                 DrawEntry(Name, "Pawn", "SceneComponent", Editor::EPlaceActorIcon::Pawn);
 

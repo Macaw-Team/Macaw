@@ -28,7 +28,7 @@ namespace Engine {
     /**
      * @brief 월드의 군중을 소유하는 서브시스템입니다. 사람마다 액터를 두지 않고 배열 하나로 모두 돌립니다.
      * @details 맵에 배치한 ACrowdSpawner가 플레이 시작 때 Start()를 부르면 맵의 격자 액터(AEscapeGrid)로 사람을 만듭니다.
-     *          명령은 플레이어가 격자에 놓은 것을 그대로 읽습니다. 게임 로직은 CountAgentsInCell()로 스위치 위 인원을 셉니다.
+     *          명령은 플레이어가 격자에 놓은 것을 그대로 읽습니다.
      */
     UCLASS()
     class UCrowdSubsystem final : public Engine::UWorldSubsystem {
@@ -43,26 +43,24 @@ namespace Engine {
         void Tick(float DeltaTime) override;
 
         /**
-         * @brief 맵의 격자 액터(AEscapeGrid)로 군중을 시작합니다.
-         * @details 격자가 칸을 만든 뒤 첫 Tick부터 사람을 만듭니다. 명령은 플레이어가 격자에 놓은 것을 그대로 읽습니다.
+         * @brief 맵의 격자 액터(AEscapeGrid)로 군중에 사람을 더합니다. 군중이 없으면 먼저 만듭니다.
+         * @details 이미 돌고 있는 군중은 지우지 않습니다. 스포너가 여럿이면 스포너마다 불러 모두 한 군중에 넣습니다.
+         *          격자가 칸을 만든 뒤 첫 Tick부터 사람을 만듭니다. 명령은 플레이어가 격자에 놓은 것을 그대로 읽습니다.
          *          골 볼륨(AEscapeGoalVolume) 안의 칸에 들어선 사람은 도착으로 셉니다.
          * @param[in] SpawnLocation 스포너 위치입니다. 이 칸과 반경 안의 같은 높이 칸에서 사람이 생깁니다.
          * @param[in] SpawnRadius 생성 칸을 고르는 수평 반경(m)입니다.
          * @param[in] Count 만들 인원입니다.
          * @param[in] Heading 처음 진행 방향입니다.
          * @param[out] Message 결과 요약 또는 실패 원인입니다.
-         * @return 시작했으면 true입니다. 플레이 중(Starting 또는 Playing)인 게임·PIE 월드가 아니면 false입니다.
+         * @return 요청을 받았으면 true입니다. 플레이 중(Starting 또는 Playing)인 게임·PIE 월드가 아니거나 생성 칸이 없으면 false입니다.
          */
-        bool Start(const FVector& SpawnLocation, float SpawnRadius, Uint32 Count, Engine::ECrowdHeading Heading, Core::FString& Message);
+        bool AddSpawn(const FVector& SpawnLocation, float SpawnRadius, Uint32 Count, Engine::ECrowdHeading Heading, Core::FString& Message);
 
         /** @brief 군중과 박스를 모두 지웁니다. */
         void Stop();
 
         /** @brief 군중이 돌고 있으면 true입니다. */
         bool IsRunning() const;
-
-        /** @brief 칸 위에 서 있는 인원입니다. 스위치 판정에 씁니다. */
-        Uint32 CountAgentsInCell(Int32 CellX, Int32 CellY) const;
 
         /** @brief 지금 인원입니다. */
         Uint32 GetAgentCount() const;

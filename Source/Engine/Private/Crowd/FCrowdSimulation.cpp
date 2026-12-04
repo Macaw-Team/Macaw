@@ -29,18 +29,61 @@ namespace Engine {
 
     FCrowdSimulation::~FCrowdSimulation() = default;
 
-    bool FCrowdSimulation::Start(Engine::UWorld& World, const FVector& SpawnLocation, float SpawnRadius, Uint32 Count, Engine::ECrowdHeading Heading, Core::FString& Message) {
-        Stop(World);
+    bool FCrowdSimulation::AddSpawn(const FVector& SpawnLocation, float SpawnRadius, Uint32 Count, Engine::ECrowdHeading Heading, Core::FString& Message) {
+        // 군중이 없으면 만듭니다. 생성 위치는 요청마다 따로 들고 있으므로 칸 창구에는 넘기지 않습니다.
+        if (mGround == nullptr) {
+            auto Ground{std::make_unique<Engine::FCrowdEscapeGround>(FVector{}, 0.0f)};
+            mEscapeGround = Ground.get();
+            mGround = std::move(Ground);
+        }
 
-        auto Ground{std::make_unique<Engine::FCrowdEscapeGround>(SpawnLocation, SpawnRadius)};
-        mEscapeGround = Ground.get();
-        mGround = std::move(Ground);
-        mPendingSpawn = std::min(Count, mSettings.mMaxAgents);
-        mSpawnHeading = Heading;
-        mAgents.Reserve(mPendingSpawn);
+        FSpawnRequest Request{};
+        Request.mLocation = SpawnLocation;
+        Request.mRadius = SpawnRadius;
+        Request.mPending = std::min(Count, mSettings.mMaxAgents);
+        Request.mHeading = Heading;
 
-        Message = "crowd: waiting for the escape grid, then spawning " + std::to_string(mPendingSpawn);
+        // 격자가 이미 준비됐으면(게임 중 이벤트로 부른 경우) 바로 칸을 고르고, 아니면 BindEscapeGrid()가 처음 준비될 때 고릅니다.
+        bool Accepted{true};
+
+        if (mEscapeGround->IsReady()) {
+            Accepted = ResolveSpawn(Request, Message);
+        } else {
+            Message = "crowd: waiting for the escape grid, then spawning " + std::to_string(Request.mPending);
+        }
+
+        if (Accepted) {
+            mSpawnRequests.push_back(std::move(Request));
+            mAgents.Reserve(std::min(mAgents.Num() + GetPendingSpawn(), mSettings.mMaxAgents));
+        }
+
+        return Accepted;
+    }
+
+    bool FCrowdSimulation::ResolveSpawn(FSpawnRequest& Request, Core::FString& Message) const {
+        Request.mCells = mEscapeGround->GetSpawnCellsAt(Request.mLocation, Request.mRadius);
+        Request.mResolved = true;
+
+        const Core::FString At{"(" + std::to_string(Request.mLocation.x) + ", " + std::to_string(Request.mLocation.y) + ", " + std::to_string(Request.mLocation.z) + ")"};
+
+        if (Request.mCells.empty()) {
+            Request.mPending = 0;
+            Message = "crowd: no walkable grid cell at the spawner " + At + ". Move the spawner onto a floor inside the escape grid.";
+            return false;
+        }
+
+        Message = "crowd: spawning " + std::to_string(Request.mPending) + " at " + At + " on " + std::to_string(Request.mCells.size()) + " cells";
         return true;
+    }
+
+    Uint32 FCrowdSimulation::GetPendingSpawn() const {
+        Uint32 Pending{};
+
+        for (const FSpawnRequest& Request : mSpawnRequests) {
+            Pending += Request.mPending;
+        }
+
+        return Pending;
     }
 
     bool FCrowdSimulation::UsesEscapeGrid() const {
@@ -58,16 +101,18 @@ namespace Engine {
             return;
         }
 
-        // 처음 준비된 프레임입니다. 이제야 칸이 있으니 생성 칸을 고릅니다.
-        mSpawnCells = mEscapeGround->GetSpawnCells();
+        // 처음 준비된 프레임입니다. 이제야 칸이 있으니 기다리던 요청마다 생성 칸을 고릅니다.
+        Message = "crowd: escape grid ready (" + std::to_string(mEscapeGround->GetWalkableCount()) + " walkable cells, " + std::to_string(mEscapeGround->GetExitCount()) + " goal cells)";
 
-        if (mSpawnCells.empty()) {
-            Message = "crowd: no walkable grid cell at the spawner. Move the spawner onto a floor inside the escape grid.";
-            mPendingSpawn = 0;
-            return;
+        for (FSpawnRequest& Request : mSpawnRequests) {
+            if (Request.mResolved) {
+                continue;
+            }
+
+            Core::FString Result{};
+            ResolveSpawn(Request, Result);
+            Message += "\n" + Result;
         }
-
-        Message = "crowd: escape grid ready (" + std::to_string(mEscapeGround->GetWalkableCount()) + " walkable cells, " + std::to_string(mEscapeGround->GetExitCount()) + " goal cells), spawning " + std::to_string(mPendingSpawn) + " on " + std::to_string(mSpawnCells.size()) + " cells";
     }
 
     void FCrowdSimulation::Stop(Engine::UWorld& World) {
@@ -82,9 +127,8 @@ namespace Engine {
         mAgents.Clear();
         mGround.reset();
         mEscapeGround = nullptr;
-        mSpawnCells.clear();
+        mSpawnRequests.clear();
         mChangedCells.clear();
-        mPendingSpawn = 0;
         mStats = {};
         mTotalMilliseconds = 0.0;
         mProcessorMilliseconds.assign(mProcessors.size(), 0.0);
@@ -99,12 +143,38 @@ namespace Engine {
         // 프레임이 크게 튀면(중단점, 로딩) 사람이 벽을 뚫지 않게 시간을 자릅니다.
         const float StepTime{std::min(DeltaTime, 1.0f / 20.0f)};
 
-        Engine::FCrowdContext Context{mAgents, *mGround, mSettings, mNeighbors, mStats, mRandom, mSpawnCells, mPendingSpawn, mSpawnHeading, StepTime, mChangedCells};
-
         using FClock = std::chrono::steady_clock;
         const auto FrameStart{FClock::now()};
 
-        for (std::size_t Index{}; Index < mProcessors.size(); ++Index) {
+        // 1단계 Spawn은 요청(스포너)마다 따로 돌립니다. 요청마다 생성 칸, 남은 인원, 처음 진행 방향이 다르기 때문입니다.
+        // 한 프레임 생성 상한(mSpawnPerFrame)은 요청마다 적용됩니다.
+        {
+            const auto StepStart{FClock::now()};
+
+            for (FSpawnRequest& Request : mSpawnRequests) {
+                if (Request.mPending == 0 || Request.mCells.empty()) {
+                    continue;
+                }
+
+                Engine::FCrowdContext SpawnContext{mAgents, *mGround, mSettings, mNeighbors, mStats, mRandom, Request.mCells, Request.mPending, Request.mHeading, StepTime, mChangedCells};
+                mProcessors[0]->Execute(SpawnContext);
+            }
+
+            // 다 만든 요청은 지웁니다. 아직 칸을 못 고른(격자 준비 전) 요청은 남깁니다.
+            mSpawnRequests.erase(std::remove_if(mSpawnRequests.begin(), mSpawnRequests.end(), [](const FSpawnRequest& Request) {
+                return Request.mResolved && Request.mPending == 0;
+            }), mSpawnRequests.end());
+
+            const double Milliseconds{std::chrono::duration<double, std::milli>(FClock::now() - StepStart).count()};
+            mProcessorMilliseconds[0] = mProcessorMilliseconds[0] * 0.9 + Milliseconds * 0.1;
+        }
+
+        // 나머지 단계는 생성 정보가 필요 없으므로 빈 값을 넘깁니다.
+        const Core::TArray<Engine::FCrowdCell> NoSpawnCells{};
+        Uint32 NoPendingSpawn{};
+        Engine::FCrowdContext Context{mAgents, *mGround, mSettings, mNeighbors, mStats, mRandom, NoSpawnCells, NoPendingSpawn, Engine::ECrowdHeading::North, StepTime, mChangedCells};
+
+        for (std::size_t Index{1}; Index < mProcessors.size(); ++Index) {
             const auto StepStart{FClock::now()};
             mProcessors[Index]->Execute(Context);
             const double Milliseconds{std::chrono::duration<double, std::milli>(FClock::now() - StepStart).count()};
@@ -135,18 +205,6 @@ namespace Engine {
 
     bool FCrowdSimulation::IsRunning() const {
         return mGround != nullptr;
-    }
-
-    Uint32 FCrowdSimulation::CountAgentsInCell(Int32 X, Int32 Y) const {
-        Uint32 Count{};
-
-        for (Uint32 Index{}; Index < mAgents.Num(); ++Index) {
-            if (mAgents.mCellX[Index] == X && mAgents.mCellY[Index] == Y && mAgents.mState[Index] != Engine::ECrowdAgentState::Fall) {
-                ++Count;
-            }
-        }
-
-        return Count;
     }
 
     void FCrowdSimulation::NotifyCellChanged(const Engine::FCrowdCell& Cell) {
@@ -184,7 +242,8 @@ namespace Engine {
         char Buffer[96]{};
         std::snprintf(Buffer, sizeof(Buffer), "%.3f ms", mTotalMilliseconds);
 
-        Core::FString Text{"crowd: " + std::to_string(mAgents.Num()) + " agents (" + std::to_string(mPendingSpawn) + " pending), arrived " + std::to_string(mStats.mArrived) + ", fell " + std::to_string(mStats.mFell) + ", boxes " + std::to_string(mBoxes.Num()) + ", bat " + std::to_string(mBat.Num()) + ", update " + Buffer + " ["};
+        Core::FString Text{"crowd: " + std::to_string(mAgents.Num()) + " agents (" + std::to_string(GetPendingSpawn()) + " pending), arrived " + std::to_string(mStats.mArrived) + ", fell " + std::to_string(mStats.mFell) + ", boxes " + std::to_string(mBoxes.Num()) + ", bat " + std::to_string(mBat.Num()) + ", update " + Buffer + " ["};
+
 
         for (std::size_t Index{}; Index < mProcessors.size(); ++Index) {
             std::snprintf(Buffer, sizeof(Buffer), "%s%s %.3f", Index == 0 ? "" : ", ", mProcessors[Index]->GetName(), mProcessorMilliseconds[Index]);
