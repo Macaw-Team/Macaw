@@ -30,7 +30,8 @@ namespace Engine {
     /**
      * @brief AEscapeGrid를 군중의 질문 창구(ICrowdGround)로 바꿔 주는 어댑터입니다.
      * @details 군중 본체는 그대로 두고, 이 클래스만 격자 액터를 압니다.
-     *          - 칸·높이·걸을 수 있는지: 격자의 WorldToCell, GetFloorHeight를 그대로 씁니다. 층이 겹쳐도 발 높이로 가립니다.
+     *          - 칸·높이·걸을 수 있는지: 격자의 WorldToCell, GetFloorHeight와 같은 계산을 구운 칸 표(mCells)로 합니다. 층이 겹쳐도 발 높이로 가립니다.
+     *            5000명이 프레임마다 여러 번 묻는 질문이라, 격자 함수를 여러 번 부르는 대신 배열 하나에서 꺼냅니다.
      *          - 막힌 변: 격자의 QueryNeighborhood가 "벽"이라고 답한 이웃 쪽 변입니다. 계단 옆면도 벽으로 옵니다.
      *            벽은 게임 중에 바뀌지 않으므로 격자가 칸을 다 만든 뒤 한 번 구워 둡니다.
      *          - 명령: 플레이어가 놓은 명령은 매번 격자에서 읽습니다. 게임 중에 놓고 지우는 것이 바로 보입니다.
@@ -66,6 +67,13 @@ namespace Engine {
         Uint8 GetBlockedEdges(const Engine::FCrowdCell& Cell) const override;
         Engine::FCrowdCellInfo GetCellInfo(const Engine::FCrowdCell& Cell, Engine::ECrowdHeading Heading) const override;
         Core::TArray<Engine::FCrowdCell> GetSpawnCells() const override;
+
+        /**
+         * @brief 스포너 하나의 생성 칸 목록입니다. 스포너가 여러 개면 스포너마다 부릅니다.
+         * @param[in] Location 스포너 위치입니다. 바닥보다 떠 있으면 아래로 내려가며 처음 만나는 바닥 칸을 씁니다.
+         * @param[in] Radius 생성 칸을 고르는 수평 반경(m)입니다. 0이면 스포너가 선 칸만 씁니다.
+         */
+        Core::TArray<Engine::FCrowdCell> GetSpawnCellsAt(const FVector& Location, float Radius) const;
         float GetLowestHeight() const override;
 
         /**
@@ -101,6 +109,9 @@ namespace Engine {
         /** @brief 칸에서 Direction 쪽으로 한 칸 간 뒤에도 같은 방향으로 길이 이어지는지 봅니다. 벽 자동 꺾기에서 막다른 쪽을 피할 때 씁니다. */
         bool GoesOn(const Engine::FCrowdCell& Cell, Engine::ECrowdHeading Direction) const;
 
+        /** @brief Side 쪽 옆 칸의 뒤(Heading 반대) 변이 열려 있고 그 뒤 칸이 걸을 수 있는지 봅니다. 넓은 곳의 벽과 통로 모퉁이·T자 길을 가를 때 씁니다. */
+        bool IsOpenBehind(const Engine::FCrowdCell& Cell, Engine::ECrowdHeading Side, Engine::ECrowdHeading Heading) const;
+
         /**
          * @brief 2칸 폭 이상 길의 모퉁이에서 안쪽 차선이 한 칸 먼저 꺾을 방향을 찾습니다.
          * @details 벽 자동 꺾기는 앞 변이 벽인 칸에서만 일어나서, 2칸 폭 길에서는 안쪽 차선도 바깥 칸까지 가서 꺾고
@@ -110,8 +121,36 @@ namespace Engine {
          */
         bool FindEarlyTurn(const Engine::FCrowdCell& Cell, Engine::ECrowdHeading Heading, Engine::ECrowdHeading& OutDirection) const;
 
-        /** @brief 막힌 변과 출구 표를 굽습니다. */
+        /** @brief 막힌 변, 출구, 바닥 모양 표를 굽습니다. */
         void Prepare(const Core::TArray<Engine::FCrowdGoalBox>& Goals);
+
+        /**
+         * @brief 칸 하나를 구워 둔 값입니다. 군중이 매 프레임 묻는 칸 찾기·바닥 높이·걸을 수 있는지에 필요한 것만 담습니다.
+         * @details 바닥 모양(걸을 수 있음, 높이, 계단, 컨베이어)은 격자가 BeginPlay에서 만든 뒤 게임 중에 바뀌지 않으므로 한 번 굽습니다.
+         *          명령은 게임 중에 바뀌므로 담지 않고, 칸에 들어설 때 격자에서 읽습니다(GetCellInfo).
+         */
+        struct FCellData {
+            float mHeight{};       ///< 걸을 수 있으면 칸 중심 바닥 높이, 아니면 층 바닥 높이
+            float mRise{};         ///< 계단이 칸 한 변을 지나며 오르는 높이(m)
+            float mRiseX{};        ///< 계단이 올라가는 방향 X (격자 기준)
+            float mRiseY{};        ///< 계단이 올라가는 방향 Y (격자 기준)
+            float mFlowX{};        ///< 컨베이어 흐름 X(m/s)
+            float mFlowY{};        ///< 컨베이어 흐름 Y(m/s)
+            bool mSolid{};         ///< 지형이 칸을 채움
+            bool mWalkable{};      ///< 디딜 바닥이 있음
+            bool mStairs{};        ///< 격자가 본 계단. 바닥 높이 계산에 씁니다
+            bool mCrowdStairs{};   ///< 군중이 쓰는 계단 표시. 올라가는 방향이 동서남북 중 하나일 때만 true
+            Engine::ECrowdHeading mRiseHeading{Engine::ECrowdHeading::North}; ///< mCrowdStairs일 때 올라가는 방향
+        };
+
+        /** @brief 구운 칸입니다. 격자 밖이면 nullptr입니다. */
+        const FCellData* GetCellData(const Engine::FEscapeCellIndex& Index) const;
+
+        /** @brief 칸의 층 바닥 높이입니다. 격자의 GetLayerBottom과 같은 계산입니다. */
+        float GetLayerBottom(Int32 Z) const;
+
+        /** @brief 칸 안 (X, Y)의 바닥 높이입니다. 격자의 GetFloorHeight와 같은 계산을 구운 표로 합니다. */
+        float GetFloorHeight(const Engine::FEscapeCellIndex& Index, float X, float Y) const;
 
     private:
         const Engine::AEscapeGrid* mGrid{};     ///< 이번 프레임의 격자. 표를 구운 격자와 같아야 준비된 것입니다
@@ -126,6 +165,12 @@ namespace Engine {
         Uint32 mExitCount{};                    ///< 출구 칸 수
         Core::TArray<Uint8> mBlocked{};         ///< 칸마다 벽으로 막힌 변 비트 (CrowdEdge)
         Core::TArray<Uint8> mExit{};            ///< 칸마다 출구인지
+        Core::TArray<FCellData> mCells{};       ///< 칸마다 구운 바닥 모양 (칸 찾기·높이를 격자에 묻지 않고 여기서 답합니다)
+        float mOriginX{};                       ///< 구울 때의 격자 원점 X
+        float mOriginY{};                       ///< 구울 때의 격자 원점 Y
+        float mOriginZ{};                       ///< 구울 때의 격자 원점 Z
+        float mCellSize{1.0f};                  ///< 구울 때의 칸 한 변(m)
+        float mLayerHeight{1.0f};               ///< 구울 때의 층 높이(m)
     };
 
 }

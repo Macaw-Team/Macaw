@@ -59,12 +59,19 @@ namespace Engine {
     void ACrowdSpawner::BeginPlay() {
         Engine::AActor::BeginPlay();
 
+        // 이벤트로 만드는 스포너는 여기서 아무것도 하지 않습니다.
+        if (mSpawnOnBeginPlay) {
+            SpawnCrowd();
+        }
+    }
+
+    bool ACrowdSpawner::SpawnCrowd() {
         Engine::UWorld* World{GetWorld()};
         Engine::UCrowdSubsystem* Crowd{World != nullptr ? World->GetSubsystem<Engine::UCrowdSubsystem>() : nullptr};
 
         if (Crowd == nullptr) {
             UE_LOG(LogTemp, Warning, "CrowdSpawner: crowd subsystem is unavailable.");
-            return;
+            return false;
         }
 
         const Engine::ECrowdHeading Heading{HeadingFromForward(GetActorTransform().mRotation.ForwardVector())};
@@ -73,18 +80,22 @@ namespace Engine {
 
         if (Engine::AEscapeGrid::Find(World) == nullptr) {
             UE_LOG(LogTemp, Warning, "CrowdSpawner: no AEscapeGrid in this map. Place an escape grid actor to run the crowd.");
-            return;
+            return false;
         }
 
-        // 디테일 패널에서 고친 조정 변수를 넘깁니다. Start()는 이 값으로 인원 상한 등을 정하므로 먼저 넘깁니다.
-        Crowd->GetSettings() = mSettings;
+        // 디테일 패널에서 고친 조정 변수를 넘깁니다. 군중을 처음 만드는 스포너의 값만 씁니다.
+        // 이미 돌고 있는 군중의 값을 뒤 스포너가 덮으면 먼저 나온 사람들의 움직임이 갑자기 바뀌기 때문입니다.
+        if (!Crowd->IsRunning()) {
+            Crowd->GetSettings() = mSettings;
+        }
 
-        if (!Crowd->Start(GetActorLocation(), mSpawnRadius, Count, Heading, Message)) {
+        if (!Crowd->AddSpawn(GetActorLocation(), mSpawnRadius, Count, Heading, Message)) {
             UE_LOG(LogTemp, Warning, "CrowdSpawner: {}", Message);
-            return;
+            return false;
         }
 
         UE_LOG(LogTemp, Log, "CrowdSpawner: {}", Message);
+        return true;
     }
 
     Int32 ACrowdSpawner::GetCount() const {

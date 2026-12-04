@@ -17,7 +17,8 @@ namespace Engine {
      * @brief 군중 움직임의 조정 변수입니다. 값은 코드에 박지 않고 여기서 바꿉니다.
      * @details 리플렉션 구조체라 ACrowdSpawner의 디테일 패널에서 바로 고치고 맵에 저장할 수 있습니다.
      *          스포너가 플레이를 시작할 때 이 값을 군중 서브시스템에 넘깁니다.
-     * @note 기본값은 박스 테스트용 초안입니다. 플레이하면서 맞춥니다.
+     * @note 기본값은 걷기 3 m/s 기준입니다. 걷기 속도를 k배로 바꾸면 초당 값(TurnRateDegrees, MaxPushSpeed, PushStrength)도 k배로 바꾸고,
+     *       길이(m)와 비율 값은 그대로 둡니다. 그러면 같은 길을 k배 빠르게 걸어 모퉁이 전후 밀도가 그대로 유지됩니다.
      */
     USTRUCT()
     struct FCrowdSettings {
@@ -37,7 +38,7 @@ namespace Engine {
 
         // 걷기 속도(m/s)
         UPROPERTY(Edit, Serialize, Category = "Crowd Walk")
-        float mWalkSpeed{1.4f};
+        float mWalkSpeed{3.0f};
 
         // 사람마다 걷기 속도를 이 비율만큼 다르게 줍니다
         UPROPERTY(Edit, Serialize, Category = "Crowd Walk")
@@ -53,7 +54,7 @@ namespace Engine {
 
         // 회전 속도 상한(도/초). 꺾을 때 곡선을 만듭니다. 곡선 반지름 = 걷기 속도 ÷ 회전 속도
         UPROPERTY(Edit, Serialize, Category = "Crowd Turn")
-        float mTurnRateDegrees{110.0f};
+        float mTurnRateDegrees{236.0f};
 
         // 사람마다 회전 속도를 이 비율만큼 다르게 줍니다. 모두 같은 곡선을 그리지 않게 합니다
         UPROPERTY(Edit, Serialize, Category = "Crowd Turn")
@@ -77,11 +78,11 @@ namespace Engine {
 
         // 겹친 거리 1m당 밀어내는 속도(1/s)
         UPROPERTY(Edit, Serialize, Category = "Crowd Spacing")
-        float mPushStrength{4.0f};
+        float mPushStrength{8.6f};
 
         // 밀어내는 속도의 상한(m/s)
         UPROPERTY(Edit, Serialize, Category = "Crowd Spacing")
-        float mMaxPushSpeed{2.0f};
+        float mMaxPushSpeed{4.3f};
 
         // 앞사람을 보고 감속하기 시작하는 거리(m)
         UPROPERTY(Edit, Serialize, Category = "Crowd Spacing")
@@ -98,6 +99,10 @@ namespace Engine {
         // 이웃에게 밀려서도 가장자리 밖으로 떨어질 수 있는지. 끄면 스스로 걸어 나갈 때만 떨어집니다
         UPROPERTY(Edit, Serialize, Category = "Crowd Spacing")
         bool mAllowPushOffEdges{false};
+
+        // 앞이 막힌(막힘 대기) 사람이 덜 붐비는 옆으로 비켜서는 속도(m/s). 넓은 곳에서 벽 앞에 부채꼴로 쌓이게 합니다. 0이면 비키지 않습니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Spacing")
+        float mSidestepSpeed{1.5f};
 
         // 낙하·점프 중력(m/s²)
         UPROPERTY(Edit, Serialize, Category = "Crowd Fall")

@@ -196,7 +196,7 @@ namespace Engine {
         // 명령은 칸에 들어설 때 한 번만 받으므로, 칸 정보가 바뀐 칸에 이미 들어와 있는 사람은 바뀐 것을 모릅니다.
         // 회피용 이웃 격자(이번 Tick의 Grid 단계에서 막 만든 것)로 그 칸 둘레의 사람만 꺼내, 마지막으로 들어선 칸이 그 칸인 사람의
         // 대기 중인 회전·점프를 버리고 칸 층 번호를 비웁니다. 그러면 아래 반복에서 "칸에 들어섬"으로 보고 바뀐 명령을 새로 받습니다.
-        // 층 번호만 비우는 것은 X·Y를 남겨 스위치 인원(CountAgentsInCell)이 한 프레임도 비지 않게 하려는 것입니다.
+        // 칸 번호 셋 중 층 번호만 비워도 다음 비교에서 칸이 바뀐 것으로 잡힙니다.
         // 지난 State 단계 뒤로 한 번 움직였으므로 칸 경계 밖으로 살짝 나간 사람도 잡도록 범위를 넓혀 찾고, 칸 번호로 거릅니다.
         // 점프·낙하 중인 사람은 이웃 격자에 없지만, 내려앉으며 칸에 새로 들어서므로 그때 바뀐 정보를 받습니다.
         constexpr float ChangedCellMargin{1.0f};
@@ -382,10 +382,15 @@ namespace Engine {
             const float Y{Agents.mPosY[Index]};
             const float ForwardX{std::cos(Agents.mYaw[Index])};
             const float ForwardY{std::sin(Agents.mYaw[Index])};
+            // 바라보는 방향의 오른쪽. 왼손 좌표계에서 동(+X)의 오른쪽은 북(+Y)입니다.
+            const float RightX{-ForwardY};
+            const float RightY{ForwardX};
             float PushX{};
             float PushY{};
             float NearestAhead{LookAhead};
             Uint32 Checked{};
+            Uint32 RightCount{};   // 오른쪽에 있는 가까운 이웃 수 (옆걸음 방향 고르기용)
+            Uint32 LeftCount{};
 
             Context.mNeighbors.ForEachNear(X, Y, [&](Uint32 Other) {
                 // 공중에 있는 사람(점프·낙하)은 땅 위 사람을 밀지도 막지도 않습니다.
@@ -418,6 +423,15 @@ namespace Engine {
                     if (-(OffsetX * ForwardX + OffsetY * ForwardY) > AheadCosine) {
                         NearestAhead = std::min(NearestAhead, Distance);
                     }
+
+                    // 이웃이 내 오른쪽/왼쪽 어디에 있나. 거의 정면·정후면(옆 성분 0.1 미만)은 세지 않습니다.
+                    const float Lateral{-(OffsetX * RightX + OffsetY * RightY)};
+
+                    if (Lateral > 0.1f) {
+                        ++RightCount;
+                    } else if (Lateral < -0.1f) {
+                        ++LeftCount;
+                    }
                 }
 
                 // 개인 공간보다 가까우면 겹친 만큼 밀어냅니다.
@@ -430,6 +444,29 @@ namespace Engine {
                 return Checked < Settings.mMaxNeighbors;
             });
 
+            // 앞 변이 벽이면 벽도 앞사람처럼 봅니다. 몸이 벽에 닿으면 속도 비율이 0이 되어 막힘 대기가 됩니다.
+            // 꺾기를 기다리는 사람은 빼서, 모퉁이 바깥 차선이 벽 가까이에서 꺾을 때 느려지지 않게 합니다.
+            if (Agents.mHasPendingTurn[Index] == 0) {
+                const Engine::FCrowdCell Cell{Context.mGround.FindCell(X, Y, Agents.mPosZ[Index])};
+                const Engine::ECrowdHeading Heading{Agents.mHeading[Index]};
+
+                if (Cell.mExists && (Context.mGround.GetBlockedEdges(Cell) & CrowdHeading::Edge(Heading)) != 0) {
+                    const float Along{(X - Cell.mCenterX) * CrowdHeading::DirX(Heading) + (Y - Cell.mCenterY) * CrowdHeading::DirY(Heading)};
+                    const float WallGap{Cell.mHalfSize - Settings.mAgentRadius - Along};
+                    NearestAhead = std::min(NearestAhead, MinDistance + std::max(WallGap, 0.0f));
+                }
+            }
+
+            const float SpeedScale{std::clamp((NearestAhead - MinDistance) / (LookAhead - MinDistance), 0.0f, 1.0f)};
+
+            // 옆걸음: 앞이 막힌 사람은 덜 붐비는 옆으로 비켜섭니다. 그래서 넓은 곳의 벽 앞에서 한 줄로 늘어서지 않고 부채꼴로 퍼집니다.
+            // 양옆 수가 같으면 비키지 않습니다. 가장자리 밖으로 비키는 것은 밀어내기와 같이 ApplyMovement가 막습니다.
+            if (Settings.mSidestepSpeed > 0.0f && SpeedScale < Settings.mBlockedThreshold && RightCount != LeftCount) {
+                const float Side{RightCount < LeftCount ? 1.0f : -1.0f};
+                PushX += RightX * Side * Settings.mSidestepSpeed;
+                PushY += RightY * Side * Settings.mSidestepSpeed;
+            }
+
             const float PushLength{std::sqrt(PushX * PushX + PushY * PushY)};
 
             if (PushLength > Settings.mMaxPushSpeed) {
@@ -439,7 +476,7 @@ namespace Engine {
 
             Agents.mForceX[Index] = PushX;
             Agents.mForceY[Index] = PushY;
-            Agents.mSpeedScale[Index] = std::clamp((NearestAhead - MinDistance) / (LookAhead - MinDistance), 0.0f, 1.0f);
+            Agents.mSpeedScale[Index] = SpeedScale;
         }
     }
 
@@ -520,11 +557,16 @@ namespace Engine {
             const float X{Agents.mPosX[Index]};
             const float Y{Agents.mPosY[Index]};
             const float Z{Agents.mPosZ[Index]};
-            float NextX{X + Agents.mVelX[Index] * DeltaTime};
-            float NextY{Y + Agents.mVelY[Index] * DeltaTime};
 
             // 질문 ④: 지금 칸의 막힌 변 너머로는 못 갑니다. 그 축만 막혀서 벽을 따라 미끄러집니다.
             const Engine::FCrowdCell Cell{Ground.FindCell(X, Y, Z)};
+
+            // 컨베이어: 발밑 칸의 흐름 속도를 걸음 속도에 더해 옮깁니다. 진행 방향(mHeading)과 걸음은 그대로라 벨트 위에서도 걷던 방향으로 걷고,
+            // 벨트가 몸을 실어 나릅니다. 서 있는(Blocked) 사람도 실려 갑니다. 흐름 때문에 가장자리 밖으로 나가면 떨어집니다.
+            const float FlowX{Cell.mFlowX};
+            const float FlowY{Cell.mFlowY};
+            float NextX{X + (Agents.mVelX[Index] + FlowX) * DeltaTime};
+            float NextY{Y + (Agents.mVelY[Index] + FlowY) * DeltaTime};
             const Uint8 Blocked{Ground.GetBlockedEdges(Cell)};
             const float Margin{Cell.mHalfSize - Settings.mAgentRadius};
 
@@ -554,8 +596,8 @@ namespace Engine {
             // 이웃에게 밀려 가장자리 밖으로 나가게 되면, 미는 성분을 빼고 걸음만으로 다시 옮깁니다.
             // 스스로 걸어 나가는 사람은 그대로 떨어집니다.
             if (!Settings.mAllowPushOffEdges && !Ground.IsWalkable(NextX, NextY, Z)) {
-                const float WalkX{X + (Agents.mVelX[Index] - Agents.mForceX[Index]) * DeltaTime};
-                const float WalkY{Y + (Agents.mVelY[Index] - Agents.mForceY[Index]) * DeltaTime};
+                const float WalkX{X + (Agents.mVelX[Index] - Agents.mForceX[Index] + FlowX) * DeltaTime};
+                const float WalkY{Y + (Agents.mVelY[Index] - Agents.mForceY[Index] + FlowY) * DeltaTime};
 
                 if (Ground.IsWalkable(WalkX, WalkY, Z)) {
                     NextX = WalkX;
