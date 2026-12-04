@@ -1,0 +1,28 @@
+{
+    "Version": 1,
+    "MeshPath": "Characters/SK_AdultMale_Regular_Pants/SK_AdultMale_Regular_Pants.masset",
+    "SkeletonPath": "Characters/SK_AdultMale_Regular_Pants/SK_AdultMale_Regular_Pants_Skeleton.masset",
+    "BoneCount": 18,
+    "Width": 54,
+    "Height": 148,
+    "Clips": [
+        {
+            "Name": "Idle",
+            "AnimationPath": "Characters/SK_AdultMale_Regular_Pants/Animations/SK_AdultMale_Regular_Pants_Anim_Idle.masset",
+            "StartRow": 0,
+            "FrameCount": 119,
+            "FrameRate": 30.0,
+            "Looping": true,
+            "NativeSpeed": 0.0
+        },
+        {
+            "Name": "Walk",
+            "AnimationPath": "Characters/SK_AdultMale_Regular_Pants/Animations/SK_AdultMale_Regular_Pants_Anim_Walk.masset",
+            "StartRow": 119,
+            "FrameCount": 29,
+            "FrameRate": 30.0,
+            "Looping": true,
+            "NativeSpeed": 0.0
+        }
+    ]
+}
