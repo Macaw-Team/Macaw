@@ -14,6 +14,11 @@ namespace Engine {
 	namespace {
 		// 일시정지 메뉴를 클리어 배너(900)와 스테이지 클리어의 레벨 선택 오버레이(1000)보다 위에 둔다
 		constexpr Int32 PauseMenuZOrder{1100};
+
+		// 화면 전환이 끝난 뒤 명령 목록이 내려오기까지의 시간(초)
+		constexpr float CommandListIntroDelaySeconds{0.3f};
+		// 명령 목록이 출발한 뒤 조작법 띠가 출발하기까지의 간격(초)
+		constexpr float ControlsBarIntroGapSeconds{0.25f};
 	}
 
 	AGameplayHUD::AGameplayHUD() {
@@ -27,10 +32,14 @@ namespace Engine {
 		Engine::AGameHUD::BeginPlay();
 
 		if (Engine::UControlsBarWidget* ControlsBar{CreateAndAddWidget<Engine::UControlsBarWidget>()}) {
+			ControlsBar->SetIntroDelay(CommandListIntroDelaySeconds + ControlsBarIntroGapSeconds);
 			mControlsBar = CoreUObject::MakeObjectRef(ControlsBar);
 		}
 
-		CreateAndAddWidget<Engine::UCommandSelectorWidget>();
+		if (Engine::UCommandSelectorWidget* CommandList{CreateAndAddWidget<Engine::UCommandSelectorWidget>()}) {
+			CommandList->SetIntroDelay(CommandListIntroDelaySeconds);
+			mCommandList = CoreUObject::MakeObjectRef(CommandList);
+		}
 
 		// 처음에는 숨겨 두고 Esc로 띄운다
 		if (Engine::UPauseMenuWidget* PauseMenu{CreateAndAddWidget<Engine::UPauseMenuWidget>(PauseMenuZOrder)}) {
@@ -41,10 +50,26 @@ namespace Engine {
 	void AGameplayHUD::Tick(float DeltaTime) {
 		Engine::AGameHUD::Tick(DeltaTime);
 
-		HandleControlsBarTestInput();
+		HandleCommandListTestInput();
 		UpdateStageClearPrompt();
 		UpdateLevelSelectPrompt();
+		UpdateCommandList();
 		HandlePauseInput();
+	}
+
+	void AGameplayHUD::UpdateCommandList() {
+		Engine::UCommandSelectorWidget* CommandList{mCommandList.Get()};
+		const Engine::UPauseMenuWidget* PauseMenu{mPauseMenu.Get()};
+		const Engine::UStageClearSubsystem* StageClear{GetStageClear()};
+
+		if (CommandList == nullptr) {
+			return;
+		}
+
+		const bool StageClearActive{StageClear != nullptr && StageClear->IsStageClearActive()};
+		const bool LevelSelectOpen{PauseMenu != nullptr && PauseMenu->IsLevelSelectOpen()};
+
+		CommandList->SetShouldShow(!mCommandListToggledOff && !StageClearActive && !LevelSelectOpen);
 	}
 
 	void AGameplayHUD::UpdateLevelSelectPrompt() {
@@ -115,24 +140,23 @@ namespace Engine {
 		return World != nullptr ? World->GetSubsystem<Engine::UStageClearSubsystem>() : nullptr;
 	}
 
-	void AGameplayHUD::HandleControlsBarTestInput() {
-		Engine::UControlsBarWidget* ControlsBar{mControlsBar.Get()};
+	void AGameplayHUD::HandleCommandListTestInput() {
 		const Engine::UPauseMenuWidget* PauseMenu{mPauseMenu.Get()};
 		const Engine::UWorld* World{GetWorld()};
 		const Core::FInput* Input{World != nullptr ? World->GetFrameInput() : nullptr};
 
 		const Engine::UStageClearSubsystem* StageClear{GetStageClear()};
 
-		// 클리어 중에는 띠를 클리어 안내가 다룬다
+		// 클리어 중에는 목록이 숨어 있으므로 토글하지 않는다
 		if (StageClear != nullptr && StageClear->IsStageClearActive()) {
 			return;
 		}
 
-		if (ControlsBar == nullptr || (PauseMenu != nullptr && PauseMenu->IsOpen()) || Input == nullptr || !Input->WasPressed(Core::EKey::F7, Core::EInputRoute::Game)) {
+		if ((PauseMenu != nullptr && PauseMenu->IsOpen()) || Input == nullptr || !Input->WasPressed(Core::EKey::F7, Core::EInputRoute::Game)) {
 			return;
 		}
 
-		ControlsBar->ToggleSlide();
+		mCommandListToggledOff = !mCommandListToggledOff;
 	}
 
 	void AGameplayHUD::HandlePauseInput() {

@@ -54,7 +54,6 @@ namespace Engine {
 		// 띠를 지금 위치에서 올리거나 내린다. 시작 연출을 기다리는 중이면 기다림은 취소한다
 		void SlideIn();
 		void SlideOut();
-		void ToggleSlide();
 		// 다 내려가 화면에 보이지 않고 올라올 예정도 아닌지(시작 연출 대기 중 포함)
 		bool IsSlidDown() const;
 		// 올라와 있거나 올라오는 중, 또는 시작 연출을 기다리는 중인지

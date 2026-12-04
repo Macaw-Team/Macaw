@@ -210,11 +210,6 @@ namespace Engine {
 		BeginSlide(false);
 	}
 
-	void UControlsBarWidget::ToggleSlide() {
-		// 시작 연출을 기다리는 중에는 올라올 예정이므로 내리는 쪽으로 뒤집는다
-		BeginSlide(!(mShowTarget || mIntroPending));
-	}
-
 	bool UControlsBarWidget::IsSlidDown() const {
 		return !mShowTarget && mShownAmount <= 0.0f;
 	}

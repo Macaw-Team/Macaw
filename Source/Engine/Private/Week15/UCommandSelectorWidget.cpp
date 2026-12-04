@@ -9,6 +9,8 @@
 #include "Engine/AHUD.h"
 #include "Engine/APlayerController.h"
 #include "Engine/GameLogic/AEscapeCharacter.h"
+#include "Engine/Subsystem/UScreenTransitionSubsystem.h"
+#include "Engine/UGameInstance.h"
 #include "Engine/UI/UCanvasPanel.h"
 #include "Engine/UI/UImage.h"
 #include "Engine/UI/UTextBlock.h"
@@ -41,6 +43,16 @@ namespace Engine {
 		constexpr float LabelWidth{170.0f};
 		constexpr float LabelHeight{33.0f};
 
+		// 목록이 내려오는/올라가는 시간(초)
+		constexpr float SlideInSeconds{0.5f};
+		constexpr float SlideOutSeconds{0.35f};
+		// 첫 프레임처럼 긴 프레임이 연출을 건너뛰지 않게 한 프레임 시간을 제한한다
+		constexpr float MaxStepSeconds{1.0f / 30.0f};
+		// 내려올 때 제자리를 지나쳤다 돌아오는 정도(ease-out back 계수, 약 10% 지나친다)
+		constexpr float Overshoot{1.70158f};
+		// 다 숨었을 때 위로 밀어 올리는 거리(px): 화면 위 끝에서 이름 아래 끝까지
+		constexpr float HideDistance{TopMargin + SelectedIconSize + LabelGap + LabelHeight};
+
 		const FVector4 IconColor{1.0f, 1.0f, 1.0f, 1.0f};
 		const FVector4 LabelColor{1.0f, 1.0f, 1.0f, 1.0f};
 
@@ -63,6 +75,12 @@ namespace Engine {
 
 			return 1.0f - Inverse * Inverse * Inverse;
 		}
+
+		float EaseOutBack(float Alpha) {
+			const float Shifted{std::clamp(Alpha, 0.0f, 1.0f) - 1.0f};
+
+			return 1.0f + (Overshoot + 1.0f) * Shifted * Shifted * Shifted + Overshoot * Shifted * Shifted;
+		}
 	}
 
 	UCommandSelectorWidget::UCommandSelectorWidget() = default;
@@ -84,7 +102,53 @@ namespace Engine {
 		Engine::UUserWidget::NativeTick(DeltaTime);
 
 		UpdateSelection(FindSelectedCommand(), DeltaTime);
+		UpdateSlide(DeltaTime);
 		ApplyLayout();
+	}
+
+	void UCommandSelectorWidget::SetShouldShow(bool ShouldShow) {
+		mShouldShow = ShouldShow;
+	}
+
+	void UCommandSelectorWidget::SetIntroDelay(float Seconds) {
+		mIntroDelay = std::isfinite(Seconds) ? std::max(Seconds, 0.0f) : 0.0f;
+	}
+
+	void UCommandSelectorWidget::UpdateSlide(float DeltaTime) {
+		const float Step{std::isfinite(DeltaTime) ? std::clamp(DeltaTime, 0.0f, MaxStepSeconds) : 0.0f};
+
+		if (mIntroPending) {
+			if (!IsScreenTransitioning()) {
+				mIntroWaited += Step;
+				mIntroPending = mIntroWaited < mIntroDelay;
+			}
+
+			return;
+		}
+
+		if (mShowTarget != mShouldShow) {
+			mShowTarget = mShouldShow;
+			mStartAmount = mShownAmount;
+			mSlideElapsed = 0.0f;
+		}
+
+		mSlideElapsed += Step;
+
+		const float Duration{mShowTarget ? SlideInSeconds : SlideOutSeconds};
+		const float Alpha{std::clamp(mSlideElapsed / Duration, 0.0f, 1.0f)};
+		// 내려올 때는 ease-out back, 올라갈 때는 ease-in cubic
+		const float Eased{mShowTarget ? EaseOutBack(Alpha) : Alpha * Alpha * Alpha};
+
+		mShownAmount = std::lerp(mStartAmount, mShowTarget ? 1.0f : 0.0f, Eased);
+	}
+
+	bool UCommandSelectorWidget::IsScreenTransitioning() const {
+		const Engine::AHUD* Hud{GetOwningHUD()};
+		const Engine::UWorld* World{Hud != nullptr ? Hud->GetWorld() : nullptr};
+		const Engine::UGameInstance* GameInstance{World != nullptr ? World->GetGameInstance() : nullptr};
+		const Engine::UScreenTransitionSubsystem* ScreenTransition{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UScreenTransitionSubsystem>() : nullptr};
+
+		return ScreenTransition != nullptr && ScreenTransition->IsTransitioning();
 	}
 
 	void UCommandSelectorWidget::BuildWidgetTree() {
@@ -184,9 +248,11 @@ namespace Engine {
 
 		mRootCanvas->SetVisibility(mSelected != Engine::EEscapeCommand::None ? Engine::ESlateVisibility::HitTestInvisible : Engine::ESlateVisibility::Collapsed);
 
+		// 다 올라가면 화면 밖에 있다
+		const float SlideOffset{(mShownAmount - 1.0f) * HideDistance};
 		// 모든 아이콘은 크기가 변해도 같은 가로선을 중심으로 한다
-		const float IconCenterY{TopMargin + SelectedIconSize * 0.5f};
-		const float LabelTop{TopMargin + SelectedIconSize + LabelGap};
+		const float IconCenterY{TopMargin + SelectedIconSize * 0.5f + SlideOffset};
+		const float LabelTop{TopMargin + SelectedIconSize + LabelGap + SlideOffset};
 
 		for (Int32 Index{}; Index < EntryCount; ++Index) {
 			// 위치는 화면 위 가운데를 원점으로 한 px 값. 전환 중에도 항목은 좌우로 움직이지 않는다
