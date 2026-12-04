@@ -21,6 +21,7 @@ namespace Engine {
 	// 게임 중 Esc로 띄우는 일시정지 메뉴
 	// 화면을 흐리고 왼쪽 위에 버튼을 위에서부터 차례로 왼쪽에서 밀어 넣는다
 	// Open이 월드를 일시정지하고, 닫는 연출(등장 연출 역재생)이 끝나면 일시정지를 푼다
+	// 스테이지 클리어 중(연출과 레벨 선택)에 뜨면 Levels 버튼을 숨긴다
 	// 열린 동안 Esc는 이 위젯이 처리한다(닫기). 레벨 선택 오버레이가 떠 있으면 그쪽이 Esc를 처리한다
 	UCLASS()
 	class UPauseMenuWidget : public Engine::UUserWidget {
@@ -33,6 +34,7 @@ namespace Engine {
 	public:
 		void NativeConstruct() override;
 		void NativeTick(float DeltaTime) override;
+		bool HandlePointerDown(const Engine::FWidgetRect& AllocatedRect, const FVector2& PointerPosition) override;
 
 		// 월드를 일시정지하고 메뉴를 등장 연출부터 보인다. 이미 떠 있으면 아무것도 하지 않는다
 		void Open();
@@ -77,6 +79,8 @@ namespace Engine {
 		void RestoreMenuIfOverlaysClosed();
 		// 버튼 묶음을 보이거나 숨긴다. 숨기면 오버레이(레벨 선택·옵션)가 떠 있는 것으로 본다
 		void SetButtonsVisible(bool Visible);
+		// 이번에 열린 메뉴에서 빼는 버튼인지
+		bool IsButtonHidden(const Engine::UButton* Button) const;
 
 		// 컨트롤러 커서를 보이고 UI 입력으로 바꾼다. 원래 값은 저장해 두었다가 RestoreController로 되돌린다
 		void TakeController();
@@ -101,6 +105,9 @@ namespace Engine {
 		Engine::UButton* mButtons[ButtonCount]{};
 		Engine::UTextBlock* mButtonLabels[ButtonCount]{};
 		Int32 mButtonsAdded{};
+		Engine::UButton* mLevelsButton{};
+		// Open 때 정한다
+		bool mHideLevelsButton{};
 
 		// 버튼별 호버 목표 상태와 0~1 전환 진행값
 		bool mHoverTargets[ButtonCount]{};

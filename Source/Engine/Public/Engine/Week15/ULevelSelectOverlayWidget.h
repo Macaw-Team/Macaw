@@ -45,6 +45,10 @@ namespace Engine {
 		// 닫으면 HUD에서 빠지지 않고 숨기만 하므로 Reopen으로 다시 띄운다
 		void SetCanClose(bool CanClose);
 
+		// 월드가 일시정지된 동안 키 입력을 무시할지 정한다(기본: 받음)
+		// 일시정지 메뉴가 위에 뜰 수 있는 오버레이에 켠다
+		void SetIgnoreInputWhilePaused(bool Ignore);
+
 		// 숨긴 오버레이를 등장 연출부터 다시 보인다
 		void Reopen();
 
@@ -114,6 +118,7 @@ namespace Engine {
 		float mContentScale{1.0f};
 
 		bool mCanClose{};
+		bool mIgnoreInputWhilePaused{};
 		// 전환을 요청한 뒤에는 입력을 더 받지 않는다
 		bool mTravelling{};
 		// 띄운 프레임의 입력(띄우게 한 클릭·키)을 확정으로 오인하지 않도록 첫 Tick은 입력을 건너뛴다

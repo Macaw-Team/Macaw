@@ -281,6 +281,10 @@ namespace Engine {
 		mCanClose = CanClose;
 	}
 
+	void ULevelSelectOverlayWidget::SetIgnoreInputWhilePaused(bool Ignore) {
+		mIgnoreInputWhilePaused = Ignore;
+	}
+
 	void ULevelSelectOverlayWidget::Reopen() {
 		if (mRootCanvas == nullptr) {
 			return;
@@ -308,7 +312,7 @@ namespace Engine {
 		const Engine::UWorld* World{Hud != nullptr ? Hud->GetWorld() : nullptr};
 		const Core::FInput* Input{World != nullptr ? World->GetFrameInput() : nullptr};
 
-		if (Input == nullptr) {
+		if (Input == nullptr || (mIgnoreInputWhilePaused && World->GetPlayState() == Engine::EWorldPlayState::Paused)) {
 			return;
 		}
 

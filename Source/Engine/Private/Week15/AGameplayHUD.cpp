@@ -12,8 +12,8 @@
 
 namespace Engine {
 	namespace {
-		// 일시정지 메뉴를 조작법 띠보다 위, 레벨 선택·스테이지 클리어 오버레이(1000)보다 아래에 둔다
-		constexpr Int32 PauseMenuZOrder{900};
+		// 일시정지 메뉴를 클리어 배너(900)와 스테이지 클리어의 레벨 선택 오버레이(1000)보다 위에 둔다
+		constexpr Int32 PauseMenuZOrder{1100};
 	}
 
 	AGameplayHUD::AGameplayHUD() {

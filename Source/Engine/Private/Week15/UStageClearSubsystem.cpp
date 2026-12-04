@@ -371,6 +371,9 @@ namespace Engine {
 		const Engine::UWorldSettings* WorldSettings{World->GetWorldSettings()};
 		Widget->SetNextLevelIndex(WorldSettings != nullptr ? Engine::Week15::FindLevelIndex(WorldSettings->GetDefaultTargetMap()) : -1);
 
+		// 위에 일시정지 메뉴가 떠 있는 동안에는 키 입력을 받지 않는다
+		Widget->SetIgnoreInputWhilePaused(true);
+
 		Engine::ULevelSelectOverlayWidget* RawWidget{Widget.get()};
 
 		if (!Hud->AddWidget(std::move(Widget), StageSelectZOrder)) {

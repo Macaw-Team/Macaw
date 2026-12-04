@@ -18,6 +18,7 @@
 #include "Engine/Week15/MenuButtonSounds.h"
 #include "Engine/Week15/ULevelSelectOverlayWidget.h"
 #include "Engine/Week15/UOptionsOverlayWidget.h"
+#include "Engine/Week15/UStageClearSubsystem.h"
 #include "Engine/Week15/Week15Levels.h"
 
 #include <algorithm>
@@ -63,9 +64,9 @@ namespace Engine {
 		constexpr Int32 ButtonZOrder{2};
 
 		// 레벨 선택 오버레이를 일시정지 메뉴보다 위에 둔다
-		constexpr Int32 LevelSelectZOrder{1000};
+		constexpr Int32 LevelSelectZOrder{1200};
 		// 옵션 오버레이도 일시정지 메뉴보다 위에 둔다
-		constexpr Int32 OptionsZOrder{1000};
+		constexpr Int32 OptionsZOrder{1200};
 
 		// Main Menu 버튼으로 돌아갈 장면(콘텐츠 루트 기준)
 		constexpr const char* MainMenuScenePath{"Maps/MainMenu.masset"};
@@ -136,6 +137,9 @@ namespace Engine {
 		mState = EState::Opening;
 		mElapsed = 0.0f;
 		mInputReady = false;
+		// 스테이지 클리어 중에는 레벨 선택이 이어서 뜨므로 Levels 버튼을 뺀다
+		const Engine::UStageClearSubsystem* StageClear{World->GetSubsystem<Engine::UStageClearSubsystem>()};
+		mHideLevelsButton = StageClear != nullptr && StageClear->IsStageClearActive();
 		SetButtonsVisible(true);
 		ClearHover();
 		ApplyLayout();
@@ -145,6 +149,13 @@ namespace Engine {
 
 	bool UPauseMenuWidget::IsOpen() const {
 		return mState != EState::Closed;
+	}
+
+	bool UPauseMenuWidget::HandlePointerDown(const Engine::FWidgetRect& AllocatedRect, const FVector2& PointerPosition) {
+		const bool Handled{Engine::UUserWidget::HandlePointerDown(AllocatedRect, PointerPosition)};
+
+		// 떠 있는 동안에는 버튼 밖 클릭도 아래 위젯으로 새지 않게 막는다
+		return Handled || IsOpen();
 	}
 
 	bool UPauseMenuWidget::IsLevelSelectOpen() const {
@@ -180,7 +191,8 @@ namespace Engine {
 		mRootCanvas->AddChild(std::move(Dim));
 
 		AddMenuButton("Resume")->GetOnClicked().AddDynamic(this, &UPauseMenuWidget::HandleResumeClicked);
-		AddMenuButton("Levels")->GetOnClicked().AddDynamic(this, &UPauseMenuWidget::HandleLevelsClicked);
+		mLevelsButton = AddMenuButton("Levels");
+		mLevelsButton->GetOnClicked().AddDynamic(this, &UPauseMenuWidget::HandleLevelsClicked);
 		AddMenuButton("Options")->GetOnClicked().AddDynamic(this, &UPauseMenuWidget::HandleOptionsClicked);
 		AddMenuButton("Main Menu")->GetOnClicked().AddDynamic(this, &UPauseMenuWidget::HandleMainMenuClicked);
 	}
@@ -222,7 +234,8 @@ namespace Engine {
 	}
 
 	float UPauseMenuWidget::GetAnimationSeconds() const {
-		const float LastButtonEnd{ButtonStartSeconds + StaggerSeconds * static_cast<float>(std::max(mButtonsAdded - 1, 0)) + SlideSeconds};
+		const Int32 ShownCount{mButtonsAdded - (mHideLevelsButton ? 1 : 0)};
+		const float LastButtonEnd{ButtonStartSeconds + StaggerSeconds * static_cast<float>(std::max(ShownCount - 1, 0)) + SlideSeconds};
 
 		return std::max(BackgroundSeconds, LastButtonEnd);
 	}
@@ -272,19 +285,23 @@ namespace Engine {
 
 		const float ButtonHeight{MenuFontSize * ButtonHeightPerFontSize};
 
+		// 숨긴 버튼의 자리는 비우지 않고 아래 버튼이 당겨 올라온다
+		Int32 Slot{};
+
 		for (Int32 Index{}; Index < mButtonsAdded; ++Index) {
 			Engine::UButton* Button{mButtons[Index]};
 
-			if (Button == nullptr) {
+			if (Button == nullptr || IsButtonHidden(Button)) {
 				continue;
 			}
 
 			// 위 버튼부터 차례로 화면 왼쪽 밖(버튼 너비만큼 바깥)에서 제자리로 들어온다
-			const float Start{ButtonStartSeconds + StaggerSeconds * static_cast<float>(Index)};
+			const float Start{ButtonStartSeconds + StaggerSeconds * static_cast<float>(Slot)};
 			const float Alpha{EaseOutCubic(RangeProgress(mElapsed, Start, Start + SlideSeconds))};
 			const float Left{-ButtonWidth + (MenuLeft + ButtonWidth) * Alpha};
 			// 버튼 중심이 MenuTop + 간격 * 순번에 오도록 세로 가운데 정렬
-			const float CenterY{MenuTop + MenuSpacing * static_cast<float>(Index)};
+			const float CenterY{MenuTop + MenuSpacing * static_cast<float>(Slot)};
+			++Slot;
 
 			Button->SetAnchors({0.0f, 0.0f}, {0.0f, 0.0f});
 			Button->SetAlignment({0.0f, 0.5f});
@@ -413,9 +430,14 @@ namespace Engine {
 		// 흐림·어둡기는 남겨 오버레이가 열리고 닫힐 때 화면이 선명해졌다 다시 흐려지지 않게 한다
 		for (Int32 Index{}; Index < mButtonsAdded; ++Index) {
 			if (mButtons[Index] != nullptr) {
-				mButtons[Index]->SetVisibility(Visible ? Engine::ESlateVisibility::HitTestInvisible : Engine::ESlateVisibility::Collapsed);
+				const bool Shown{Visible && !IsButtonHidden(mButtons[Index])};
+				mButtons[Index]->SetVisibility(Shown ? Engine::ESlateVisibility::HitTestInvisible : Engine::ESlateVisibility::Collapsed);
 			}
 		}
+	}
+
+	bool UPauseMenuWidget::IsButtonHidden(const Engine::UButton* Button) const {
+		return mHideLevelsButton && Button == mLevelsButton;
 	}
 
 	void UPauseMenuWidget::TakeController() {
