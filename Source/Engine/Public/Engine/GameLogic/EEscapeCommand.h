@@ -1,10 +1,14 @@
 #pragma once
 
+#include "Core/ReflectionMacros.h"
 #include "Core/Types.h"
+#include "CoreUObject/Reflection/TNativeEnum.h"
+#include "EEscapeCommand.generated.h"
 
 namespace Engine {
 
-	// 플레이어가 격자 칸에 놓는 명령 종류
+	// 플레이어가 격자 칸에 놓는 명령 종류. 루트 아이템(AEscapeCommandPickup)이 줄 명령을 에디터에서 고르도록 리플렉션에 올림
+	UENUM()
 	enum class EEscapeCommand : Uint8 {
 		None,
 		// 칸에 들어온 사람들이 지정한 방향으로 진행 방향을 바꿈
@@ -29,6 +33,16 @@ namespace Engine {
 			const Int32 Next{((Current + Step) % Count + Count) % Count};
 
 			return static_cast<Engine::EEscapeCommand>(FirstIndex + Next);
+		}
+
+		// 보유 명령 비트 집합에서 이 명령의 비트
+		inline constexpr Uint32 ToBit(Engine::EEscapeCommand Command) {
+			return 1u << static_cast<Uint32>(Command);
+		}
+
+		// 처음부터 가진 명령인지. 나머지는 루트 아이템으로 얻음
+		inline bool IsDefaultUnlocked(Engine::EEscapeCommand Command) {
+			return Command == Engine::EEscapeCommand::Turn;
 		}
 
 		// 방향을 쓰는 명령인지. 점프 계열은 방향 없이 사람들의 현재 진행 방향을 따름
