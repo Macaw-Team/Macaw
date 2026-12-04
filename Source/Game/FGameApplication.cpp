@@ -13,6 +13,7 @@
 #include "Core/Log/Log.h"
 #include "Core/Stats.h"
 #include "Engine/FWorldContext.h"
+#include "Engine/UGameInstance.h"
 #include "Engine/SceneSerializer.h"
 #include "Engine/UWorld.h"
 #include "Engine/WorldPartition/FCellSerializer.h"
@@ -103,6 +104,11 @@ namespace Game {
 			const Engine::FWorldContext* ActiveContext{mEngine.GetWorldContext(mEngine.GetWorldHandle())};
 			const bool LoadingScene{ActiveContext != nullptr && ActiveContext->IsLoadingScene()};
             Engine::UWorld* World{ActiveContext != nullptr ? ActiveContext->GetWorld() : nullptr};
+
+			// 게임 코드가 종료를 요청하면 루프를 빠져나가 정상 종료 절차를 밟음
+			if (const Engine::UGameInstance* GameInstance{ActiveContext != nullptr ? ActiveContext->GetGameInstance() : nullptr}; GameInstance != nullptr && GameInstance->IsQuitRequested()) {
+				break;
+			}
 
 			// 비동기 로딩 중에는 월드가 비어 있어도 로딩 UI 출력을 계속 진행
 			if (!LoadingScene) {

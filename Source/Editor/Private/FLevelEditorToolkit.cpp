@@ -166,7 +166,7 @@ void FLevelEditorToolkit::ConnectServices() {
         mSequencerWidget.SetActor(Actor);
         mTabs.TryInvokeTab("Sequencer");
     });
-    mViewport->SetPlayInputCaptureHandlers([this](const FVector2& Origin, const FVector2& Size) {
+    mViewport->SetPlayInputCaptureHandlers([this](const FVector2& Origin, const FVector2& Size, bool ShowCursor) {
         POINT Minimum{static_cast<LONG>(Origin.x), static_cast<LONG>(Origin.y)};
         POINT Maximum{static_cast<LONG>(Origin.x + Size.x), static_cast<LONG>(Origin.y + Size.y)};
         if ((ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable) != 0) {
@@ -174,7 +174,7 @@ void FLevelEditorToolkit::ConnectServices() {
             ScreenToClient(mPlatform->GetWindowHandle(), &Maximum);
         }
         const RECT Bounds{Minimum.x, Minimum.y, Maximum.x, Maximum.y};
-        return mPlatform->CaptureMouse(Bounds);
+        return mPlatform->CaptureMouse(Bounds, ShowCursor);
     },
         [this]() {
             mPlatform->ReleaseMouseCapture();

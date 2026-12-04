@@ -38,11 +38,14 @@ namespace Platform {
     public:
         /**
          * @brief 활성 창의 지정 영역에 커서를 제한하고 숨김·상대 입력 캡처를 시작합니다.
+         * @details KeepCursorVisible이 true이면 커서를 숨기거나 가두거나 중앙으로 옮기지 않고 캡처 상태만 유지합니다.
+         *          캡처 중 모드가 바뀌면 기존 캡처를 해제한 뒤 새 모드로 다시 캡처합니다.
          * @param[in] Window 마우스 캡처 또는 메시지 처리 대상 Win32 창입니다.
          * @param[in] Bounds 클라이언트 좌표 기준 대상 사각형입니다.
+         * @param[in] KeepCursorVisible 커서를 보이고 자유롭게 움직이게 둘지 여부입니다.
          * @return Win32 캡처와 원시 입력 등록 및 커서 제한에 성공하면 true입니다.
          */
-        bool Capture(HWND Window, const RECT& Bounds);
+        bool Capture(HWND Window, const RECT& Bounds, bool KeepCursorVisible = false);
 
         /**
          * @brief 원시 입력과 커서 제한·캡처를 해제하고 가능한 경우 이전 커서 상태를 복원합니다.
@@ -92,5 +95,10 @@ namespace Platform {
          * @brief 캡처용 원시 마우스 입력을 등록했는지 나타냅니다.
          */
         bool mRawInputRegistered{};
+
+        /**
+         * @brief 현재 캡처가 커서를 보이고 자유롭게 두는 모드인지 나타냅니다.
+         */
+        bool mShowCursor{};
     };
 }

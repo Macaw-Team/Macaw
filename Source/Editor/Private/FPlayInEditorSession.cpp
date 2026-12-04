@@ -16,6 +16,9 @@
 #include "Engine/WorldPartition/FCellSerializer.h"
 #include "WorldPartition/FWorldPartitionBuilder.h"
 #include "Engine/AGameMode.h"
+#include "Engine/APlayerController.h"
+#include "Engine/FWorldContext.h"
+#include "Engine/UGameInstance.h"
 #include "Engine/ULevel.h"
 #include "Engine/AActor.h"
 #include "Engine/Component/UActorComponent.h"
@@ -357,8 +360,15 @@ namespace Editor {
         const bool Playing{mMode == EMode::Play};
         const bool CameraMissing{Playing && !LoadingScene && World != nullptr && World->GetActiveCamera() == nullptr};
 		const bool WorldStopped{!LoadingScene && (World == nullptr || World->GetPlayState() == Engine::EWorldPlayState::Stopped)};
+		// PIE에서는 게임 종료 요청을 에디터 종료가 아닌 PIE 정지로 처리
+		const Engine::UGameInstance* GameInstance{Context != nullptr ? Context->GetGameInstance() : nullptr};
+		const bool QuitRequested{GameInstance != nullptr && GameInstance->IsQuitRequested()};
 
-        if (mStopRequested || WorldStopped || CameraMissing || (mPlayWindow != nullptr && (!mPlayWindow->IsOpen() || mPlayWindow->GetInput().WasPressed(Core::EKey::Escape)))) {
+        if (QuitRequested) {
+            mContext->AddLog("PIE stopped because the game requested quit");
+        }
+
+        if (mStopRequested || WorldStopped || CameraMissing || QuitRequested || (mPlayWindow != nullptr && (!mPlayWindow->IsOpen() || mPlayWindow->GetInput().WasPressed(Core::EKey::Escape)))) {
             if (CameraMissing) {
                 mContext->AddLog("PIE stopped because its active camera was removed");
             }
@@ -431,7 +441,19 @@ namespace Editor {
             }
         }
 
-        const bool Captured{Playing && (mPlayWindow != nullptr ? mPlayWindow->IsInputCaptured() : mViewport->IsPlayInputCaptured())};
+        // 플레이어 컨트롤러가 커서 표시를 요청하면 캡처 중에도 커서를 숨기거나 가두지 않음
+        const Engine::APlayerController* Controller{World != nullptr ? World->GetFirstPlayerController() : nullptr};
+        const bool ShowCursor{Controller != nullptr && Controller->ShouldShowMouseCursor()};
+
+        if (mPlayWindow == nullptr) {
+            mViewport->SetPlayCursorVisible(ShowCursor);
+            // 에디터 안 뷰포트는 에디터 창 좌표로 입력을 받으므로 UI 포인터를 이미지 영역 기준으로 변환
+            mGameClient.SetPointerArea(mViewport->GetImageOrigin(), mViewport->GetImageSize());
+        } else {
+            mGameClient.SetPointerArea({}, {});
+        }
+
+        const bool Captured{Playing && (mPlayWindow != nullptr ? mPlayWindow->IsInputCaptured(ShowCursor) : mViewport->IsPlayInputCaptured())};
 
         mInput->SetGameInputEnabled(Playing && (mPlayWindow != nullptr || AllowInput) && Captured);
 

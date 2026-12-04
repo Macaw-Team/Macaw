@@ -1,0 +1,199 @@
+#include "Engine/Week15/UMainMenuWidget.h"
+
+#include "Core/Log/Log.h"
+#include "CoreUObject/Reflection/NewObject.h"
+#include "Engine/AHUD.h"
+#include "Engine/UGameInstance.h"
+#include "Engine/UWorld.h"
+#include "Engine/UI/UButton.h"
+#include "Engine/UI/UCanvasPanel.h"
+#include "Engine/UI/UTextBlock.h"
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+namespace Engine {
+	namespace {
+		DEFINE_LOG_CATEGORY_STATIC(LogMainMenu, Log, All);
+
+		// 타이틀 글자 크기(px)
+		constexpr float TitleFontSize{250.0f};
+		// 타이틀 중심의 세로 위치(화면 높이 비율)
+		constexpr float TitleCenterY{0.2f};
+		// 첫 번째 버튼 중심의 세로 위치(화면 높이 비율)
+		constexpr float MenuTopY{0.55f};
+		// 버튼 중심 사이 간격(px)
+		constexpr float MenuSpacing{100.0f};
+		// 버튼 글자 크기(px)
+		constexpr float MenuFontSize{50.0f};
+
+		// 호버하지 않은 버튼 글자의 불투명도
+		constexpr float HoverIdleOpacity{0.7f};
+		// 호버한 버튼 글자의 크기 배율
+		constexpr float HoverScale{1.2f};
+		// 호버 전환에 걸리는 시간(초)
+		constexpr float HoverDuration{0.1f};
+
+		constexpr float ButtonWidth{420.0f};
+		constexpr float ButtonHeightPerFontSize{1.5f};
+		constexpr float TitleHeightPerFontSize{1.4f};
+		const FVector4 TextColor{1.0f, 1.0f, 1.0f, 1.0f};
+		// 호버 효과는 다음 단계에서 추가하므로 지금은 버튼 배경을 그리지 않는다
+		const FVector4 TransparentColor{0.0f, 0.0f, 0.0f, 0.0f};
+	}
+
+	UMainMenuWidget::UMainMenuWidget() = default;
+
+	UMainMenuWidget::~UMainMenuWidget() = default;
+
+	void UMainMenuWidget::NativeConstruct() {
+		Engine::UUserWidget::NativeConstruct();
+
+		if (mRootCanvas == nullptr) {
+			BuildWidgetTree();
+		}
+
+		ApplyLayout();
+	}
+
+	void UMainMenuWidget::NativeTick(float DeltaTime) {
+		Engine::UUserWidget::NativeTick(DeltaTime);
+
+		UpdateHover(DeltaTime);
+	}
+
+	void UMainMenuWidget::BuildWidgetTree() {
+		std::unique_ptr<Engine::UCanvasPanel> Canvas{CoreUObject::NewObject<Engine::UCanvasPanel>()};
+		Canvas->SetName("MainMenuCanvas");
+		Canvas->SetAnchors({0.0f, 0.0f}, {1.0f, 1.0f});
+		Canvas->SetOffsets(0.0f, 0.0f, 0.0f, 0.0f);
+		mRootCanvas = Canvas.get();
+		SetRootWidget(std::move(Canvas));
+
+		std::unique_ptr<Engine::UTextBlock> Title{CoreUObject::NewObject<Engine::UTextBlock>()};
+		Title->SetName("MainMenuTitle");
+		Title->SetText("TITLE");
+		Title->SetColorAndOpacity(TextColor);
+		Title->SetHorizontalAlignment(Engine::EWidgetHorizontalAlignment::Center);
+		Title->SetVerticalAlignment(Engine::EWidgetVerticalAlignment::Center);
+		Title->SetZOrder(1);
+		mTitleText = Title.get();
+		mRootCanvas->AddChild(std::move(Title));
+
+		AddMenuButton("Start")->GetOnClicked().AddDynamic(this, &UMainMenuWidget::HandleStartClicked);
+		AddMenuButton("How to")->GetOnClicked().AddDynamic(this, &UMainMenuWidget::HandleHowToClicked);
+		AddMenuButton("Options")->GetOnClicked().AddDynamic(this, &UMainMenuWidget::HandleOptionsClicked);
+		AddMenuButton("Quit Game")->GetOnClicked().AddDynamic(this, &UMainMenuWidget::HandleQuitClicked);
+	}
+
+	Engine::UButton* UMainMenuWidget::AddMenuButton(const Core::FString& Label) {
+		std::unique_ptr<Engine::UTextBlock> Text{CoreUObject::NewObject<Engine::UTextBlock>()};
+		Text->SetName("MainMenuButtonLabel");
+		Text->SetText(Label);
+		Text->SetColorAndOpacity(TextColor);
+		Text->SetHorizontalAlignment(Engine::EWidgetHorizontalAlignment::Center);
+		Text->SetVerticalAlignment(Engine::EWidgetVerticalAlignment::Center);
+		Text->SetAnchors({0.0f, 0.0f}, {1.0f, 1.0f});
+		Text->SetOffsets(0.0f, 0.0f, 0.0f, 0.0f);
+
+		std::unique_ptr<Engine::UButton> Button{CoreUObject::NewObject<Engine::UButton>()};
+		Button->SetName("MainMenuButton");
+		Button->SetNormalColor(TransparentColor);
+		Button->SetHoveredColor(TransparentColor);
+		Button->SetPressedColor(TransparentColor);
+		Button->SetZOrder(1);
+
+		// 버튼은 이 위젯 트리가 소유하므로 구독이 위젯보다 오래 남지 않는다
+		const Int32 Index{mButtonsAdded};
+		Button->GetOnHovered().Add([this, Index]() {
+			mHoverTargets[Index] = true;
+		});
+		Button->GetOnUnhovered().Add([this, Index]() {
+			mHoverTargets[Index] = false;
+		});
+
+		mButtonLabels[mButtonsAdded] = static_cast<Engine::UTextBlock*>(Button->SetContent(std::move(Text)));
+		mButtons[mButtonsAdded] = Button.get();
+		++mButtonsAdded;
+
+		mRootCanvas->AddChild(std::move(Button));
+
+		return mButtons[mButtonsAdded - 1];
+	}
+
+	void UMainMenuWidget::ApplyLayout() {
+		if (mTitleText != nullptr) {
+			const float TitleHeight{TitleFontSize * TitleHeightPerFontSize};
+
+			// 가로는 화면 전체, 세로는 지정 비율 지점을 중심으로 배치
+			mTitleText->SetFontSize(TitleFontSize);
+			mTitleText->SetAnchors({0.0f, TitleCenterY}, {1.0f, TitleCenterY});
+			mTitleText->SetAlignment({0.0f, 0.5f});
+			mTitleText->SetOffsets(0.0f, 0.0f, 0.0f, TitleHeight);
+		}
+
+		const float ButtonHeight{MenuFontSize * ButtonHeightPerFontSize};
+
+		for (Int32 Index{}; Index < mButtonsAdded; ++Index) {
+			Engine::UButton* Button{mButtons[Index]};
+
+			if (Button == nullptr) {
+				continue;
+			}
+
+			// 화면 가로 중앙, 첫 버튼 기준 위치에서 간격만큼 아래로 배치
+			Button->SetAnchors({0.5f, MenuTopY}, {0.5f, MenuTopY});
+			Button->SetAlignment({0.5f, 0.5f});
+			Button->SetOffsets(0.0f, MenuSpacing * static_cast<float>(Index), ButtonWidth, ButtonHeight);
+		}
+	}
+
+	void UMainMenuWidget::UpdateHover(float DeltaTime) {
+		const float Step{std::isfinite(DeltaTime) ? std::max(DeltaTime, 0.0f) / HoverDuration : 1.0f};
+
+		for (Int32 Index{}; Index < mButtonsAdded; ++Index) {
+			// 호버 진행값을 목표(0 또는 1) 쪽으로 일정 속도로 이동
+			float& Progress{mHoverProgress[Index]};
+			Progress = mHoverTargets[Index] ? std::min(Progress + Step, 1.0f) : std::max(Progress - Step, 0.0f);
+
+			Engine::UTextBlock* Label{mButtonLabels[Index]};
+
+			if (Label == nullptr) {
+				continue;
+			}
+
+			FVector4 Color{TextColor};
+			Color.w = HoverIdleOpacity + (1.0f - HoverIdleOpacity) * Progress;
+			Label->SetColorAndOpacity(Color);
+			Label->SetFontSize(MenuFontSize * (1.0f + (HoverScale - 1.0f) * Progress));
+		}
+	}
+
+	void UMainMenuWidget::HandleStartClicked() {
+		MACAW_LOG(LogMainMenu, Log, "[MainMenu] Start clicked");
+	}
+
+	void UMainMenuWidget::HandleHowToClicked() {
+		MACAW_LOG(LogMainMenu, Log, "[MainMenu] How to clicked");
+	}
+
+	void UMainMenuWidget::HandleOptionsClicked() {
+		MACAW_LOG(LogMainMenu, Log, "[MainMenu] Options clicked");
+	}
+
+	void UMainMenuWidget::HandleQuitClicked() {
+		MACAW_LOG(LogMainMenu, Log, "[MainMenu] Quit Game clicked");
+
+		const Engine::AHUD* Hud{GetOwningHUD()};
+		Engine::UWorld* World{Hud != nullptr ? Hud->GetWorld() : nullptr};
+		Engine::UGameInstance* GameInstance{World != nullptr ? World->GetGameInstance() : nullptr};
+
+		if (GameInstance == nullptr) {
+			MACAW_LOG(LogMainMenu, Warning, "[MainMenu] Cannot quit: no game instance");
+			return;
+		}
+
+		GameInstance->RequestQuit();
+	}
+}

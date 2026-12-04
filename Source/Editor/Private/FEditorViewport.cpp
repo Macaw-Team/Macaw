@@ -167,14 +167,26 @@ namespace Editor {
         SetPlayInputCaptured(false);
     }
 
-    void FEditorViewport::SetPlayInputCaptureHandlers(std::function<bool(const FVector2&, const FVector2&)> Capture, std::function<void()> Release) {
+    void FEditorViewport::SetPlayInputCaptureHandlers(std::function<bool(const FVector2&, const FVector2&, bool)> Capture, std::function<void()> Release) {
         SetPlayInputCaptured(false);
         mCapturePlayInput = std::move(Capture);
         mReleasePlayInput = std::move(Release);
     }
 
+    void FEditorViewport::SetPlayCursorVisible(bool Visible) {
+        mPlayCursorVisible = Visible;
+    }
+
+    const FVector2& FEditorViewport::GetImageOrigin() const {
+        return mImageOrigin;
+    }
+
+    const FVector2& FEditorViewport::GetImageSize() const {
+        return mImageSize;
+    }
+
     void FEditorViewport::SetPlayInputCaptured(bool Captured) {
-        mPlayInputCaptured = Captured && mImageSize.x > 0.0f && mImageSize.y > 0.0f && mCapturePlayInput && mCapturePlayInput(mImageOrigin, mImageSize);
+        mPlayInputCaptured = Captured && mImageSize.x > 0.0f && mImageSize.y > 0.0f && mCapturePlayInput && mCapturePlayInput(mImageOrigin, mImageSize, mPlayCursorVisible);
 
         if (!mPlayInputCaptured && mReleasePlayInput) {
             mReleasePlayInput();

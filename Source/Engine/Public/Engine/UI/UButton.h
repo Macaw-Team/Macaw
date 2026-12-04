@@ -18,6 +18,7 @@ namespace Engine {
 
 	public:
 		using FOnClickedDelegate = CoreUObject::TDelegate<>;
+		using FOnHoverChangedDelegate = CoreUObject::TDelegate<>;
 
 	public:
 		UButton();
@@ -28,6 +29,9 @@ namespace Engine {
 		Engine::UWidget* GetContent() const;
 
 		FOnClickedDelegate& GetOnClicked();
+		// 포인터가 버튼 영역에 들어오거나 나갈 때 한 번씩 호출
+		FOnHoverChangedDelegate& GetOnHovered();
+		FOnHoverChangedDelegate& GetOnUnhovered();
 
 		void SetNormalColor(const FVector4& Color);
 		void SetHoveredColor(const FVector4& Color);
@@ -43,8 +47,14 @@ namespace Engine {
 		bool HandlePointerUp(const Engine::FWidgetRect& AllocatedRect, const FVector2& PointerPosition) override;
 
 	private:
+		// 호버 상태를 바꾸고 바뀐 경우에만 호버 이벤트를 알림
+		void SetHovered(bool Hovered);
+
+	private:
 		std::unique_ptr<Engine::UWidget> mContent{};
 		FOnClickedDelegate mOnClicked{};
+		FOnHoverChangedDelegate mOnHovered{};
+		FOnHoverChangedDelegate mOnUnhovered{};
 		FVector4 mNormalColor{0.18f, 0.22f, 0.28f, 0.95f};
 		FVector4 mHoveredColor{0.26f, 0.34f, 0.44f, 0.98f};
 		FVector4 mPressedColor{0.14f, 0.18f, 0.24f, 1.0f};

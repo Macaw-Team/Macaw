@@ -15,7 +15,16 @@ namespace Engine {
 		}
 
 		mInitialized = true;
+		mQuitRequested = false;
 		mSubsystems.Initialize(*this, Engine::UGameInstanceSubsystem::StaticClass());
+	}
+
+	void UGameInstance::RequestQuit() {
+		mQuitRequested = true;
+	}
+
+	bool UGameInstance::IsQuitRequested() const {
+		return mQuitRequested;
 	}
 
 	void UGameInstance::Shutdown() {

@@ -226,7 +226,7 @@ namespace Platform {
         mInput = {};
     }
 
-    bool FWindowsApplication::CaptureMouse(const RECT& Bounds) {
+    bool FWindowsApplication::CaptureMouse(const RECT& Bounds, bool ShowCursor) {
         if (!mInput.IsFocused()) {
             ReleaseMouseCapture();
             return false;
@@ -234,7 +234,7 @@ namespace Platform {
         if (mMouseCapture == nullptr) {
             mMouseCapture = std::make_unique<FMouseCapture>();
         }
-        return mMouseCapture->Capture(mWindow, Bounds);
+        return mMouseCapture->Capture(mWindow, Bounds, ShowCursor);
     }
 
     void FWindowsApplication::ReleaseMouseCapture() {

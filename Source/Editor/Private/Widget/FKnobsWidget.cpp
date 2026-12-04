@@ -3,7 +3,31 @@
 
 #include <imgui.h>
 
+#include <format>
+
 namespace Editor {
+
+    namespace {
+        /**
+         * @brief 노브 하나의 현재 값을 "이름 = 값" 한 줄 텍스트로 만듭니다.
+         */
+        Core::FString FormatKnobLine(Core::FKnob& Knob) {
+            switch (Knob.GetType()) {
+                case Core::EKnobType::Float:
+                    return std::format("{} = {}", Knob.GetName(), *static_cast<const float*>(Knob.GetData()));
+                case Core::EKnobType::Int:
+                    return std::format("{} = {}", Knob.GetName(), *static_cast<const Int32*>(Knob.GetData()));
+                case Core::EKnobType::Bool:
+                    return std::format("{} = {}", Knob.GetName(), *static_cast<const bool*>(Knob.GetData()));
+                case Core::EKnobType::Color: {
+                    const FVector4& Color{*static_cast<const FVector4*>(Knob.GetData())};
+                    return std::format("{} = ({}, {}, {}, {})", Knob.GetName(), Color.x, Color.y, Color.z, Color.w);
+                }
+            }
+
+            return Knob.GetName();
+        }
+    }
 
     /**
      * @brief 노브 위젯을 만듭니다.
@@ -29,6 +53,19 @@ namespace Editor {
             ImGui::TextColored(ImVec4{0.95f, 0.72f, 0.25f, 1.0f}, "Knobs: %zu / %zu (over limit - remove settled knobs)", Knobs.size(), Core::FKnobs::RecommendedLimit);
         } else {
             ImGui::TextDisabled("Knobs: %zu / %zu", Knobs.size(), Core::FKnobs::RecommendedLimit);
+        }
+
+        // 확정할 값을 코드로 옮기기 쉽도록 모든 노브의 현재 값을 클립보드에 복사
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Copy values")) {
+            Core::FString Text{};
+
+            for (Core::FKnob* Knob : Knobs) {
+                Text += FormatKnobLine(*Knob);
+                Text += '\n';
+            }
+
+            ImGui::SetClipboardText(Text.c_str());
         }
 
         ImGui::Separator();

@@ -58,6 +58,15 @@ namespace Engine {
 		void SetWorldPartitionCellsView(bool Enabled);
 
         /**
+         * @brief 입력 좌표계에서 게임 뷰포트가 표시되는 영역을 지정합니다.
+         * @details UI 포인터 좌표를 (입력 좌표 - Origin) × (뷰포트 크기 / DisplaySize)로 변환합니다.
+         *          DisplaySize가 0이면 배율을 적용하지 않으며, 기본값은 창 전체가 뷰포트인 경우입니다.
+         * @param[in] Origin 입력 좌표계 기준 뷰포트 표시 영역의 왼쪽 위 좌표입니다.
+         * @param[in] DisplaySize 입력 좌표계 기준 뷰포트 표시 영역의 크기입니다.
+         */
+        void SetPointerArea(const FVector2& Origin, const FVector2& DisplaySize);
+
+        /**
          * @brief 게임 뷰포트가 연결된 월드에 프레임 입력을 전달합니다.
          * @param[in] Input 키·마우스 상태를 조회할 공통 입력입니다.
          * @param[in] DeltaTime 프레임에서 진행할 초 단위 시간입니다.
@@ -85,6 +94,9 @@ namespace Engine {
         float mPhysicsBodyLineThickness{};
 		bool mShowWorldPartitionCells{};
 		FVector2 mLastViewportSize{};
+		// 입력 좌표계에서 뷰포트가 표시되는 영역으로 UI 포인터 좌표 변환에 사용
+		FVector2 mPointerOrigin{};
+		FVector2 mPointerDisplaySize{};
 		Engine::FWidgetDrawList mWidgetDrawList{};
     };
 

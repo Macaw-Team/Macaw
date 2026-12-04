@@ -14,13 +14,26 @@ FMouseCapture::~FMouseCapture() {
     Release();
 }
 
-bool FMouseCapture::Capture(HWND Window, const RECT& Bounds) {
+bool FMouseCapture::Capture(HWND Window, const RECT& Bounds, bool KeepCursorVisible) {
     RECT Client{};
     RECT Clipped{};
 
     if (Window == nullptr || GetForegroundWindow() != Window || GetFocus() != Window || !IsWindowVisible(Window) || IsIconic(Window) || !GetClientRect(Window, &Client) || !IntersectRect(&Clipped, &Bounds, &Client)) {
         Release();
         return false;
+    }
+
+    // 캡처 중 커서 모드가 바뀌면 이전 모드의 커서 상태를 먼저 복원
+    if (mCaptured && mShowCursor != KeepCursorVisible) {
+        Release();
+    }
+
+    // 커서 표시 모드는 커서를 숨기거나 가두지 않고 캡처 상태만 유지
+    if (KeepCursorVisible) {
+        mWindow = Window;
+        mCaptured = true;
+        mShowCursor = true;
+        return true;
     }
 
     POINT Minimum{Clipped.left, Clipped.top};
@@ -74,6 +87,13 @@ void FMouseCapture::Release() {
         return;
     }
 
+    if (mShowCursor) {
+        mCaptured = false;
+        mShowCursor = false;
+        mWindow = nullptr;
+        return;
+    }
+
     const bool Restore{GetForegroundWindow() == mWindow && IsWindowVisible(mWindow) && !IsIconic(mWindow)};
     mCaptured = false;
 
@@ -103,7 +123,7 @@ void FMouseCapture::Release() {
 }
 
 bool FMouseCapture::IsCaptured() const {
-    return mCaptured && GetCapture() == mWindow;
+    return mCaptured && (mShowCursor || GetCapture() == mWindow);
 }
 
 void FMouseCapture::ReadInput(LPARAM Handle, Core::FInput& Input) {
