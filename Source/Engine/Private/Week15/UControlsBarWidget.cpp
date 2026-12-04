@@ -3,6 +3,7 @@
 #include "Asset/FAssetManager.h"
 #include "Asset/UTexture2D.h"
 #include "Core/FilePath.h"
+#include "Core/Knob.h"
 #include "Core/Log/Log.h"
 #include "CoreUObject/Reflection/NewObject.h"
 #include "Engine/AHUD.h"
@@ -46,6 +47,16 @@ namespace Engine {
 		// 폭 표에 없는 글자의 폭은 글자 크기 × 이 비율로 어림한다
 		constexpr float UnknownCharWidthRatio{0.6f};
 		constexpr float LabelHeightPerFontSize{1.5f};
+
+		// H 안내: 화면 왼쪽 아래 끝에서의 여백(px)
+		constexpr float HintMargin{20.0f};
+		constexpr const char* HintText{"HELP"};
+		constexpr const char* HintIconName{"keyboard_h"};
+		// 글자 크기와 아이콘-글자 간격은 아이콘 크기에 비례한다
+		constexpr float HintFontPerIconSize{0.4f};
+		constexpr float HintGapPerIconSize{0.02f};
+		Core::TKnob<float> HintIconSize{"HelpHint.IconSize", 48.0f, 24.0f, 80.0f}; // KNOB:
+		Core::TKnob<float> HintOpacity{"HelpHint.Opacity", 0.5f, 0.0f, 1.0f}; // KNOB:
 
 		const FVector4 BarColor{0.0f, 0.0f, 0.0f, 1.0f};
 		const FVector4 IconColor{1.0f, 1.0f, 1.0f, 1.0f};
@@ -246,11 +257,65 @@ namespace Engine {
 		return mPromptSet;
 	}
 
+	void UControlsBarWidget::SetControlsKeys(Uint32 KeyMask) {
+		if (KeyMask == mControlsKeys) {
+			return;
+		}
+
+		mControlsKeys = KeyMask;
+		ApplyPromptSetVisibility();
+		ApplyLayout();
+	}
+
+	Uint32 UControlsBarWidget::GetControlsKeys() const {
+		return mControlsKeys;
+	}
+
+	bool UControlsBarWidget::IsPromptEnabled(Index_t SetIndex, Index_t Index) const {
+		if (SetIndex != static_cast<Index_t>(mPromptSet)) {
+			return false;
+		}
+
+		return mPromptSet != Engine::EControlsPromptSet::Controls || (mControlsKeys & (1u << Index)) != 0;
+	}
+
+	void UControlsBarWidget::SetHelpHintAllowed(bool Allowed) {
+		mHintAllowed = Allowed;
+		ApplyHelpHintLayout();
+	}
+
+	void UControlsBarWidget::ApplyHelpHintLayout() {
+		if (mHintIcon == nullptr || mHintLabel == nullptr) {
+			return;
+		}
+
+		// 시작 연출을 기다리는 동안에는 곧 띠가 올라오므로 보이지 않는다
+		const float Alpha{mHintAllowed && !mIntroPending ? HintOpacity.Get() * (1.0f - mShownAmount) : 0.0f};
+		const Engine::ESlateVisibility Visibility{Alpha > 0.0f ? Engine::ESlateVisibility::HitTestInvisible : Engine::ESlateVisibility::Collapsed};
+		const float Size{HintIconSize.Get()};
+		const float FontSize{Size * HintFontPerIconSize};
+		const float CenterY{-HintMargin - Size * 0.5f};
+
+		mHintIcon->SetVisibility(mHintIconLoaded ? Visibility : Engine::ESlateVisibility::Collapsed);
+		mHintIcon->SetColorAndOpacity({IconColor.x, IconColor.y, IconColor.z, Alpha});
+		mHintIcon->SetAnchors({0.0f, 1.0f}, {0.0f, 1.0f});
+		mHintIcon->SetAlignment({0.0f, 0.5f});
+		mHintIcon->SetOffsets(HintMargin, CenterY, Size, Size);
+
+		mHintLabel->SetVisibility(Visibility);
+		mHintLabel->SetColorAndOpacity({LabelColor.x, LabelColor.y, LabelColor.z, Alpha});
+		mHintLabel->SetFontSize(FontSize);
+		mHintLabel->SetAnchors({0.0f, 1.0f}, {0.0f, 1.0f});
+		mHintLabel->SetAlignment({0.0f, 0.5f});
+		mHintLabel->SetOffsets(HintMargin + Size * (1.0f + HintGapPerIconSize), CenterY, FontSize * 5.0f, FontSize * LabelHeightPerFontSize);
+	}
+
 	void UControlsBarWidget::ApplyPromptSetVisibility() {
 		for (Index_t SetIndex{}; SetIndex < PromptSetCount; ++SetIndex) {
-			const Engine::ESlateVisibility Visibility{SetIndex == static_cast<Index_t>(mPromptSet) ? Engine::ESlateVisibility::Visible : Engine::ESlateVisibility::Collapsed};
+			for (std::size_t PromptIndex{}; PromptIndex < mPromptSets[SetIndex].size(); ++PromptIndex) {
+				const Engine::FControlPromptWidgets& Prompt{mPromptSets[SetIndex][PromptIndex]};
+				const Engine::ESlateVisibility Visibility{IsPromptEnabled(SetIndex, static_cast<Index_t>(PromptIndex)) ? Engine::ESlateVisibility::Visible : Engine::ESlateVisibility::Collapsed};
 
-			for (const Engine::FControlPromptWidgets& Prompt : mPromptSets[SetIndex]) {
 				for (const Engine::FControlIconClusterWidgets& Cluster : Prompt.mClusters) {
 					for (const Core::TArray<Engine::UImage*>& Row : Cluster.mRows) {
 						for (Engine::UImage* Icon : Row) {
@@ -402,10 +467,32 @@ namespace Engine {
 			}
 		}
 
+		std::unique_ptr<Engine::UImage> HintIcon{CoreUObject::NewObject<Engine::UImage>()};
+		HintIcon->SetName("ControlsHintIcon");
+		HintIcon->SetZOrder(1);
+
+		if (Assets != nullptr) {
+			const Core::FString IconPath{Core::FString{IconDirectory} + HintIconName + ".png"};
+			Core::FString Error{};
+
+			if (Asset::UTexture2D* Texture{Assets->LoadTexture(Core::FilePath::FromUtf8(IconPath), Error)}) {
+				HintIcon->SetTexture(Texture);
+				mHintIconLoaded = true;
+			} else {
+				MACAW_LOG(LogControlsBar, Warning, "[ControlsBar] Cannot load icon '{}': {}", IconPath, Error);
+			}
+		}
+
+		mHintIcon = HintIcon.get();
+		mRootCanvas->AddChild(std::move(HintIcon));
+		mHintLabel = AddText("ControlsHintLabel", HintText, Engine::EWidgetHorizontalAlignment::Left);
+
 		ApplyPromptSetVisibility();
 	}
 
 	void UControlsBarWidget::ApplyLayout() {
+		ApplyHelpHintLayout();
+
 		// 다 내려가면 띠 높이만큼 아래로 밀려 화면 밖에 있다
 		const float SlideOffset{(1.0f - mShownAmount) * BarHeight};
 
@@ -416,7 +503,15 @@ namespace Engine {
 			mBarBackground->SetOffsets(0.0f, SlideOffset, 0.0f, BarHeight);
 		}
 
-		const Core::TArray<Engine::FControlPromptWidgets>& Prompts{mPromptSets[static_cast<Index_t>(mPromptSet)]};
+		const Index_t CurrentSet{static_cast<Index_t>(mPromptSet)};
+		// 보이는 항목만 배치한다
+		Core::TArray<const Engine::FControlPromptWidgets*> Prompts{};
+
+		for (std::size_t Index{}; Index < mPromptSets[CurrentSet].size(); ++Index) {
+			if (IsPromptEnabled(CurrentSet, static_cast<Index_t>(Index))) {
+				Prompts.push_back(&mPromptSets[CurrentSet][Index]);
+			}
+		}
 
 		const auto RowIconSize = [](const Engine::FControlIconClusterWidgets& Cluster) {
 			return IconSize / static_cast<float>(std::max<std::size_t>(Cluster.mRows.size(), 1));
@@ -456,8 +551,8 @@ namespace Engine {
 		// 전체 폭을 구해 화면 가로 중앙에 오도록 시작 위치를 정한다
 		float TotalWidth{};
 
-		for (const Engine::FControlPromptWidgets& Prompt : Prompts) {
-			TotalWidth += IconsWidth(Prompt) + LabelGap + LabelWidth(Prompt);
+		for (const Engine::FControlPromptWidgets* Prompt : Prompts) {
+			TotalWidth += IconsWidth(*Prompt) + LabelGap + LabelWidth(*Prompt);
 		}
 
 		if (!Prompts.empty()) {
@@ -475,7 +570,9 @@ namespace Engine {
 			Block->SetOffsets(Left, BarCenterY, Width, LabelFontSize * LabelHeightPerFontSize);
 		};
 
-		for (const Engine::FControlPromptWidgets& Prompt : Prompts) {
+		for (const Engine::FControlPromptWidgets* PromptPointer : Prompts) {
+			const Engine::FControlPromptWidgets& Prompt{*PromptPointer};
+
 			for (std::size_t ClusterIndex{}; ClusterIndex < Prompt.mClusters.size(); ++ClusterIndex) {
 				if (ClusterIndex > 0) {
 					CursorX += JoinerGap;

@@ -1,10 +1,13 @@
 #include "Engine/Week15/AGameplayHUD.h"
 
 #include "Core/Input.h"
+#include "CoreUObject/Reflection/Cast.h"
 #include "Engine/FWorldContext.h"
 #include "Engine/Subsystem/UScreenTransitionSubsystem.h"
 #include "Engine/UGameInstance.h"
+#include "Engine/ULevel.h"
 #include "Engine/UWorld.h"
+#include "Engine/Week15/AHelpTriggerVolume.h"
 #include "Engine/Week15/UCommandSelectorWidget.h"
 #include "Engine/Week15/UControlsBarWidget.h"
 #include "Engine/Week15/UPauseMenuWidget.h"
@@ -50,11 +53,118 @@ namespace Engine {
 	void AGameplayHUD::Tick(float DeltaTime) {
 		Engine::AGameHUD::Tick(DeltaTime);
 
+		InitializeControlsHelp();
 		HandleCommandListTestInput();
+		HandleHelpInput();
 		UpdateStageClearPrompt();
 		UpdateLevelSelectPrompt();
+		UpdateControlsHelp();
+		UpdateHelpHint();
 		UpdateCommandList();
 		HandlePauseInput();
+	}
+
+	void AGameplayHUD::ShowControlsHint(Uint32 KeyMask) {
+		const Uint32 Keys{mHelpKeys | (KeyMask & Engine::ControlsKey::All)};
+
+		if (Keys == mHelpKeys) {
+			return;
+		}
+
+		mHelpKeys = Keys;
+		mHelpDirty = true;
+	}
+
+	void AGameplayHUD::InitializeControlsHelp() {
+		const Engine::UWorld* World{GetWorld()};
+		Engine::UControlsBarWidget* ControlsBar{mControlsBar.Get()};
+
+		// 레벨의 액터가 모두 준비된 첫 Tick에 한 번만 정한다
+		if (mHelpInitialized || World == nullptr || ControlsBar == nullptr) {
+			return;
+		}
+
+		mHelpInitialized = true;
+
+		for (const Engine::ULevel* Level : World->GetActiveLevels()) {
+			if (Level == nullptr) {
+				continue;
+			}
+
+			for (const auto& Actor : Level->GetActors()) {
+				const Engine::AHelpTriggerVolume* Help{CoreUObject::Cast<Engine::AHelpTriggerVolume>(Actor.get())};
+
+				if (Help != nullptr && !Help->IsPendingDestroy() && Help->IsShownOnLevelStart()) {
+					// 띠의 시작 연출(대기 후 올라오기)을 그대로 쓴다
+					mHelpKeys = Engine::ControlsKey::All;
+					mHelpDirty = false;
+
+					return;
+				}
+			}
+		}
+
+		// 먼저 들어온 힌트가 있으면 UpdateControlsHelp가 올리고, 그 전까지는 시작 연출 없이 내려 둔다
+		ControlsBar->SlideOut();
+	}
+
+	void AGameplayHUD::HandleHelpInput() {
+		const Engine::UPauseMenuWidget* PauseMenu{mPauseMenu.Get()};
+		const Engine::UWorld* World{GetWorld()};
+		const Core::FInput* Input{World != nullptr ? World->GetFrameInput() : nullptr};
+		const Engine::UStageClearSubsystem* StageClear{GetStageClear()};
+
+		if (StageClear != nullptr && StageClear->IsStageClearActive()) {
+			return;
+		}
+
+		if ((PauseMenu != nullptr && PauseMenu->IsOpen()) || Input == nullptr || !Input->WasPressed(Core::EKey::H, Core::EInputRoute::Game)) {
+			return;
+		}
+
+		mHelpKeys = mHelpKeys != 0 ? 0 : Engine::ControlsKey::All;
+		mHelpDirty = true;
+	}
+
+	void AGameplayHUD::UpdateControlsHelp() {
+		Engine::UControlsBarWidget* ControlsBar{mControlsBar.Get()};
+		const Engine::UStageClearSubsystem* StageClear{GetStageClear()};
+
+		if (!mHelpDirty || ControlsBar == nullptr || mHiddenForLevelSelect || IsScreenTransitioning() ||
+			(StageClear != nullptr && StageClear->IsStageClearActive())) {
+			return;
+		}
+
+		if (mHelpKeys == 0) {
+			ControlsBar->SlideOut();
+			mHelpDirty = false;
+		} else if (ShowControlsBar(Engine::EControlsPromptSet::Controls, mHelpKeys)) {
+			mHelpDirty = false;
+		}
+	}
+
+	void AGameplayHUD::UpdateHelpHint() {
+		Engine::UControlsBarWidget* ControlsBar{mControlsBar.Get()};
+		const Engine::UPauseMenuWidget* PauseMenu{mPauseMenu.Get()};
+		const Engine::UStageClearSubsystem* StageClear{GetStageClear()};
+
+		if (ControlsBar == nullptr) {
+			return;
+		}
+
+		// H가 듣지 않는 동안과, 힌트 항목을 바꾸려고 띠를 잠시 내리는 동안에는 안내를 숨긴다
+		const bool Blocked{(PauseMenu != nullptr && PauseMenu->IsOpen()) || (StageClear != nullptr && StageClear->IsStageClearActive())};
+		const bool Swapping{mHelpDirty && mHelpKeys != 0};
+
+		ControlsBar->SetHelpHintAllowed(!Blocked && !Swapping);
+	}
+
+	bool AGameplayHUD::IsScreenTransitioning() const {
+		const Engine::UWorld* World{GetWorld()};
+		const Engine::UGameInstance* GameInstance{World != nullptr ? World->GetGameInstance() : nullptr};
+		const Engine::UScreenTransitionSubsystem* ScreenTransition{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UScreenTransitionSubsystem>() : nullptr};
+
+		return ScreenTransition != nullptr && ScreenTransition->IsTransitioning();
 	}
 
 	void AGameplayHUD::UpdateCommandList() {
@@ -82,12 +192,12 @@ namespace Engine {
 
 		const bool LevelSelectOpen{PauseMenu != nullptr && PauseMenu->IsLevelSelectOpen()};
 
-		if (LevelSelectOpen && !mHiddenForLevelSelect && ControlsBar->IsShowing()) {
+		if (LevelSelectOpen && !mHiddenForLevelSelect) {
 			ControlsBar->SlideOut();
 			mHiddenForLevelSelect = true;
 		} else if (!LevelSelectOpen && mHiddenForLevelSelect) {
-			ControlsBar->SlideIn();
 			mHiddenForLevelSelect = false;
+			mHelpDirty = true;
 		}
 	}
 
@@ -103,35 +213,40 @@ namespace Engine {
 			mStageClearPrompt = true;
 
 			if (StageClear->IsAwaitingContinue()) {
-				ShowControlsBar(Engine::EControlsPromptSet::StageClear);
+				ShowControlsBar(Engine::EControlsPromptSet::StageClear, Engine::ControlsKey::All);
 			} else {
 				mControlsBar.Get()->SlideOut();
 			}
 		} else if (mStageClearPrompt) {
 			// 클리어 연출을 시작하지 못한 경우
-			ShowControlsBar(Engine::EControlsPromptSet::Controls);
-			mStageClearPrompt = ControlsBar->GetPromptSet() != Engine::EControlsPromptSet::Controls;
+			mStageClearPrompt = false;
+			mHelpDirty = true;
 		}
 	}
 
-	void AGameplayHUD::ShowControlsBar(Engine::EControlsPromptSet Set) {
+	bool AGameplayHUD::ShowControlsBar(Engine::EControlsPromptSet Set, Uint32 KeyMask) {
 		Engine::UControlsBarWidget* ControlsBar{mControlsBar.Get()};
 
 		if (ControlsBar == nullptr) {
-			return;
+			return false;
 		}
 
-		if (ControlsBar->GetPromptSet() != Set) {
+		const bool KeysDiffer{Set == Engine::EControlsPromptSet::Controls && ControlsBar->GetControlsKeys() != KeyMask};
+
+		if (ControlsBar->GetPromptSet() != Set || KeysDiffer) {
 			if (!ControlsBar->IsSlidDown()) {
 				ControlsBar->SlideOut();
 
-				return;
+				return false;
 			}
 
 			ControlsBar->SetPromptSet(Set);
+			ControlsBar->SetControlsKeys(KeyMask);
 		}
 
 		ControlsBar->SlideIn();
+
+		return true;
 	}
 
 	const Engine::UStageClearSubsystem* AGameplayHUD::GetStageClear() const {
@@ -170,10 +285,7 @@ namespace Engine {
 		}
 
 		// 화면 전환 중에는 띄우지 않는다
-		const Engine::UGameInstance* GameInstance{World->GetGameInstance()};
-		const Engine::UScreenTransitionSubsystem* ScreenTransition{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UScreenTransitionSubsystem>() : nullptr};
-
-		if (ScreenTransition != nullptr && ScreenTransition->IsTransitioning()) {
+		if (IsScreenTransitioning()) {
 			return;
 		}
 

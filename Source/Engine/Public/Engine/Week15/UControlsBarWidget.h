@@ -22,6 +22,17 @@ namespace Engine {
 		Count
 	};
 
+	// 조작법(EControlsPromptSet::Controls) 항목을 고르는 비트. 비트 순서는 조작법 목록의 순서와 같다
+	namespace ControlsKey {
+		inline constexpr Uint32 Move{1u << 0};
+		inline constexpr Uint32 Jump{1u << 1};
+		inline constexpr Uint32 Sprint{1u << 2};
+		inline constexpr Uint32 PlaceCommand{1u << 3};
+		inline constexpr Uint32 ChangeCommand{1u << 4};
+		inline constexpr Uint32 MoveCamera{1u << 5};
+		inline constexpr Uint32 All{(1u << 6) - 1u};
+	}
+
 	// 아이콘 묶음 하나의 줄들이며 포인터는 위젯 트리가 소유한다
 	struct FControlIconClusterWidgets {
 		Core::TArray<Core::TArray<Engine::UImage*>> mRows{};
@@ -66,13 +77,22 @@ namespace Engine {
 		// 띠에 보일 도움말 묶음을 바로 바꾼다. 바뀌는 모습이 보이지 않게 하려면 다 내려간 뒤에 부른다
 		void SetPromptSet(Engine::EControlsPromptSet Set);
 		Engine::EControlsPromptSet GetPromptSet() const;
+		// 조작법 묶음에서 보일 항목(ControlsKey 비트)을 바로 바꾼다. SetPromptSet 처럼 다 내려간 뒤에 부른다
+		void SetControlsKeys(Uint32 KeyMask);
+		Uint32 GetControlsKeys() const;
+		// 화면 왼쪽 아래의 작은 "H HELP" 안내를 보일 수 있는지. 보일 때도 띠가 올라온 만큼 옅어진다
+		void SetHelpHintAllowed(bool Allowed);
 
 	private:
+		// 지금 묶음에서 Index번째 항목을 보이는지
+		bool IsPromptEnabled(Index_t SetIndex, Index_t Index) const;
 		void BuildWidgetTree();
 		// 고른 묶음의 아이콘과 글자만 보이게 한다
 		void ApplyPromptSetVisibility();
 		// 띠, 아이콘, 글자 위치·크기를 레이아웃 값과 슬라이드 정도에 맞게 배치
 		void ApplyLayout();
+		// H 안내의 위치·크기·투명도를 적용
+		void ApplyHelpHintLayout();
 		// 시작 대기와 슬라이드 진행
 		void UpdateSlide(float DeltaTime);
 		void BeginSlide(bool Show);
@@ -86,6 +106,14 @@ namespace Engine {
 		Engine::UImage* mBarBackground{};
 		Core::TArray<Engine::FControlPromptWidgets> mPromptSets[PromptSetCount]{};
 		Engine::EControlsPromptSet mPromptSet{Engine::EControlsPromptSet::Controls};
+		// 조작법 묶음에서 보일 항목
+		Uint32 mControlsKeys{Engine::ControlsKey::All};
+		// H 안내의 아이콘과 글자
+		Engine::UImage* mHintIcon{};
+		Engine::UTextBlock* mHintLabel{};
+		bool mHintAllowed{};
+		// 아이콘 텍스처를 읽었는지. 못 읽었으면 흰 사각형이 보이지 않게 아이콘을 숨긴다
+		bool mHintIconLoaded{};
 
 		// 올라온 정도(0 = 화면 아래로 숨음, 1 = 다 올라옴)와 슬라이드 시작 값
 		float mShownAmount{};

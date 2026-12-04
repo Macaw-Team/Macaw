@@ -27,7 +27,20 @@ namespace Engine {
 		void BeginPlay() override;
 		void Tick(float DeltaTime) override;
 
+		// 조작법 띠에 필요한 항목(ControlsKey 비트)만 띄운다. H를 누를 때까지 남으며, 이어서 부르면 항목이 더해진다
+		// 전체 조작법이 이미 켜져 있으면 아무것도 바꾸지 않는다
+		void ShowControlsHint(Uint32 KeyMask);
+
 	private:
+		// 레벨에 시작부터 전체 조작법을 켜는 도움말 액터가 있으면 켜고, 아니면 띠를 내린 채 시작한다
+		void InitializeControlsHelp();
+		// H가 눌리면 띠가 켜져 있을 때는 끄고, 꺼져 있을 때는 전체 조작법을 켠다
+		void HandleHelpInput();
+		// 바뀐 조작법 상태를 띠에 반영한다. 화면 전환, 클리어, 레벨 선택 중에는 미룬다
+		void UpdateControlsHelp();
+		// H 안내를 보일 수 있는 상황인지 띠에 알린다
+		void UpdateHelpHint();
+		bool IsScreenTransitioning() const;
 		// 메뉴가 닫혀 있을 때 Esc가 눌리면 일시정지 메뉴를 띄운다. 열린 메뉴의 Esc는 메뉴가 처리한다
 		void HandlePauseInput();
 		// 테스트용: F7이 눌리면 위의 명령 목록을 숨기거나 다시 보인다
@@ -38,8 +51,9 @@ namespace Engine {
 		void UpdateStageClearPrompt();
 		// 일시정지 메뉴의 레벨 선택 창이 떠 있는 동안에는 조작법 띠를 내린다(창이 자기 띠를 올린다)
 		void UpdateLevelSelectPrompt();
-		// 다른 묶음이 올라와 있으면 먼저 내리고, 다 내려가면 바꿔서 올린다
-		void ShowControlsBar(Engine::EControlsPromptSet Set);
+		// 다른 내용이 올라와 있으면 먼저 내리고, 다 내려가면 바꿔서 올린다. 올리기 시작했으면 true
+		// KeyMask는 조작법 묶음에서 보일 항목이며 다른 묶음에는 영향이 없다
+		bool ShowControlsBar(Engine::EControlsPromptSet Set, Uint32 KeyMask);
 		const Engine::UStageClearSubsystem* GetStageClear() const;
 
 	private:
@@ -49,9 +63,15 @@ namespace Engine {
 		CoreUObject::TObjectRef<Engine::UCommandSelectorWidget> mCommandList{};
 		// F7로 명령 목록을 숨겼는지
 		bool mCommandListToggledOff{};
-		// 클리어 안내로 띠를 다루는 중. 클리어가 취소되면 조작법으로 되돌린 뒤 푼다
+		// 켜 둘 조작법 항목(ControlsKey 비트). 0이면 도움말이 꺼진 상태
+		Uint32 mHelpKeys{};
+		// mHelpKeys를 아직 띠에 반영하지 못했는지
+		bool mHelpDirty{};
+		// 첫 Tick에서 도움말 시작 상태를 정했는지
+		bool mHelpInitialized{};
+		// 클리어 안내로 띠를 다루는 중. 클리어가 취소되면 도움말 상태로 되돌린다
 		bool mStageClearPrompt{};
-		// 레벨 선택 창 때문에 띠를 내렸는지. 창이 닫히면 다시 올린다
+		// 레벨 선택 창 때문에 띠를 내렸는지. 창이 닫히면 도움말 상태로 되돌린다
 		bool mHiddenForLevelSelect{};
 		// 일시정지 메뉴(HUD가 소유)
 		CoreUObject::TObjectRef<Engine::UPauseMenuWidget> mPauseMenu{};
