@@ -22,6 +22,7 @@ namespace Engine {
 
 	public:
 		bool InitializeDefaultComponents() override;
+		void BeginPlay() override;
 
 		// 흐름 속도 벡터(m/s, 수평). 꺼져 있으면 영벡터
 		FVector GetFlowVelocity() const;
@@ -37,6 +38,17 @@ namespace Engine {
 
 		Engine::UStaticMeshComponent* GetSurface() const;
 
+		float GetPatternSize() const;
+		bool SetPatternSize(float Size);
+
+	private:
+		// 맵을 불러와 월드에 들어왔을 때(에디터 포함)와 판 크기를 바꿨을 때 무늬 비율을 다시 맞춤
+		void OnWorldChanged(Engine::UWorld* PreviousWorld) override;
+		void OnActorTransformChanged(const FTransform& PreviousTransform) override;
+
+		// 판 크기와 무늬 크기로 UV 배율을 정해, 판이 길쭉해도 무늬가 찌그러지지 않고 같은 간격으로 반복되게 함
+		void ApplySurfaceUV();
+
 	private:
 		// 앞(+X)방향으로 미는 속도(m/s). 음수면 뒤로 밂
 		UPROPERTY(Edit, Serialize, Category = "Conveyor", Getter = GetFlowSpeed, Setter = SetFlowSpeed)
@@ -44,6 +56,10 @@ namespace Engine {
 
 		UPROPERTY(Edit, Serialize, Category = "Conveyor", Getter = IsConveyorEnabled, Setter = SetConveyorEnabled)
 		bool mEnabled{true};
+
+		// 무늬(텍스처 한 장)가 바닥에서 차지하는 한 변 길이(m). 판의 UV 를 (가로 / 이 값, 세로 / 이 값)배로 늘림
+		UPROPERTY(Edit, Serialize, Category = "Conveyor", Getter = GetPatternSize, Setter = SetPatternSize)
+		float mPatternSize{2.0f};
 	};
 
 }

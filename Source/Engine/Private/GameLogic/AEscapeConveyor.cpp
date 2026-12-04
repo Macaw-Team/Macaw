@@ -34,6 +34,24 @@ namespace Engine {
 		return AddComponent(std::move(Surface));
 	}
 
+	void AEscapeConveyor::BeginPlay() {
+		Engine::AActor::BeginPlay();
+
+		ApplySurfaceUV();
+	}
+
+	void AEscapeConveyor::OnActorTransformChanged(const FTransform& PreviousTransform) {
+		(void)PreviousTransform;
+
+		ApplySurfaceUV();
+	}
+
+	void AEscapeConveyor::OnWorldChanged(Engine::UWorld* PreviousWorld) {
+		(void)PreviousWorld;
+
+		ApplySurfaceUV();
+	}
+
 	FVector AEscapeConveyor::GetFlowVelocity() const {
 		if (!mEnabled) {
 			return {};
@@ -87,6 +105,35 @@ namespace Engine {
 		mEnabled = Enabled;
 
 		return true;
+	}
+
+	float AEscapeConveyor::GetPatternSize() const {
+		return mPatternSize;
+	}
+
+	bool AEscapeConveyor::SetPatternSize(float Size) {
+		if (!std::isfinite(Size) || Size <= 0.01f) {
+			return false;
+		}
+
+		mPatternSize = Size;
+		ApplySurfaceUV();
+
+		return true;
+	}
+
+	void AEscapeConveyor::ApplySurfaceUV() {
+		Engine::UStaticMeshComponent* Surface{GetSurface()};
+
+		if (Surface == nullptr) {
+			return;
+		}
+
+		// 큐브 윗면의 UV 는 U = 로컬 +X(흐름 방향), V = 로컬 +Y 이고 판 크기와 상관없이 0~1 이므로 판의 월드 크기로 나눠 맞춤
+		const FVector& Scale{Surface->GetTransform().mScale};
+		const FVector2 UVScale{std::fabs(Scale.x) / mPatternSize, std::fabs(Scale.y) / mPatternSize};
+
+		Surface->SetUVTransform(UVScale, FVector2{}, this);
 	}
 
 	Engine::UStaticMeshComponent* AEscapeConveyor::GetSurface() const {

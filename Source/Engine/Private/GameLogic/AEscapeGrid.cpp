@@ -953,6 +953,7 @@ namespace Engine {
 		}
 
 		Info.mTransform = FTransform{FVector{CenterX, CenterY, Data->mHeight}, FQuat{FRotator{0.0f, Yaw, 0.0f}}, Scale};
+		Info.mFlow = Data->mFlow;
 
 		return Info;
 	}

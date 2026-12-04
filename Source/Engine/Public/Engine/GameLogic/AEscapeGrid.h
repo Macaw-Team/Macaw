@@ -66,6 +66,9 @@ namespace Engine {
 		FTransform mTransform{};
 
 		Engine::FEscapeCellIndex mCell{};
+
+		// 발판 위 컨베이어가 미는 속도(m/s, XY). 컨베이어가 없거나 발판이 아니면 0. 타입과 별개라 화살표·계단과 겹칠 수 있음
+		FVector mFlow{};
 	};
 
 	// 엔티티 위치 기준 현재 칸과 6방향 이웃 칸
