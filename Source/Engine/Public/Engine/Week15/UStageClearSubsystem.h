@@ -12,6 +12,7 @@ namespace Engine {
 
 	class ACameraActor;
 	class ULevelSelectOverlayWidget;
+	class UStageClearBannerWidget;
 
 	// 스테이지 클리어 연출을 진행하는 월드 서브시스템
 	// 카메라가 맵 전체를 비추는 궤도로 블렌드한 뒤 맵 중심을 보며 공전하고,
@@ -60,6 +61,10 @@ namespace Engine {
 		void UpdateOrbitCamera();
 		// 이번 프레임에 계속 진행 입력이 들어왔는지 여부
 		bool WasContinuePressed() const;
+		// "STAGE COMPLETED" 배너를 HUD에 띄운다. HUD가 없으면 배너 없이 연출만 진행한다
+		void ShowBanner();
+		// 띄운 배너가 있으면 사라지게 한다
+		void DismissBanner();
 		// 스테이지 선택 오버레이를 HUD에 띄운다. 실패하면 false
 		bool OpenStageSelect();
 		// 오버레이를 띄우지 못했을 때 TargetScenePath로 곧바로 전환을 요청한다
@@ -72,6 +77,8 @@ namespace Engine {
 		CoreUObject::TObjectRef<Engine::ACameraActor> mOrbitCamera{};
 		// HUD가 소유하는 스테이지 선택 오버레이
 		CoreUObject::TObjectRef<Engine::ULevelSelectOverlayWidget> mStageSelect{};
+		// HUD가 소유하는 클리어 배너
+		CoreUObject::TObjectRef<Engine::UStageClearBannerWidget> mBanner{};
 		FVector mOrbitCenter{};
 		// 바운딩 구가 시야에 들어오는 카메라 거리(여유 배율 적용 전)
 		float mFitDistance{};

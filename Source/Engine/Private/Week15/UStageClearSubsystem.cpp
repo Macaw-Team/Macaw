@@ -23,6 +23,7 @@
 #include "Engine/AHUD.h"
 #include "Engine/Week15/AMainMenuGameMode.h"
 #include "Engine/Week15/ULevelSelectOverlayWidget.h"
+#include "Engine/Week15/UStageClearBannerWidget.h"
 #include "Engine/Week15/Week15Levels.h"
 #include "CoreUObject/Reflection/NewObject.h"
 
@@ -51,6 +52,8 @@ namespace Engine {
 		constexpr float MinimumRadius{1.0f};
 		// 스테이지 선택 오버레이를 다른 HUD 위젯보다 위에 둔다
 		constexpr Int32 StageSelectZOrder{1000};
+		// 클리어 배너는 다른 HUD 위젯보다 위, 스테이지 선택 오버레이보다 아래에 둔다
+		constexpr Int32 BannerZOrder{900};
 	}
 
 	UStageClearSubsystem::UStageClearSubsystem() = default;
@@ -62,6 +65,7 @@ namespace Engine {
 		mPhase = EPhase::Idle;
 		mOrbitCamera = {};
 		mStageSelect = {};
+		mBanner = {};
 
 		Engine::UWorldSubsystem::Deinitialize();
 	}
@@ -109,6 +113,8 @@ namespace Engine {
 					}
 				} else if (mPhase == EPhase::WaitingForInput) {
 					if (WasContinuePressed()) {
+						DismissBanner();
+
 						if (OpenStageSelect()) {
 							mPhase = EPhase::SelectingStage;
 						} else {
@@ -209,6 +215,8 @@ namespace Engine {
 			MACAW_LOG(LogStageClear, Warning, "[StageClear] WorldSettings has no DefaultTargetMap; input will not leave this stage");
 		}
 
+		ShowBanner();
+
 		mPhase = EPhase::Blending;
 
 		return true;
@@ -308,6 +316,37 @@ namespace Engine {
 		return Input->WasPressed(Core::EKey::MouseLeft, Core::EInputRoute::Game) ||
 			Input->WasPressed(Core::EKey::Space, Core::EInputRoute::Game) ||
 			Input->WasPressed(Core::EKey::Enter, Core::EInputRoute::Game);
+	}
+
+	void UStageClearSubsystem::ShowBanner() {
+		Engine::UWorld* World{GetWorld()};
+		Engine::AHUD* Hud{World != nullptr ? World->GetHUD() : nullptr};
+
+		if (Hud == nullptr) {
+			MACAW_LOG(LogStageClear, Warning, "[StageClear] No HUD; skipping the stage clear banner");
+			return;
+		}
+
+		std::unique_ptr<Engine::UStageClearBannerWidget> Widget{CoreUObject::NewObject<Engine::UStageClearBannerWidget>()};
+
+		if (Widget == nullptr) {
+			return;
+		}
+
+		Engine::UStageClearBannerWidget* RawWidget{Widget.get()};
+
+		if (!Hud->AddWidget(std::move(Widget), BannerZOrder)) {
+			MACAW_LOG(LogStageClear, Warning, "[StageClear] Could not add the stage clear banner to the HUD");
+			return;
+		}
+
+		mBanner = CoreUObject::MakeObjectRef(RawWidget);
+	}
+
+	void UStageClearSubsystem::DismissBanner() {
+		if (Engine::UStageClearBannerWidget* Banner{mBanner.Get()}) {
+			Banner->Dismiss();
+		}
 	}
 
 	bool UStageClearSubsystem::OpenStageSelect() {

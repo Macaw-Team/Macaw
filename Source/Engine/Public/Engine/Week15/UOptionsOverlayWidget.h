@@ -19,9 +19,11 @@ namespace Engine {
 	class UImage;
 	class USlider;
 	class UTextBlock;
+	class UUISettingsSubsystem;
 
 	// 화면을 흐리고 가운데 패널에 설정을 보이는 옵션 오버레이
-	// 지금은 마스터 볼륨 슬라이더와 음소거 토글만 있다. 값은 오디오 서브시스템에 바로 반영된다
+	// 마스터 볼륨 슬라이더·음소거 토글(오디오 서브시스템에 바로 반영)과 UI 크기 슬라이더가 있다
+	// UI 크기는 75·100·125% 세 단계로 맞춰지며, 끄는 중에 화면이 바뀌지 않도록 손을 뗄 때 반영한다
 	// 등장: 배경이 깔린 뒤 패널이 커지며 나타난다. 닫기(Esc·Back)는 등장 연출을 거꾸로 되돌린 뒤 숨긴다
 	// 닫혀도 HUD에서 빠지지 않고 숨기만 하므로 Open으로 다시 띄운다
 	UCLASS()
@@ -69,11 +71,18 @@ namespace Engine {
 		// 오디오 서브시스템의 값으로 슬라이더·숫자·아이콘을 맞춘다
 		void SyncFromAudio();
 		void RefreshVolumeDisplay();
+		// UI 설정 서브시스템의 값으로 UI 크기 슬라이더·숫자를 맞춘다
+		void SyncFromUISettings();
+		// 슬라이더 위치를 가장 가까운 단계에 맞추고 숫자를 갱신한다
+		void SnapScaleSlider();
 
 		Engine::UAudioSubsystem* GetAudio() const;
+		Engine::UUISettingsSubsystem* GetUISettings() const;
 
 		void HandleVolumeChanged(float Value);
 		void HandleMuteClicked();
+		void HandleScaleChanged(float Value);
+		void HandleScaleDragEnded();
 		void HandleBackClicked();
 
 	private:
@@ -90,6 +99,9 @@ namespace Engine {
 		Engine::UTextBlock* mVolumeNumber{};
 		Engine::UButton* mMuteButton{};
 		Engine::UImage* mMuteIcon{};
+		Engine::UTextBlock* mScaleLabel{};
+		Engine::USlider* mScaleSlider{};
+		Engine::UTextBlock* mScaleNumber{};
 		Engine::UButton* mBackButton{};
 		Engine::UTextBlock* mBackLabel{};
 

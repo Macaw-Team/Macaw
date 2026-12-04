@@ -15,11 +15,13 @@
 #include "Engine/UI/UImage.h"
 #include "Engine/UI/USlider.h"
 #include "Engine/UI/UTextBlock.h"
+#include "Engine/UI/UUISettingsSubsystem.h"
 #include "Engine/UWorld.h"
 #include "Engine/Week15/MenuButtonSounds.h"
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <string>
 #include <utility>
 
@@ -43,17 +45,19 @@ namespace Engine {
 
 		// 패널(화면 가운데 기준, px)
 		constexpr float PanelWidth{760.0f};
-		constexpr float PanelHeight{400.0f};
+		constexpr float PanelHeight{490.0f};
 		constexpr float PanelCornerRadius{24.0f};
 		const FVector4 PanelColor{0.06f, 0.09f, 0.13f, 0.8f};
 
 		// 제목
-		constexpr float TitleY{-130.0f};
+		constexpr float TitleY{-175.0f};
 		constexpr float TitleFontSize{50.0f};
 		constexpr float TitleWidth{600.0f};
 
 		// 볼륨 줄: 글자 · 슬라이더 · 숫자 · 음소거 아이콘(각 항목의 가운데 x)
-		constexpr float RowY{0.0f};
+		// UI 크기 줄은 같은 x 배치에 음소거 아이콘만 없다
+		constexpr float RowY{-45.0f};
+		constexpr float ScaleRowY{45.0f};
 		constexpr float RowFontSize{32.0f};
 		constexpr float LabelCenterX{-250.0f};
 		constexpr float LabelWidth{160.0f};
@@ -70,7 +74,7 @@ namespace Engine {
 		constexpr float MutedRowOpacity{0.4f};
 
 		// Back 버튼. 글자와 호버는 메뉴 버튼과 같은 방식을 쓴다
-		constexpr float BackY{130.0f};
+		constexpr float BackY{175.0f};
 		constexpr float BackFontSize{40.0f};
 		constexpr float BackWidth{240.0f};
 		constexpr float BackHeight{60.0f};
@@ -86,6 +90,30 @@ namespace Engine {
 		constexpr Int32 ContentZOrder{2};
 		constexpr Int32 PanelZOrder{0};
 		constexpr Int32 PanelItemZOrder{1};
+
+		// UI 크기 단계. 슬라이더 값 0~1을 같은 간격으로 나눠 대응시킨다
+		constexpr float UIScaleSteps[]{0.75f, 1.0f, 1.25f};
+		constexpr Int32 UIScaleStepCount{static_cast<Int32>(std::size(UIScaleSteps))};
+
+		Int32 SliderValueToScaleStep(float Value) {
+			return std::clamp(static_cast<Int32>(std::lround(Value * static_cast<float>(UIScaleStepCount - 1))), 0, UIScaleStepCount - 1);
+		}
+
+		float ScaleStepToSliderValue(Int32 Step) {
+			return static_cast<float>(Step) / static_cast<float>(UIScaleStepCount - 1);
+		}
+
+		Int32 NearestScaleStep(float Scale) {
+			Int32 Best{};
+
+			for (Int32 Step{1}; Step < UIScaleStepCount; ++Step) {
+				if (std::fabs(UIScaleSteps[Step] - Scale) < std::fabs(UIScaleSteps[Best] - Scale)) {
+					Best = Step;
+				}
+			}
+
+			return Best;
+		}
 
 		// 아이콘 경로(Content 기준)
 		constexpr const char* SpeakerIconPath{"UI/Icons/Speaker.png"};
@@ -198,6 +226,7 @@ namespace Engine {
 		mMuteHoverProgress = 0.0f;
 
 		SyncFromAudio();
+		SyncFromUISettings();
 		ApplyLayout();
 		UpdateHover(0.0f);
 		UpdateHitTest();
@@ -286,6 +315,27 @@ namespace Engine {
 		BindMenuButtonSounds(*MuteButton, *this);
 		mMuteButton = MuteButton.get();
 		ContentCanvas->AddChild(std::move(MuteButton));
+
+		std::unique_ptr<Engine::UTextBlock> ScaleLabel{MakeText("OptionsScaleLabel", "UI Scale", Engine::EWidgetHorizontalAlignment::Left)};
+		mScaleLabel = ScaleLabel.get();
+		ContentCanvas->AddChild(std::move(ScaleLabel));
+
+		std::unique_ptr<Engine::USlider> ScaleSlider{CoreUObject::NewObject<Engine::USlider>()};
+		ScaleSlider->SetName("OptionsScaleSlider");
+		ScaleSlider->SetZOrder(PanelItemZOrder);
+		ScaleSlider->GetOnValueChanged().Add([this](float Value) {
+			HandleScaleChanged(Value);
+		});
+		ScaleSlider->GetOnDragEnded().Add([this]() {
+			HandleScaleDragEnded();
+		});
+		BindMenuSliderSounds(*ScaleSlider, *this);
+		mScaleSlider = ScaleSlider.get();
+		ContentCanvas->AddChild(std::move(ScaleSlider));
+
+		std::unique_ptr<Engine::UTextBlock> ScaleNumber{MakeText("OptionsScaleNumber", "100%", Engine::EWidgetHorizontalAlignment::Center)};
+		mScaleNumber = ScaleNumber.get();
+		ContentCanvas->AddChild(std::move(ScaleNumber));
 
 		std::unique_ptr<Engine::UTextBlock> BackLabel{MakeText("OptionsBackLabel", "Back", Engine::EWidgetHorizontalAlignment::Center)};
 		FillParent(*BackLabel);
@@ -382,6 +432,9 @@ namespace Engine {
 		PlaceCentered(mVolumeSlider, SliderCenterX, RowY, SliderWidth, SliderHeight, Scale);
 		PlaceCentered(mVolumeNumber, NumberCenterX, RowY, NumberWidth, RowFontSize * 1.5f, Scale);
 		PlaceCentered(mMuteButton, MuteCenterX, RowY, MuteIconSize, MuteIconSize, Scale);
+		PlaceCentered(mScaleLabel, LabelCenterX, ScaleRowY, LabelWidth, RowFontSize * 1.5f, Scale);
+		PlaceCentered(mScaleSlider, SliderCenterX, ScaleRowY, SliderWidth, SliderHeight, Scale);
+		PlaceCentered(mScaleNumber, NumberCenterX, ScaleRowY, NumberWidth, RowFontSize * 1.5f, Scale);
 		PlaceCentered(mBackButton, 0.0f, BackY, BackWidth, BackHeight, Scale);
 
 		if (mTitle != nullptr) {
@@ -399,6 +452,19 @@ namespace Engine {
 		if (mVolumeSlider != nullptr) {
 			mVolumeSlider->SetTrackThickness(SliderTrackThickness * Scale);
 			mVolumeSlider->SetHandleSize(SliderHandleSize * Scale);
+		}
+
+		if (mScaleLabel != nullptr) {
+			mScaleLabel->SetFontSize(RowFontSize * Scale);
+		}
+
+		if (mScaleNumber != nullptr) {
+			mScaleNumber->SetFontSize(RowFontSize * Scale);
+		}
+
+		if (mScaleSlider != nullptr) {
+			mScaleSlider->SetTrackThickness(SliderTrackThickness * Scale);
+			mScaleSlider->SetHandleSize(SliderHandleSize * Scale);
 		}
 	}
 
@@ -436,6 +502,10 @@ namespace Engine {
 
 		if (mMuteButton != nullptr) {
 			mMuteButton->SetVisibility(Visibility);
+		}
+
+		if (mScaleSlider != nullptr) {
+			mScaleSlider->SetVisibility(Visibility);
 		}
 
 		if (mBackButton != nullptr) {
@@ -538,6 +608,52 @@ namespace Engine {
 		}
 
 		RefreshVolumeDisplay();
+	}
+
+	void UOptionsOverlayWidget::SyncFromUISettings() {
+		const Engine::UUISettingsSubsystem* Settings{GetUISettings()};
+
+		if (mScaleSlider != nullptr) {
+			mScaleSlider->SetValue(ScaleStepToSliderValue(NearestScaleStep(Settings != nullptr ? Settings->GetUserUIScale() : 1.0f)));
+		}
+
+		SnapScaleSlider();
+	}
+
+	void UOptionsOverlayWidget::SnapScaleSlider() {
+		const Int32 Step{SliderValueToScaleStep(mScaleSlider != nullptr ? mScaleSlider->GetValue() : 0.5f)};
+
+		if (mScaleSlider != nullptr) {
+			mScaleSlider->SetValue(ScaleStepToSliderValue(Step));
+		}
+
+		if (mScaleNumber != nullptr) {
+			mScaleNumber->SetText(std::to_string(static_cast<Int32>(std::lround(UIScaleSteps[Step] * 100.0f))) + "%");
+		}
+	}
+
+	Engine::UUISettingsSubsystem* UOptionsOverlayWidget::GetUISettings() const {
+		const Engine::AHUD* Hud{GetOwningHUD()};
+		const Engine::UWorld* World{Hud != nullptr ? Hud->GetWorld() : nullptr};
+		const Engine::UGameInstance* GameInstance{World != nullptr ? World->GetGameInstance() : nullptr};
+
+		return GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UUISettingsSubsystem>() : nullptr;
+	}
+
+	void UOptionsOverlayWidget::HandleScaleChanged(float Value) {
+		(void)Value;
+		// 끄는 동안에는 손잡이만 단계에 맞추고, 실제 UI 크기는 손을 뗄 때 바꾼다
+		SnapScaleSlider();
+	}
+
+	void UOptionsOverlayWidget::HandleScaleDragEnded() {
+		if (mScaleSlider == nullptr) {
+			return;
+		}
+
+		if (Engine::UUISettingsSubsystem* Settings{GetUISettings()}) {
+			Settings->SetUserUIScale(UIScaleSteps[SliderValueToScaleStep(mScaleSlider->GetValue())]);
+		}
 	}
 
 	void UOptionsOverlayWidget::HandleBackClicked() {

@@ -161,6 +161,26 @@ namespace Engine {
 			mCommands.push_back(std::move(Command));
 		}
 
+		Index_t GetCommandCount() const {
+			return mCommands.size();
+		}
+
+		// FirstIndex부터 끝까지의 명령을 화면 원점 기준으로 Scale배 한다
+		// 위치·크기·글자 크기·모서리 반지름·외곽선 두께·흐림 세기가 함께 커진다
+		void ScaleCommands(Index_t FirstIndex, float Scale) {
+			for (Index_t Index{FirstIndex}; Index < mCommands.size(); ++Index) {
+				Engine::FWidgetDrawCommand& Command{mCommands[Index]};
+				Command.mRect.mX *= Scale;
+				Command.mRect.mY *= Scale;
+				Command.mRect.mWidth *= Scale;
+				Command.mRect.mHeight *= Scale;
+				Command.mFontSize *= Scale;
+				Command.mRectStyle.mCornerRadius *= Scale;
+				Command.mRectStyle.mOutlineThickness *= Scale;
+				Command.mBlurStrength *= Scale;
+			}
+		}
+
 		void SortByZOrder() {
 			std::stable_sort(mCommands.begin(), mCommands.end(), [](const Engine::FWidgetDrawCommand& Left, const Engine::FWidgetDrawCommand& Right) {
 				if (Left.mZOrder != Right.mZOrder) {
