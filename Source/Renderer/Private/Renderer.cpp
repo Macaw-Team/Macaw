@@ -54,6 +54,7 @@
 #include "FSpriteRenderer.h"
 #include "FParticleRenderer.h"
 #include "Engine/Particles/FParticleRenderData.h"
+#include "Engine/FBatRenderData.h"
 #include "Engine/EditorMesh.h"
 #include "Core/Math/FVector4.h"
 
@@ -1673,6 +1674,11 @@ namespace Renderer {
             VertexDescription.mMacros.push_back({"MACAW_PARTICLE_COLOR", "1"});
         }
 
+        // BAT 인스턴싱은 스키닝 입력과 인스턴스 입력을 함께 쓰므로 입력 레이아웃이 알아볼 수 있게 매크로로 표시합니다.
+        if (VertexFactory.IsBatSkinned()) {
+            VertexDescription.mMacros.push_back({"MacawBatSkinned", "1"});
+        }
+
         if (PixelMode == Engine::EViewMode::Lit_Gouraud) {
             VertexDescription.mMacros.push_back({"LIGHTING_MODEL_GOURAUD", "1"});
 
@@ -1855,7 +1861,7 @@ namespace Renderer {
         }
 
         const EMeshPass Pass{LandscapeDebug ? EMeshPass::LandscapeDebug : EMeshPass::ShadowDepth};
-        Core::FString Key{Core::FString{VertexFactory.GetDepthShader()} + "|Depth" + (Skinned ? "|Skinned" : "") + (Cloth ? "|Cloth" : "") + (LandscapeHoles ? "|LandscapeHoles" : "")};
+        Core::FString Key{Core::FString{VertexFactory.GetDepthShader()} + "|Depth" + (VertexFactory.IsBatSkinned() ? "|BatSkinned" : Skinned ? "|Skinned" : "") + (Cloth ? "|Cloth" : "") + (LandscapeHoles ? "|LandscapeHoles" : "")};
         if (LandscapeDebug) {
             Key += '|';
             Key += PixelEntry;
@@ -1874,7 +1880,12 @@ namespace Renderer {
         RenderCore::FShaderDescription Description{};
         Description.mSourcePath = mShaderDirectory / VertexFactory.GetDepthShader();
         Description.mIncludeDirectories = {Description.mSourcePath.parent_path(), mShaderDirectory};
-        if (Skinned || Instanced) {
+        if (VertexFactory.IsBatSkinned()) {
+            // 깊이 셰이더도 본체와 같이 BAT로 변형해 그림자 모양을 맞춥니다.
+            Description.mMacros.push_back({"MacawSkinned", "1"});
+            Description.mMacros.push_back({"MacawInstanced", "1"});
+            Description.mMacros.push_back({"MacawBatSkinned", "1"});
+        } else if (Skinned || Instanced) {
             Description.mMacros.push_back({Skinned ? "MacawSkinned" : "MacawInstanced", "1"});
         }
 
@@ -2206,6 +2217,9 @@ namespace Renderer {
                 const Engine::FParticleMeshInstance* Particle{Command.mParticleInstance};
                 if (Particle != nullptr) {
                     Instances.push_back({{Particle->mWorld, Particle->mWorldInverse}, Particle->mColor});
+                } else if (const Engine::FBatInstance* Bat{Command.mBatInstance}) {
+                    // 행 번호는 float로 보내며 2^24 미만에서 정확합니다. 셰이더가 정수로 되돌려 Load합니다.
+                    Instances.push_back({{Bat->mWorld, Bat->mWorldInverse}, {1.0f, 1.0f, 1.0f, 1.0f}, {static_cast<float>(Bat->mRowA), static_cast<float>(Bat->mRowB), Bat->mFrac, 0.0f}});
                 } else {
                     Instances.push_back({Command.mPrimitive->mObjectConstants});
                 }

@@ -13,6 +13,7 @@
 #include "FScenePrimitive.h"
 #include "RendererStats.h"
 #include "Core/Stats.h"
+#include "Engine/FBatSkinnedSceneProxy.h"
 #include "Engine/FSkeletalMeshSceneProxy.h"
 #include "Asset/UMaterial.h"
 #include "Asset/UStaticMesh.h"
@@ -155,7 +156,46 @@ namespace Renderer {
             }
         }};
 
+        // BAT 배치: 보이는 인스턴스마다 섹션 드로를 복제합니다. 같은 파이프라인·머티리얼·메시의 드로는 제출 단계에서 한 번의 인스턴스 드로로 묶입니다.
+        const auto AddBatPrimitive{[&](const Renderer::FScenePrimitive& Primitive, const Engine::FBatSkinnedSceneProxy& Batch) {
+            const Engine::FBatRenderData* Data{Batch.GetInstances()};
+            Asset::UStaticMesh* Mesh{Primitive.mProxy->mMesh.Get()};
+
+            if (Data == nullptr || Data->mInstances.empty() || Mesh == nullptr || !Includes(Primitive, Family) || (!Mesh->HasResources() && !Mesh->CreateResources(mDevice))) {
+                return;
+            }
+
+            Core::TArray<Renderer::FMeshDrawCommand> Sections{};
+            AddCommands(Primitive, *Mesh, Family, Sections, nullptr);
+
+            if (Sections.empty()) {
+                return;
+            }
+
+            Commands.reserve(Commands.size() + Data->mInstances.size() * Sections.size());
+            for (const Engine::FBatInstance& Instance : Data->mInstances) {
+                const bool Visible{DirectionalShadowCull != nullptr ? DirectionalShadowCull->Intersects(Instance.mBounds, Primitive.mProxy->mCastFarShadow) : IsVisible(ViewProjection, Instance.mBounds)};
+
+                if (!Visible) {
+                    continue;
+                }
+
+                for (const Renderer::FMeshDrawCommand& Section : Sections) {
+                    Commands.push_back(Section);
+                    Commands.back().mBatInstance = &Instance;
+                }
+
+                ++Primitives;
+            }
+        }};
+
         for (const Renderer::FScenePrimitive& Primitive : Scene.GetPrimitives()) {
+            if (const auto* Batch{Engine::FBatSkinnedSceneProxy::FindBatProxy(*Primitive.mProxy)}) {
+                AddBatPrimitive(Primitive, *Batch);
+
+                continue;
+            }
+
             if (Primitive.mProxy->mParticles != nullptr) {
                 if (GetType() != Renderer::EMeshPass::ShadowDepth && Includes(Primitive, Family)) {
                     AddParticleCommands(Primitive, Family, ViewProjection, Commands, Primitives);

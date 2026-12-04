@@ -19,6 +19,7 @@
 #include "Engine/EPrimitiveType.h"
 #include "Engine/EWorldPlayState.h"
 #include "Engine/EWorldType.h"
+#include "Engine/Bat/UBatRenderSubsystem.h"
 #include "Engine/ULevel.h"
 #include "Engine/UWorld.h"
 
@@ -33,9 +34,9 @@ namespace Engine {
      * @brief 이 파일에서 사용하는 내부 보조 기능과 상태를 묶습니다.
      */
     namespace {
-        constexpr const char* MeshPath{"Characters/UAL1_Standard/UAL1_Standard.masset"};
-        constexpr const char* SkeletonPath{"Characters/UAL1_Standard/UAL1_Standard_Skeleton.masset"};
-        constexpr const char* WalkPath{"Characters/UAL1_Standard/Animations/UAL1_Standard_Anim_Armature_Walk_Loop.masset"};
+        constexpr const char* MeshPath{"Characters/SK_AdultMale_Regular_Pants/SK_AdultMale_Regular_Pants.masset"};
+        constexpr const char* SkeletonPath{"Characters/SK_AdultMale_Regular_Pants/SK_AdultMale_Regular_Pants_Skeleton.masset"};
+        constexpr const char* WalkPath{"Characters/SK_AdultMale_Regular_Pants/Animations/SK_AdultMale_Regular_Pants_Anim_Walk.masset"};
 
         /**
          * @brief 삭제 대기 중이 아닌 측정용 액터의 핸들을 모읍니다.
@@ -117,7 +118,51 @@ namespace Engine {
             return false;
         }
 
-        Engine::FCrowdBench::Clear(World);
+        // BAT 인스턴스와 액터를 함께 둘 수 있도록(나란히 비교) 서로를 지우지 않습니다. 전체 정리는 clear가 합니다.
+        if (Mode != Engine::ECrowdBenchMode::Bat) {
+            for (const auto& Handle : CollectBenchActors(World)) {
+                World.DestroyActor(Handle);
+            }
+        }
+
+        if (Mode == Engine::ECrowdBenchMode::Bat) {
+            auto* Subsystem{World.GetSubsystem<Engine::UBatRenderSubsystem>()};
+
+            if (Subsystem == nullptr) {
+                Message = "crowdbench: BAT subsystem is unavailable.";
+
+                return false;
+            }
+
+            const Uint32 BatColumns{static_cast<Uint32>(std::ceil(std::sqrt(static_cast<float>(Count))))};
+            const Uint32 BatRows{(Count + BatColumns - 1) / BatColumns};
+            FVector BatCenter{};
+            FVector BatForward{};
+            FVector BatRight{};
+            ComputeLayoutFrame(World, static_cast<float>(BatRows) * Spacing, BatCenter, BatForward, BatRight);
+
+            // 액터와 함께 배치할 때는 겹치지 않도록 한 칸 옆으로 비킵니다.
+            if (!CollectBenchActors(World).empty()) {
+                BatCenter = FVector{BatCenter.x + BatRight.x * Spacing * 1.5f, BatCenter.y + BatRight.y * Spacing * 1.5f, BatCenter.z};
+            }
+
+            Core::TArray<FVector> Locations{};
+            Locations.reserve(Count);
+
+            for (Uint32 Index{}; Index < Count; ++Index) {
+                const float Column{static_cast<float>(Index % BatColumns) - static_cast<float>(BatColumns - 1) * 0.5f};
+                const float Row{static_cast<float>(Index / BatColumns) - static_cast<float>(BatRows - 1) * 0.5f};
+
+                Locations.push_back(FVector{BatCenter.x + BatRight.x * Column * Spacing + BatForward.x * Row * Spacing, BatCenter.y + BatRight.y * Column * Spacing + BatForward.y * Row * Spacing, GroundZ});
+            }
+
+            Core::FString Detail{};
+            const bool Started{Subsystem->StartBench(Locations, Detail)};
+
+            Message = "crowdbench: " + Detail;
+
+            return Started;
+        }
 
         // 삭제는 안전한 경계에서 처리되므로 같은 이름이 남아 있을 수 있어 묶음마다 번호를 붙입니다.
         static Uint32 BatchSerial{};
@@ -205,6 +250,11 @@ namespace Engine {
         const auto Handles{CollectBenchActors(World)};
         Uint32 Requested{};
 
+        if (auto* Subsystem{World.GetSubsystem<Engine::UBatRenderSubsystem>()}) {
+            Requested += Subsystem->GetBenchCount();
+            Subsystem->StopBench();
+        }
+
         for (const auto& Handle : Handles) {
             if (World.DestroyActor(Handle)) {
                 ++Requested;
@@ -218,7 +268,9 @@ namespace Engine {
      * @brief 월드에 있는 측정용 액터 수를 셉니다.
      */
     Uint32 Engine::FCrowdBench::Count(const Engine::UWorld& World) {
-        return static_cast<Uint32>(CollectBenchActors(World).size());
+        const auto* Subsystem{World.GetSubsystem<Engine::UBatRenderSubsystem>()};
+
+        return static_cast<Uint32>(CollectBenchActors(World).size()) + (Subsystem != nullptr ? Subsystem->GetBenchCount() : 0u);
     }
 
     /**
@@ -231,6 +283,8 @@ namespace Engine {
             Mode = Engine::ECrowdBenchMode::Still;
         } else if (Text == "prim") {
             Mode = Engine::ECrowdBenchMode::Primitive;
+        } else if (Text == "bat") {
+            Mode = Engine::ECrowdBenchMode::Bat;
         } else {
             return false;
         }

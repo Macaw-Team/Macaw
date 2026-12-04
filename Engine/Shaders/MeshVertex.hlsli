@@ -117,6 +117,12 @@ struct FMeshVertexInput {
 #ifdef MACAW_PARTICLE_COLOR
     float4 mParticleColor : INSTANCE_PARTICLE_COLOR;
 #endif
+#ifdef MacawBatSkinned
+    /**
+     * @brief BAT 인스턴스의 (앞쪽 행, 뒤쪽 행, 보간 비율, 예약)입니다.
+     */
+    float4 mBat : INSTANCE_BAT;
+#endif
 #endif
 };
 

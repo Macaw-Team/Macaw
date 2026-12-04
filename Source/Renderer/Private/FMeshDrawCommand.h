@@ -16,6 +16,7 @@ namespace Asset {
 
 namespace Engine {
     struct FParticleMeshInstance;
+    struct FBatInstance;
 }
 
 namespace Renderer {
@@ -84,6 +85,11 @@ namespace Renderer {
         const FLandscapeTileLod* mLandscapeLod{};
 
         const Engine::FParticleMeshInstance* mParticleInstance{};
+
+        /**
+         * @brief BAT 배치의 인스턴스 하나이며, 배치가 아닌 드로에서는 nullptr입니다.
+         */
+        const Engine::FBatInstance* mBatInstance{};
 
         /**
          * @brief 이 드로의 첫 인덱스 오프셋입니다.

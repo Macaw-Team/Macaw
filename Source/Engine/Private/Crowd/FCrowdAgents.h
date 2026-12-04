@@ -56,6 +56,7 @@ namespace Engine {
         Core::TArray<Uint8> mHasPendingJump{};                  ///< 대기 중인 점프가 있으면 1
         Core::TArray<Engine::ECrowdAgentState> mState{};        ///< 상태
         Core::TArray<Engine::ECrowdRemoveReason> mRemove{};     ///< 이번 프레임 끝에 지울 이유
+        Core::TArray<Uint8> mVariant{};                         ///< 캐릭터 종류 번호. 생성할 때 한 번 정합니다. 순서가 바뀌는 RemoveSwap에도 사람과 함께 움직입니다
 
         /** @brief 사람 수입니다. */
         Uint32 Num() const {
@@ -72,7 +73,7 @@ namespace Engine {
             Function(mCellX); Function(mCellY); Function(mCellZ);
             Function(mHeading); Function(mPendingHeading); Function(mHasPendingTurn);
             Function(mJumpPoint); Function(mJumpLandZ); Function(mJumpIsHigh); Function(mHasPendingJump);
-            Function(mState); Function(mRemove);
+            Function(mState); Function(mRemove); Function(mVariant);
         }
 
         /** @brief 미리 공간을 잡습니다. */
@@ -89,7 +90,7 @@ namespace Engine {
          * @brief 사람 한 명을 추가합니다.
          * @return 추가한 사람의 번호입니다.
          */
-        Uint32 Add(float X, float Y, float Z, Engine::ECrowdHeading Heading, float WalkSpeed, float TurnRate, float AnimTime) {
+        Uint32 Add(float X, float Y, float Z, Engine::ECrowdHeading Heading, float WalkSpeed, float TurnRate, float AnimTime, Uint8 Variant = 0) {
             mPosX.push_back(X); mPosY.push_back(Y); mPosZ.push_back(Z);
             mVelX.push_back(0.0f); mVelY.push_back(0.0f); mVelZ.push_back(0.0f);
             mForceX.push_back(0.0f); mForceY.push_back(0.0f);
@@ -109,6 +110,7 @@ namespace Engine {
             mHasPendingJump.push_back(0);
             mState.push_back(Engine::ECrowdAgentState::Walk);
             mRemove.push_back(Engine::ECrowdRemoveReason::None);
+            mVariant.push_back(Variant);
 
             return Num() - 1;
         }

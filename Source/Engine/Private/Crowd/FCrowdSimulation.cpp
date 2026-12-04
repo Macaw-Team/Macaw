@@ -117,11 +117,13 @@ namespace Engine {
 
     void FCrowdSimulation::Stop(Engine::UWorld& World) {
         mBoxes.Clear(World);
+        mBat.Clear(World);
         Reset();
     }
 
     void FCrowdSimulation::Reset() {
         mBoxes.Forget();
+        mBat.Forget();
         mAgents.Clear();
         mGround.reset();
         mEscapeGround = nullptr;
@@ -185,7 +187,20 @@ namespace Engine {
         mTotalMilliseconds = mTotalMilliseconds * 0.9 + TotalMilliseconds * 0.1;
 
         // 그리기 연결은 처리 단계와 따로 잽니다. 박스 액터 비용이 군중 계산 시간에 섞이지 않게 합니다.
-        mBoxes.Sync(World, mAgents, mSettings.mMaxDebugBoxes);
+        // 렌더 방식은 설정에서 고릅니다. 쓰지 않는 쪽은 올려 둔 것을 내려 두 방식이 겹치지 않게 합니다.
+        const Engine::ECrowdRenderMode Mode{mSettings.mRenderMode};
+
+        if (Mode != Engine::ECrowdRenderMode::Bat) {
+            mBoxes.Sync(World, mAgents, mSettings.mMaxDebugBoxes);
+        } else if (mBoxes.Num() != 0) {
+            mBoxes.Clear(World);
+        }
+
+        if (Mode != Engine::ECrowdRenderMode::Boxes) {
+            mBat.Sync(World, mAgents, mSettings, DeltaTime);
+        } else {
+            mBat.Clear(World);
+        }
     }
 
     bool FCrowdSimulation::IsRunning() const {
@@ -227,7 +242,8 @@ namespace Engine {
         char Buffer[96]{};
         std::snprintf(Buffer, sizeof(Buffer), "%.3f ms", mTotalMilliseconds);
 
-        Core::FString Text{"crowd: " + std::to_string(mAgents.Num()) + " agents (" + std::to_string(GetPendingSpawn()) + " pending), arrived " + std::to_string(mStats.mArrived) + ", fell " + std::to_string(mStats.mFell) + ", boxes " + std::to_string(mBoxes.Num()) + ", update " + Buffer + " ["};
+        Core::FString Text{"crowd: " + std::to_string(mAgents.Num()) + " agents (" + std::to_string(GetPendingSpawn()) + " pending), arrived " + std::to_string(mStats.mArrived) + ", fell " + std::to_string(mStats.mFell) + ", boxes " + std::to_string(mBoxes.Num()) + ", bat " + std::to_string(mBat.Num()) + ", update " + Buffer + " ["};
+
 
         for (std::size_t Index{}; Index < mProcessors.size(); ++Index) {
             std::snprintf(Buffer, sizeof(Buffer), "%s%s %.3f", Index == 0 ? "" : ", ", mProcessors[Index]->GetName(), mProcessorMilliseconds[Index]);

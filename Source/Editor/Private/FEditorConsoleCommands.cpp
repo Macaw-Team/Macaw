@@ -18,6 +18,7 @@
 #include "Engine/Component/UCharacterMovementComponent.h"
 #include "Engine/EPrimitiveType.h"
 #include "Engine/Engine.h"
+#include "Engine/Crowd/FCrowdAnimationBaker.h"
 #include "Engine/FCrowdBench.h"
 #include "Engine/FProject.h"
 #include "Engine/ULevel.h"
@@ -241,7 +242,7 @@ namespace Editor {
 		}});
 
         // 군중 렌더링 측정용 더미 액터를 배치합니다. 플레이 중인 월드(PIE)에서만 동작합니다.
-        mConsoleCommands.Register({"crowdbench", "<count> [walk/still/prim] [spacing] [z] | clear | status", {"clear", "status", "walk", "still", "prim"}, [this](const Editor::FConsoleInvocation& Invocation) {
+        mConsoleCommands.Register({"crowdbench", "<count> [walk/still/prim/bat] [spacing] [z] | clear | status", {"clear", "status", "walk", "still", "prim", "bat"}, [this](const Editor::FConsoleInvocation& Invocation) {
             Engine::UWorld* TargetWorld{mEngine != nullptr ? mEngine->GetWorld() : nullptr};
 
             if (TargetWorld == nullptr) {
@@ -281,7 +282,7 @@ namespace Editor {
             float GroundZ{0.0f};
 
             if (Input >> ModeText && !Engine::FCrowdBench::ParseMode(ModeText, Mode)) {
-                AddLog("crowdbench: mode must be walk, still or prim.");
+                AddLog("crowdbench: mode must be walk, still, prim or bat.");
 
                 return;
             }
@@ -293,6 +294,62 @@ namespace Editor {
             Core::FString Message{};
             Engine::FCrowdBench::Spawn(*TargetWorld, Count, Mode, Spacing, GroundZ, Message);
             AddLog(Message);
+        }});
+        // 캐릭터 폴더의 Idle/Walk 클립을 BAT로 굽고 저장·재로드해 검증합니다. 전용 창이 생기기 전의 확인용입니다.
+        mConsoleCommands.Register({"batbake", "<CharacterFolder e.g. SK_AdultMale_Regular_Pants> [outTexturePath]", {}, [this](const Editor::FConsoleInvocation& Invocation) {
+            std::istringstream Input{Core::FString{Invocation.mArguments}};
+            Core::FString Folder{};
+            Core::FString Out{};
+            Input >> Folder >> Out;
+
+            Asset::FAssetManager* Assets{GetProject() != nullptr ? GetProject()->GetAssets() : nullptr};
+
+            if (Assets == nullptr || Folder.empty()) {
+                AddLog("batbake: " + MakeUsage(Invocation));
+
+                return;
+            }
+
+            if (Out.empty()) {
+                Out = "Characters/BAT/BAT_" + Folder + ".masset";
+            }
+
+            const Core::FString Base{"Characters/" + Folder + "/"};
+            Engine::FBatBakeRequest Request{};
+            Request.mMeshPath = Base + Folder + ".masset";
+            Request.mSkeletonPath = Base + Folder + "_Skeleton.masset";
+            Request.mClips.push_back({"Idle", Base + "Animations/" + Folder + "_Anim_Idle.masset", true, 0.0f});
+            Request.mClips.push_back({"Walk", Base + "Animations/" + Folder + "_Anim_Walk.masset", true, 0.0f});
+
+            Engine::FBatBakeResult Result{};
+            Core::FString Error{};
+
+            if (!Engine::FCrowdAnimationBaker::Bake(*Assets, Request, Result, Error)) {
+                AddLog("batbake: bake failed: " + Error);
+
+                return;
+            }
+
+            AddLog("batbake: " + Result.mReport.mLog);
+            AddLog("batbake: orthogonality=" + std::to_string(Result.mReport.mMaxOrthogonalityError) + " halfFrame=" + std::to_string(Result.mReport.mMaxHalfFrameError) + " loopSeam=" + std::to_string(Result.mReport.mMaxLoopSeamError) + " maxFrameStep=" + std::to_string(Result.mReport.mMaxFrameStep) + " rootLockedClips=" + std::to_string(Result.mReport.mRootLockedClips));
+
+            if (!Engine::FCrowdAnimationBaker::Save(*Assets, Out, Request, Result, Error)) {
+                AddLog("batbake: save failed: " + Error);
+
+                return;
+            }
+
+            Engine::FBatBakeRequest LoadedRequest{};
+            Engine::FBatBakeResult Loaded{};
+
+            if (!Engine::FCrowdAnimationBaker::Load(*Assets, Out, LoadedRequest, Loaded, Error)) {
+                AddLog("batbake: reload failed: " + Error);
+
+                return;
+            }
+
+            const bool Same{Loaded.mTexels == Result.mTexels && Loaded.mClips.size() == Result.mClips.size() && Loaded.mWidth == Result.mWidth && Loaded.mHeight == Result.mHeight};
+            AddLog(Core::FString{"batbake: saved '"} + Out + "' and reloaded, texels " + (Same ? "identical." : "DIFFER."));
         }});
         // fps와 군중 통계를 프레임마다 CSV로 저장해 최적화 전후를 비교합니다.
         mConsoleCommands.Register({"statlog", "start [name] [frames] [warmup] [note...] | cancel | status", {"start", "cancel", "status"}, [this](const Editor::FConsoleInvocation& Invocation) {

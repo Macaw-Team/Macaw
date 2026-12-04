@@ -86,5 +86,58 @@ void SkinVertex(inout float3 Position, inout float3 Normal, inout float4 Tangent
     // 접선은 표면을 따라가므로 위치 행렬로 변환하고, 거울 변환이면 종법선이 뒤집히지 않도록 W 부호를 반전합니다.
     Tangent = float4(mul(Tangent.xyz, (float3x3)Transform), Tangent.w * (determinant((float3x3)Transform) < 0.0f ? -1.0f : 1.0f));
 }
+
+#ifdef MacawBatSkinned
+/**
+ * @brief 스켈레톤의 모든 클립 프레임을 담은 본 행렬 텍스처(BAT)입니다.
+ * @details 가로는 본 번호 * 3 + 열 번호, 세로는 클립 프레임입니다. 텍셀 j는 스킨 행렬의 열 j를 (M(0,j), M(1,j), M(2,j), M(3,j))로 담습니다.
+ */
+Texture2D<float4> BatTexture : register(t14);
+
+/**
+ * @brief BAT에서 읽은 두 프레임을 보간한 행렬 열을 가중치로 섞어 정점을 변형합니다.
+ * @param Position 입출력 위치입니다. 바인드 위치를 현재 메시 공간 위치로 바꿉니다.
+ * @param Normal 입출력 법선입니다.
+ * @param Tangent 입출력 접선과 부호입니다.
+ * @param BoneIndices 본 번호입니다.
+ * @param Weights 본 영향입니다.
+ * @param Bat 인스턴스의 (앞쪽 행, 뒤쪽 행, 보간 비율, 예약)입니다.
+ * @details 스킨 행렬은 이동과 회전뿐이라 법선과 접선은 같은 열의 3x3 부분으로 변환합니다. 굽기 단계가 직교성을 검증합니다.
+ */
+void SkinVertexBat(inout float3 Position, inout float3 Normal, inout float4 Tangent, uint4 BoneIndices, float4 Weights, float4 Bat) {
+    const float Total = {dot(Weights, float4(1.0f, 1.0f, 1.0f, 1.0f))};
+
+    if (Total <= 0.0f) {
+        return;
+    }
+
+    const int RowA = {(int)(Bat.x + 0.5f)};
+    const int RowB = {(int)(Bat.y + 0.5f)};
+    float4 Column0 = {(float4)0};
+    float4 Column1 = {(float4)0};
+    float4 Column2 = {(float4)0};
+
+    [unroll]
+    for (uint Slot = {0}; Slot < 4; ++Slot) {
+        const float Weight = {Weights[Slot] / Total};
+
+        if (Weight <= 0.0f) {
+            continue;
+        }
+
+        const int X = {(int)BoneIndices[Slot] * 3};
+
+        Column0 += lerp(BatTexture.Load(int3(X, RowA, 0)), BatTexture.Load(int3(X, RowB, 0)), Bat.z) * Weight;
+        Column1 += lerp(BatTexture.Load(int3(X + 1, RowA, 0)), BatTexture.Load(int3(X + 1, RowB, 0)), Bat.z) * Weight;
+        Column2 += lerp(BatTexture.Load(int3(X + 2, RowA, 0)), BatTexture.Load(int3(X + 2, RowB, 0)), Bat.z) * Weight;
+    }
+
+    const float4 Point = {float4(Position, 1.0f)};
+
+    Position = float3(dot(Point, Column0), dot(Point, Column1), dot(Point, Column2));
+    Normal = float3(dot(Normal, Column0.xyz), dot(Normal, Column1.xyz), dot(Normal, Column2.xyz));
+    Tangent = float4(float3(dot(Tangent.xyz, Column0.xyz), dot(Tangent.xyz, Column1.xyz), dot(Tangent.xyz, Column2.xyz)), Tangent.w);
+}
+#endif
 #endif
 #endif
