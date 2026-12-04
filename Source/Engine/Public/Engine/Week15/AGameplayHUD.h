@@ -7,11 +7,14 @@
 #include "AGameplayHUD.generated.h"
 
 namespace Engine {
+	class AEscapeCommandPickup;
 	class UCommandSelectorWidget;
 	class UControlsBarWidget;
 	class UPauseMenuWidget;
+	class UPickupHelpOverlayWidget;
 	class UStageClearSubsystem;
 	enum class EControlsPromptSet : Uint8;
+	enum class EEscapeCommand : Uint8;
 
 	// Week15 게임 플레이 중 화면 아래 조작법 띠 등 인게임 위젯을 띄우는 HUD
 	// Esc(또는 Shift+Esc)로 일시정지 메뉴를 띄운다. 일시정지 중에도 Tick이 돌아 위젯이 입력을 받는다
@@ -34,6 +37,15 @@ namespace Engine {
 	private:
 		// 도움말 액터에서 이 레벨에서 숨길 항목을 모으고, 시작부터 조작법을 켜는 액터가 있으면 켜며, 아니면 띠를 내린 채 시작한다
 		void InitializeControlsHelp();
+		// 루트 아이템의 줍기 범위에 들어오면 켜져 있던 도움말을 끄고 줍기 안내를 올리며, 벗어나거나 주우면 내린다
+		void UpdatePickupPrompt();
+		// 플레이어 캐릭터가 줍기 범위 안에 있는 루트 아이템. 없으면 nullptr
+		Engine::AEscapeCommandPickup* GetPickupInRange() const;
+		// 범위 안에 있던 루트 아이템이 사라졌으면 주운 것으로 보고 도움말 창을 띄운다
+		void HandlePickupCollected();
+		bool IsPickupHelpOpen() const;
+		// 루트 아이템 도움말 창이 닫히면 예약해 둔 조작법 항목을 띄운다. 이 레벨에서 숨기던 항목이면 숨김을 푼다
+		void ShowKeysAfterPickupHelp();
 		// H가 눌리면 띠가 켜져 있을 때는 끄고, 꺼져 있을 때는 이 레벨의 조작법을 모두 켠다
 		void HandleHelpInput();
 		// 바뀐 조작법 상태를 띠에 반영한다. 화면 전환, 클리어, 레벨 선택 중에는 미룬다
@@ -45,9 +57,7 @@ namespace Engine {
 		bool IsScreenTransitioning() const;
 		// 메뉴가 닫혀 있을 때 Esc가 눌리면 일시정지 메뉴를 띄운다. 열린 메뉴의 Esc는 메뉴가 처리한다
 		void HandlePauseInput();
-		// 테스트용: F7이 눌리면 위의 명령 목록을 숨기거나 다시 보인다
-		void HandleCommandListTestInput();
-		// 스테이지 클리어 중, 레벨 선택 창이 떠 있는 동안, F7로 숨긴 동안에는 명령 목록을 올린다
+		// 스테이지 클리어 중과 레벨 선택 창이 떠 있는 동안에는 명령 목록을 올린다
 		void UpdateCommandList();
 		// 스테이지 클리어 중에는 조작법 띠를 내리고, 계속 진행 입력을 받게 되면 다음 안내로 바꿔 올린다
 		void UpdateStageClearPrompt();
@@ -63,13 +73,21 @@ namespace Engine {
 		CoreUObject::TObjectRef<Engine::UControlsBarWidget> mControlsBar{};
 		// 화면 위 명령 목록(HUD가 소유)
 		CoreUObject::TObjectRef<Engine::UCommandSelectorWidget> mCommandList{};
-		// F7로 명령 목록을 숨겼는지
-		bool mCommandListToggledOff{};
 		// 켜 둘 조작법 항목(ControlsKey 비트). 0이면 도움말이 꺼진 상태
 		Uint32 mHelpKeys{};
 		// 이 레벨의 조작법 띠에서 숨기는 항목(ControlsKey 비트)
 		Uint32 mHiddenHelpKeys{};
-		// mHelpKeys를 아직 띠에 반영하지 못했는지
+		// 줍기 안내를 띄우는 중. 이동안에는 조작법 대신 줍기 안내가 띠에 보이고 H는 듣지 않는다
+		bool mPickupPrompt{};
+		// 지난 Tick에 줍기 범위 안에 있던 루트 아이템(레벨이 소유)
+		CoreUObject::TObjectRef<Engine::AEscapeCommandPickup> mTrackedPickup{};
+		// 그 아이템이 주는 명령. 아이템이 사라진 뒤에도 알 수 있게 따로 둔다
+		Engine::EEscapeCommand mTrackedCommand{};
+		// 루트 아이템 도움말 창이 닫힌 뒤에 띄울 조작법 항목(ControlsKey 비트)
+		Uint32 mKeysAfterPickupHelp{};
+		// 루트 아이템을 주웠을 때 띄우는 도움말 창(HUD가 소유)
+		CoreUObject::TObjectRef<Engine::UPickupHelpOverlayWidget> mPickupHelp{};
+		// mHelpKeys나 mPickupPrompt를 아직 띠에 반영하지 못했는지
 		bool mHelpDirty{};
 		// 첫 Tick에서 도움말 시작 상태를 정했는지
 		bool mHelpInitialized{};

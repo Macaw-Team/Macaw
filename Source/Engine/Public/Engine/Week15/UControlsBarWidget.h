@@ -20,6 +20,8 @@ namespace Engine {
 		StageClear,
 		// 레벨 선택 창 조작
 		LevelSelect,
+		// 명령 루트 아이템을 주울 수 있을 때의 안내
+		Pickup,
 		Count
 	};
 

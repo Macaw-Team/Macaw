@@ -32,6 +32,8 @@ namespace Engine {
 		constexpr float UnselectedOpacity{0.45f};
 		// 선택 전환 시간(초)
 		constexpr float TransitionSeconds{0.2f};
+		// 보유 명령이 바뀔 때 항목이 비켜서고 나타나는 시간(초)
+		constexpr float RosterSeconds{0.3f};
 		// 이웃한 항목 중심 사이 간격(px)
 		constexpr float SlotSpacing{150.0f};
 		// 화면 위 끝에서 선택된 아이콘 위 끝까지의 간격(px)
@@ -94,6 +96,7 @@ namespace Engine {
 			BuildWidgetTree();
 		}
 
+		UpdateRoster(0.0f);
 		UpdateSelection(FindSelectedCommand(), 0.0f);
 		ApplyLayout();
 	}
@@ -101,6 +104,7 @@ namespace Engine {
 	void UCommandSelectorWidget::NativeTick(float DeltaTime) {
 		Engine::UUserWidget::NativeTick(DeltaTime);
 
+		UpdateRoster(DeltaTime);
 		UpdateSelection(FindSelectedCommand(), DeltaTime);
 		UpdateSlide(DeltaTime);
 		ApplyLayout();
@@ -108,6 +112,10 @@ namespace Engine {
 
 	void UCommandSelectorWidget::SetShouldShow(bool ShouldShow) {
 		mShouldShow = ShouldShow;
+	}
+
+	void UCommandSelectorWidget::SetTransitionHeld(bool Held) {
+		mTransitionHeld = Held;
 	}
 
 	void UCommandSelectorWidget::SetIntroDelay(float Seconds) {
@@ -206,13 +214,61 @@ namespace Engine {
 		}
 	}
 
-	Engine::EEscapeCommand UCommandSelectorWidget::FindSelectedCommand() const {
+	const Engine::AEscapeCharacter* UCommandSelectorWidget::FindCharacter() const {
 		const Engine::AHUD* Hud{GetOwningHUD()};
 		const Engine::UWorld* World{Hud != nullptr ? Hud->GetWorld() : nullptr};
 		const Engine::APlayerController* Controller{World != nullptr ? World->GetFirstPlayerController() : nullptr};
-		const Engine::AEscapeCharacter* Character{Controller != nullptr ? CoreUObject::Cast<Engine::AEscapeCharacter>(Controller->GetPawn()) : nullptr};
+
+		return Controller != nullptr ? CoreUObject::Cast<Engine::AEscapeCharacter>(Controller->GetPawn()) : nullptr;
+	}
+
+	Engine::EEscapeCommand UCommandSelectorWidget::FindSelectedCommand() const {
+		const Engine::AEscapeCharacter* Character{FindCharacter()};
 
 		return Character != nullptr ? Character->GetSelectedCommand() : Engine::EEscapeCommand::None;
+	}
+
+	void UCommandSelectorWidget::UpdateRoster(float DeltaTime) {
+		const Engine::AEscapeCharacter* Character{FindCharacter()};
+
+		if (Character == nullptr) {
+			return;
+		}
+
+		bool Owned[EntryCount]{};
+		Int32 OwnedCount{};
+		bool Changed{!mRosterInitialized};
+
+		for (Int32 Index{}; Index < EntryCount; ++Index) {
+			Owned[Index] = Character->HasCommand(Entries[Index].mCommand);
+			OwnedCount += Owned[Index] ? 1 : 0;
+			Changed = Changed || Owned[Index] != mOwned[Index];
+		}
+
+		if (Changed) {
+			Int32 Slot{};
+
+			for (Int32 Index{}; Index < EntryCount; ++Index) {
+				// 가진 항목만 왼쪽부터 채워 화면 가운데에 모은다. 사라지는 항목은 제자리에서 사라진다
+				mTargetCenterX[Index] = Owned[Index] ? (static_cast<float>(Slot++) - static_cast<float>(OwnedCount - 1) * 0.5f) * SlotSpacing : mCenterX[Index];
+				mOwned[Index] = Owned[Index];
+				mStartPresence[Index] = mRosterInitialized ? mPresence[Index] : (Owned[Index] ? 1.0f : 0.0f);
+				// 새로 나타나는 항목은 밀려 오지 않고 자기 자리에서 커진다
+				mStartCenterX[Index] = mRosterInitialized && mPresence[Index] > 0.0f ? mCenterX[Index] : mTargetCenterX[Index];
+			}
+
+			mRosterElapsed = mRosterInitialized ? 0.0f : RosterSeconds;
+			mRosterInitialized = true;
+		} else if (!mTransitionHeld && std::isfinite(DeltaTime) && DeltaTime > 0.0f) {
+			mRosterElapsed = std::min(mRosterElapsed + std::min(DeltaTime, MaxStepSeconds), RosterSeconds);
+		}
+
+		const float Alpha{EaseOutCubic(mRosterElapsed / RosterSeconds)};
+
+		for (Int32 Index{}; Index < EntryCount; ++Index) {
+			mPresence[Index] = std::lerp(mStartPresence[Index], mOwned[Index] ? 1.0f : 0.0f, Alpha);
+			mCenterX[Index] = std::lerp(mStartCenterX[Index], mTargetCenterX[Index], Alpha);
+		}
 	}
 
 	void UCommandSelectorWidget::UpdateSelection(Engine::EEscapeCommand Selected, float DeltaTime) {
@@ -229,7 +285,7 @@ namespace Engine {
 
 				mStartAmounts[Index] = mAmounts[Index];
 			}
-		} else if (std::isfinite(DeltaTime) && DeltaTime > 0.0f) {
+		} else if (!mTransitionHeld && std::isfinite(DeltaTime) && DeltaTime > 0.0f) {
 			mElapsed += DeltaTime;
 		}
 
@@ -255,16 +311,19 @@ namespace Engine {
 		const float LabelTop{TopMargin + SelectedIconSize + LabelGap + SlideOffset};
 
 		for (Int32 Index{}; Index < EntryCount; ++Index) {
-			// 위치는 화면 위 가운데를 원점으로 한 px 값. 전환 중에도 항목은 좌우로 움직이지 않는다
-			const float CenterX{(static_cast<float>(Index) - static_cast<float>(EntryCount - 1) * 0.5f) * SlotSpacing};
-			const float Size{std::lerp(UnselectedIconSize, SelectedIconSize, mAmounts[Index])};
-			const float Opacity{std::lerp(UnselectedOpacity, 1.0f, mAmounts[Index])};
+			// 위치는 화면 위 가운데를 원점으로 한 px 값
+			const float CenterX{mCenterX[Index]};
+			const float Presence{mPresence[Index]};
+			const float Size{std::lerp(UnselectedIconSize, SelectedIconSize, mAmounts[Index]) * Presence};
+			const float Opacity{std::lerp(UnselectedOpacity, 1.0f, mAmounts[Index]) * Presence};
+			const Engine::ESlateVisibility Visibility{Presence > 0.0f ? Engine::ESlateVisibility::HitTestInvisible : Engine::ESlateVisibility::Collapsed};
 
 			if (Engine::UImage* Icon{mIcons[Index]}) {
 				Icon->SetAnchors({0.5f, 0.0f}, {0.5f, 0.0f});
 				Icon->SetAlignment({0.5f, 0.5f});
 				Icon->SetOffsets(CenterX, IconCenterY, Size, Size);
 				Icon->SetRenderOpacity(Opacity);
+				Icon->SetVisibility(Visibility);
 			}
 
 			if (Engine::UTextBlock* Label{mLabels[Index]}) {
@@ -272,6 +331,7 @@ namespace Engine {
 				Label->SetAlignment({0.5f, 0.0f});
 				Label->SetOffsets(CenterX, LabelTop, LabelWidth, LabelHeight);
 				Label->SetRenderOpacity(Opacity);
+				Label->SetVisibility(Visibility);
 			}
 		}
 	}

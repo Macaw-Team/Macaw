@@ -1,0 +1,118 @@
+#pragma once
+
+#include "Core/ReflectionMacros.h"
+#include "Core/Types.h"
+#include "Engine/EPlayerInputMode.h"
+#include "Engine/GameLogic/EEscapeCommand.h"
+#include "Engine/UI/UUserWidget.h"
+
+#include <memory>
+
+#include "UPickupHelpOverlayWidget.generated.h"
+
+namespace Asset {
+	class FAnimatedTexture;
+}
+
+namespace Engine {
+	class UBackgroundBlur;
+	class UButton;
+	class UCanvasPanel;
+	class UImage;
+	class UTextBlock;
+	class UWorld;
+
+	// 명령 루트 아이템을 주웠을 때 게임을 멈추고 띄우는 도움말 창. 제목과 설명은 아직 임시 글자다
+	// 데모가 있는 명령은 GIF를 반복 재생한다
+	// Open이 월드를 일시정지하고, 확인 버튼·Esc로 닫기 연출이 끝나면 일시정지를 푼다
+	// 모양과 등장·닫기 연출은 조작법 오버레이와 같다. 닫혀도 HUD에서 빠지지 않고 숨기만 한다
+	UCLASS()
+	class UPickupHelpOverlayWidget : public Engine::UUserWidget {
+		GENERATED_BODY()
+
+	public:
+		UPickupHelpOverlayWidget();
+		~UPickupHelpOverlayWidget() override;
+
+	public:
+		void NativeConstruct() override;
+		void NativeTick(float DeltaTime) override;
+		// 떠 있는 동안에는 아래 위젯으로 클릭이 새지 않게 막는다
+		bool HandlePointerDown(const Engine::FWidgetRect& AllocatedRect, const FVector2& PointerPosition) override;
+
+		// 월드를 일시정지하고 주운 명령의 도움말을 등장 연출부터 보인다. 이미 떠 있으면 아무것도 하지 않는다
+		void Open(Engine::EEscapeCommand Command);
+
+		// 등장 연출부터 닫기 연출이 끝날 때까지 true
+		bool IsOpen() const;
+
+	private:
+		enum class EState : Uint8 {
+			Closed,
+			Opening,
+			Open,
+			Closing
+		};
+
+		void BuildWidgetTree();
+
+		void UpdateAnimation(float DeltaTime);
+		// 데모 재생 시간을 진행시키고 보일 프레임을 정한다
+		void UpdateDemo(float DeltaTime);
+		// 연출 경과 시간에 맞게 배경 불투명도와 패널 내용의 위치·크기·불투명도를 정한다
+		void ApplyLayout();
+		void UpdateHover(float DeltaTime);
+		// 다 열렸을 때만 확인 버튼을 누를 수 있게 한다
+		void UpdateHitTest();
+		void HandleInput();
+
+		void BeginClose();
+		// 닫기 연출이 끝났을 때: 숨기고 커서·입력 모드를 되돌리고 일시정지를 푼다
+		void FinishClose();
+
+		// 컨트롤러 커서를 보이고 UI 입력으로 바꾼다. 원래 값은 저장해 두었다가 RestoreController로 되돌린다
+		void TakeController();
+		void RestoreController();
+
+		Engine::UWorld* GetOwningWorld() const;
+		float GetContentScale() const;
+
+		void HandleConfirmClicked();
+
+	private:
+		// 아래 포인터는 모두 mRootCanvas 트리가 소유하는 자식이며 위젯과 수명을 함께한다
+		Engine::UCanvasPanel* mRootCanvas{};
+		Engine::UBackgroundBlur* mBlur{};
+		Engine::UImage* mDim{};
+		// 패널과 그 안의 항목을 담는 캔버스. 불투명도를 한 번에 정한다
+		Engine::UCanvasPanel* mContent{};
+		Engine::UImage* mPanel{};
+		Engine::UTextBlock* mTitle{};
+		Engine::UImage* mDemo{};
+		Engine::UTextBlock* mBody{};
+		Engine::UButton* mConfirmButton{};
+		Engine::UTextBlock* mConfirmLabel{};
+
+		// 확인 버튼의 호버 목표와 0~1 전환 진행값
+		bool mConfirmHoverTarget{};
+		float mConfirmHoverProgress{};
+
+		// 데모 GIF의 프레임들. 못 읽었으면 nullptr이며 데모를 보이지 않는다
+		std::shared_ptr<const Asset::FAnimatedTexture> mDemoAnimation{};
+		// 이번에 연 창에서 데모를 보이는지
+		bool mDemoShown{};
+		// 데모를 재생한 시간(초). 한 바퀴를 넘으면 처음으로 돌아간다
+		float mDemoElapsed{};
+
+		EState mState{EState::Closed};
+		// 연출 경과 시간(초). 여는 중에는 늘고 닫는 중에는 줄어든다
+		float mElapsed{};
+		// 띄운 프레임의 입력을 다시 처리하지 않도록 첫 Tick은 입력을 건너뛴다
+		bool mInputReady{};
+
+		// Open 전 컨트롤러 상태(닫을 때 되돌린다)
+		bool mSavedShowCursor{};
+		Engine::EPlayerInputMode mSavedInputMode{Engine::EPlayerInputMode::GameOnly};
+		bool mControllerTaken{};
+	};
+}

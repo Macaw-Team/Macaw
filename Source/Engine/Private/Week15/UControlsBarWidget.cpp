@@ -68,12 +68,19 @@ namespace Engine {
 				{"선택", {{{"mouse_left"}}}},
 			};
 
+			static const Core::TArray<Engine::FControlPromptDesc> Pickup{
+				{"획득", {{{"keyboard_f"}}}},
+			};
+
 			switch (Set) {
 				case Engine::EControlsPromptSet::StageClear:
 					return StageClear;
 
 				case Engine::EControlsPromptSet::LevelSelect:
 					return LevelSelect;
+
+				case Engine::EControlsPromptSet::Pickup:
+					return Pickup;
 
 				default:
 					return Engine::GetPlayControlPrompts();

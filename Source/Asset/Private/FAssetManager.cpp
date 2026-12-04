@@ -13,6 +13,7 @@
 #include "Asset/USkeletalMesh.h"
 #include "Asset/USkeleton.h"
 #include "Asset/UTexture2D.h"
+#include "Asset/FAnimatedTexture.h"
 #include "Asset/UMaterial.h"
 #include "Asset/MaterialGraph/UMaterialInstance.h"
 #include "RenderCore/Shader/UShader.h"
@@ -1730,6 +1731,31 @@ namespace Asset {
         return Result;
     }
 
+    std::shared_ptr<const Asset::FAnimatedTexture> Asset::FAssetManager::LoadAnimatedTexture(const std::filesystem::path& Path, Core::FString& Error) {
+        Core::FString Key{};
+        const auto ResolvedPath{ResolveAssetLoadPath(Path, Key, Error)};
+
+        if (Key.empty()) {
+            return nullptr;
+        }
+
+        if (const auto Existing{mAnimatedTextures.find(Key)}; Existing != mAnimatedTextures.end()) {
+            Asset::AssetStats::AssetCacheHits.Add();
+
+            return Existing->second;
+        }
+
+        auto Animation{std::make_shared<Asset::FAnimatedTexture>()};
+
+        if (!Animation->LoadFromGif(ResolvedPath, Error)) {
+            return nullptr;
+        }
+
+        mAnimatedTextures.emplace(Key, Animation);
+
+        return Animation;
+    }
+
     /**
      * @brief 텍스처 에셋을 캐시에서 조회하거나 파일에서 로드하여 보관합니다.
      */
@@ -2643,6 +2669,10 @@ namespace Asset {
         Retire(mPhysicsAssets);
         Retire(mAnimSequences);
         Retire(mTextures);
+        // 사용 중인 쪽이 함께 소유하므로 캐시에서 빼기만 합니다.
+        std::erase_if(mAnimatedTextures, [&Key](const auto& Entry) {
+            return Key.empty() || Entry.first == Key || Entry.first.starts_with(Key + "/");
+        });
         Retire(mNormalMaps);
         Retire(mMaterials);
         Retire(mShaders);
@@ -3578,6 +3608,7 @@ namespace Asset {
 		mPhysicsAssets.clear();
 		mAnimSequences.clear();
 		mTextures.clear();
+		mAnimatedTextures.clear();
 		mNormalMaps.clear();
 		mMaterials.clear();
 		mSequences.clear();
