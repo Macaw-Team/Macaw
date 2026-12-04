@@ -3,6 +3,7 @@
 
 #include <imgui.h>
 
+#include <algorithm>
 #include <format>
 
 namespace Editor {
@@ -87,9 +88,30 @@ namespace Editor {
                 case Core::EKnobType::Float:
                     ImGui::SliderFloat(Label, static_cast<float*>(Knob->GetData()), Knob->GetMinimum(), Knob->GetMaximum(), "%.3f");
                     break;
-                case Core::EKnobType::Int:
-                    ImGui::SliderInt(Label, static_cast<Int32*>(Knob->GetData()), static_cast<int>(Knob->GetMinimum()), static_cast<int>(Knob->GetMaximum()));
+                case Core::EKnobType::Int: {
+                    Int32* Value{static_cast<Int32*>(Knob->GetData())};
+                    const Int32 Minimum{static_cast<Int32>(Knob->GetMinimum())};
+                    const Int32 Maximum{static_cast<Int32>(Knob->GetMaximum())};
+
+                    // 누르고 있으면 반복 입력되도록 버튼 반복 모드 사용
+                    ImGui::PushItemFlag(ImGuiItemFlags_ButtonRepeat, true);
+                    ImGui::BeginDisabled(*Value <= Minimum);
+                    if (ImGui::SmallButton("-")) {
+                        *Value = std::max(*Value - 1, Minimum);
+                    }
+                    ImGui::EndDisabled();
+                    ImGui::SameLine();
+                    ImGui::BeginDisabled(*Value >= Maximum);
+                    if (ImGui::SmallButton("+")) {
+                        *Value = std::min(*Value + 1, Maximum);
+                    }
+                    ImGui::EndDisabled();
+                    ImGui::PopItemFlag();
+                    ImGui::SameLine();
+
+                    ImGui::SliderInt(Label, Value, Minimum, Maximum);
                     break;
+                }
                 case Core::EKnobType::Bool:
                     ImGui::Checkbox(Label, static_cast<bool*>(Knob->GetData()));
                     break;
