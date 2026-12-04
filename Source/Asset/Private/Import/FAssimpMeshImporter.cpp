@@ -493,7 +493,14 @@ namespace Asset {
             Material.Get(AI_MATKEY_SHININESS, Shininess);
             Material.Get(AI_MATKEY_REFLECTIVITY, ReflectionStrength);
 
-            Asset::FMeshImportMaterial Imported{Name, FVector4{Color.r, Color.g, Color.b, Opacity}, TwoSided != 0, ReadTexture(Material, aiTextureType_BASE_COLOR, aiTextureType_DIFFUSE), ReadTexture(Material, aiTextureType_NORMALS, aiTextureType_HEIGHT)};
+            Asset::FMeshImportTexture BaseColorTexture{ReadTexture(Material, aiTextureType_BASE_COLOR, aiTextureType_DIFFUSE)};
+
+            // Diffuse에 텍스처가 연결되어 있으면 Diffuse 색상은 DCC 툴이 남긴 표시용 값이므로 버리고 텍스처만 씁니다(FFBXImporter와 같은 규칙).
+            if (BaseColorTexture.GetSource() != Asset::EMeshImportTextureSource::None) {
+                Color = aiColor4D{1.0f, 1.0f, 1.0f, Color.a};
+            }
+
+            Asset::FMeshImportMaterial Imported{Name, FVector4{Color.r, Color.g, Color.b, Opacity}, TwoSided != 0, std::move(BaseColorTexture), ReadTexture(Material, aiTextureType_NORMALS, aiTextureType_HEIGHT)};
 
             if (!Imported.SetLighting(SpecularColor, SpecularStrength, Shininess, AmbientColor, EmissiveColor, ReflectionColor, ReflectionStrength, std::move(SpecularTexture), std::move(EmissiveTexture), std::move(ReflectionTexture))) {
                 GetError() = "The source material contains invalid lighting properties: " + Name;
