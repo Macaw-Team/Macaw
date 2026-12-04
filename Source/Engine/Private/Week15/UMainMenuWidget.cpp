@@ -3,6 +3,8 @@
 #include "Core/Log/Log.h"
 #include "CoreUObject/Reflection/NewObject.h"
 #include "Engine/AHUD.h"
+#include "Engine/FWorldContext.h"
+#include "Engine/Subsystem/UScreenTransitionSubsystem.h"
 #include "Engine/UGameInstance.h"
 #include "Engine/UWorld.h"
 #include "Engine/UI/UButton.h"
@@ -41,6 +43,9 @@ namespace Engine {
 		const FVector4 TextColor{1.0f, 1.0f, 1.0f, 1.0f};
 		// 호버 효과는 다음 단계에서 추가하므로 지금은 버튼 배경을 그리지 않는다
 		const FVector4 TransparentColor{0.0f, 0.0f, 0.0f, 0.0f};
+
+		// Start 버튼으로 들어갈 게임 맵(콘텐츠 루트 기준 경로)
+		constexpr const char* GameScenePath{"Maps/FlowTest.masset"};
 	}
 
 	UMainMenuWidget::UMainMenuWidget() = default;
@@ -171,20 +176,37 @@ namespace Engine {
 	}
 
 	void UMainMenuWidget::HandleStartClicked() {
-		MACAW_LOG(LogMainMenu, Log, "[MainMenu] Start clicked");
+		const Engine::AHUD* Hud{GetOwningHUD()};
+		const Engine::UWorld* World{Hud != nullptr ? Hud->GetWorld() : nullptr};
+		const Engine::UGameInstance* GameInstance{World != nullptr ? World->GetGameInstance() : nullptr};
+		Engine::UScreenTransitionSubsystem* ScreenTransition{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UScreenTransitionSubsystem>() : nullptr};
+
+		if (ScreenTransition == nullptr) {
+			MACAW_LOG(LogMainMenu, Warning, "[MainMenu] Cannot start: no screen transition subsystem");
+			return;
+		}
+
+		// 이미 전환 연출 중이면 다시 누른 Start는 무시한다
+		if (ScreenTransition->IsTransitioning()) {
+			return;
+		}
+
+		Engine::FLevelTransitionRequest Request{};
+		Request.mMode = Engine::ELevelTransitionMode::Direct;
+		Request.mTargetScenePath = GameScenePath;
+
+		if (!ScreenTransition->StartWipeTransition(Request)) {
+			MACAW_LOG(LogMainMenu, Warning, "[MainMenu] Could not start the transition to '{}'", GameScenePath);
+		}
 	}
 
 	void UMainMenuWidget::HandleHowToClicked() {
-		MACAW_LOG(LogMainMenu, Log, "[MainMenu] How to clicked");
 	}
 
 	void UMainMenuWidget::HandleOptionsClicked() {
-		MACAW_LOG(LogMainMenu, Log, "[MainMenu] Options clicked");
 	}
 
 	void UMainMenuWidget::HandleQuitClicked() {
-		MACAW_LOG(LogMainMenu, Log, "[MainMenu] Quit Game clicked");
-
 		const Engine::AHUD* Hud{GetOwningHUD()};
 		Engine::UWorld* World{Hud != nullptr ? Hud->GetWorld() : nullptr};
 		Engine::UGameInstance* GameInstance{World != nullptr ? World->GetGameInstance() : nullptr};

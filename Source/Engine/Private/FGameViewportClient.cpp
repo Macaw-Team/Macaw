@@ -13,6 +13,7 @@
 #include "Engine/Engine.h"
 #include "Engine/FWorldContext.h"
 #include "Engine/Subsystem/ULoadingScreenSubsystem.h"
+#include "Engine/Subsystem/UScreenTransitionSubsystem.h"
 #include "Engine/UGameInstance.h"
 #include "Engine/ULevel.h"
 #include "Engine/UWorld.h"
@@ -240,6 +241,12 @@ namespace Engine {
 
 		if (LoadingScreen != nullptr) {
 			LoadingScreen->CollectLoadingDrawCommands(mWidgetDrawList, ViewportSize);
+		}
+
+		const Engine::UScreenTransitionSubsystem* ScreenTransition{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UScreenTransitionSubsystem>() : nullptr};
+
+		if (ScreenTransition != nullptr) {
+			ScreenTransition->CollectTransitionDrawCommands(mWidgetDrawList, ViewportSize);
 		}
 
 		if (!mWidgetDrawList.IsEmpty()) {
