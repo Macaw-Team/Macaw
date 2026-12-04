@@ -193,7 +193,7 @@ namespace Engine {
 		mRootCanvas->AddChild(std::move(Dim));
 
 		AddMenuButton("계속하기")->GetOnClicked().AddDynamic(this, &UPauseMenuWidget::HandleResumeClicked);
-		mLevelsButton = AddMenuButton("레벨");
+		mLevelsButton = AddMenuButton("스테이지");
 		mLevelsButton->GetOnClicked().AddDynamic(this, &UPauseMenuWidget::HandleLevelsClicked);
 		AddMenuButton("도움말")->GetOnClicked().AddDynamic(this, &UPauseMenuWidget::HandleHowToClicked);
 		AddMenuButton("환경설정")->GetOnClicked().AddDynamic(this, &UPauseMenuWidget::HandleOptionsClicked);
