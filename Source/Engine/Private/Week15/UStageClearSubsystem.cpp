@@ -151,6 +151,10 @@ namespace Engine {
 		return mPhase != EPhase::Idle;
 	}
 
+	bool UStageClearSubsystem::IsAwaitingContinue() const {
+		return mPhase == EPhase::WaitingForInput;
+	}
+
 	bool UStageClearSubsystem::BeginOrbit() {
 		Engine::UWorld* World{GetWorld()};
 

@@ -9,12 +9,15 @@
 namespace Engine {
 	class UBackgroundBlur;
 	class UCanvasPanel;
+	class UControlsBarWidget;
 	class UImage;
 	class UTextBlock;
 
 	// 화면을 흐리고 스테이지 노드를 가로로 늘어놓아 플레이할 스테이지를 고르는 오버레이
 	// 노드 상태: 다음 스테이지보다 앞은 클리어, 다음 스테이지는 현재, 그 뒤는 잠김
-	// 입력: ←→/A·D로 고르고 Enter·Space·좌클릭으로 그 스테이지로 넘어간다. 닫을 수 있으면 Esc로 닫기를 요청한다
+	// 화면 아래에는 조작 안내 띠가 올라온다
+	// 입력: ←→/A·D로 고르고 Enter·Space로 그 스테이지로 넘어간다. 열린 노드를 좌클릭하면 그 노드를 고르고, 고른 노드를 좌클릭하면 넘어간다. 닫을 수 있으면 Esc로 닫기를 요청한다
+	// 닫을 때는 등장 연출을 거꾸로 재생한 뒤 숨는다
 	UCLASS()
 	class ULevelSelectOverlayWidget : public Engine::UUserWidget {
 		GENERATED_BODY()
@@ -26,7 +29,7 @@ namespace Engine {
 	public:
 		void NativeConstruct() override;
 		void NativeTick(float DeltaTime) override;
-		// 좌클릭: 선택 노드 안이면 확정, 그 밖이면 누른 쪽(왼쪽/오른쪽)으로 선택을 한 칸 옮긴다
+		// 좌클릭: 고른 노드면 확정, 다른 열린 노드면 그 노드를 고른다. 잠긴 노드와 배경은 아무 일도 하지 않는다
 		bool HandlePointerDown(const Engine::FWidgetRect& AllocatedRect, const FVector2& PointerPosition) override;
 
 		// 다음 스테이지 목록 위치를 정하고 그 노드를 선택한다. 목록에 없으면(-1) 마지막 스테이지를 선택한다
@@ -45,7 +48,7 @@ namespace Engine {
 		// 숨긴 오버레이를 등장 연출부터 다시 보인다
 		void Reopen();
 
-		// 보이는 중인지 여부(Esc로 닫으면 false)
+		// 보이는 중인지 여부(닫는 연출 중에는 true, 다 닫히면 false)
 		bool IsOpen() const;
 
 	private:
@@ -59,8 +62,15 @@ namespace Engine {
 		void ApplyLayout();
 		// 선택할 수 있는 마지막 목록 위치
 		Int32 GetLastSelectableIndex() const;
+		// 지금 화면에 그리는 노드의 지름과 화면 가운데 기준 가로 위치
+		float GetNodeDiameter(Int32 Index) const;
+		float GetNodeCenterX(Int32 Index) const;
+		// 화면 가운데 기준 좌표에 있는 노드의 목록 위치. 없으면 -1
+		Int32 FindNodeAt(float OffsetX, float OffsetY) const;
 		// 등장 연출 경과 시간으로 흐림·어둡기·노드의 불투명도와 노드 크기 배율을 정한다
 		void UpdateIntro(float DeltaTime);
+		// 닫는 연출을 시작한다. 조작 안내 띠도 함께 내려간다
+		void BeginClose();
 		// 등장 연출과 입력 상태를 처음으로 되돌린다
 		void ResetState();
 		// 선택 이동·확정·닫기 키 입력을 처리한다
@@ -82,6 +92,7 @@ namespace Engine {
 		Core::TArray<Engine::UImage*> mLines{};
 		Engine::UTextBlock* mStageLabel{};
 		Engine::UTextBlock* mNameLabel{};
+		Engine::UControlsBarWidget* mControlsBar{};
 
 		Int32 mNextIndex{-1};
 		Int32 mSelectedIndex{};
@@ -96,6 +107,8 @@ namespace Engine {
 		// 등장 연출 경과 시간(초)과 끝났는지 여부
 		float mIntroElapsed{};
 		bool mIntroFinished{};
+		// 닫는 연출 중
+		bool mClosing{};
 		// 노드·선·글자 묶음의 불투명도와 화면 가운데 기준 크기 배율
 		float mContentOpacity{1.0f};
 		float mContentScale{1.0f};

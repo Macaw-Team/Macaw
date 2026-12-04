@@ -147,6 +147,12 @@ namespace Engine {
 		return mState != EState::Closed;
 	}
 
+	bool UPauseMenuWidget::IsLevelSelectOpen() const {
+		const Engine::ULevelSelectOverlayWidget* LevelSelect{mLevelSelect.Get()};
+
+		return LevelSelect != nullptr && LevelSelect->IsOpen();
+	}
+
 	void UPauseMenuWidget::BuildWidgetTree() {
 		std::unique_ptr<Engine::UCanvasPanel> Canvas{CoreUObject::NewObject<Engine::UCanvasPanel>()};
 		Canvas->SetName("PauseMenuCanvas");

@@ -5,8 +5,10 @@
 #include "Engine/Subsystem/UScreenTransitionSubsystem.h"
 #include "Engine/UGameInstance.h"
 #include "Engine/UWorld.h"
+#include "Engine/Week15/UCommandSelectorWidget.h"
 #include "Engine/Week15/UControlsBarWidget.h"
 #include "Engine/Week15/UPauseMenuWidget.h"
+#include "Engine/Week15/UStageClearSubsystem.h"
 
 namespace Engine {
 	namespace {
@@ -24,7 +26,11 @@ namespace Engine {
 	void AGameplayHUD::BeginPlay() {
 		Engine::AGameHUD::BeginPlay();
 
-		CreateAndAddWidget<Engine::UControlsBarWidget>();
+		if (Engine::UControlsBarWidget* ControlsBar{CreateAndAddWidget<Engine::UControlsBarWidget>()}) {
+			mControlsBar = CoreUObject::MakeObjectRef(ControlsBar);
+		}
+
+		CreateAndAddWidget<Engine::UCommandSelectorWidget>();
 
 		// 처음에는 숨겨 두고 Esc로 띄운다
 		if (Engine::UPauseMenuWidget* PauseMenu{CreateAndAddWidget<Engine::UPauseMenuWidget>(PauseMenuZOrder)}) {
@@ -35,7 +41,98 @@ namespace Engine {
 	void AGameplayHUD::Tick(float DeltaTime) {
 		Engine::AGameHUD::Tick(DeltaTime);
 
+		HandleControlsBarTestInput();
+		UpdateStageClearPrompt();
+		UpdateLevelSelectPrompt();
 		HandlePauseInput();
+	}
+
+	void AGameplayHUD::UpdateLevelSelectPrompt() {
+		Engine::UControlsBarWidget* ControlsBar{mControlsBar.Get()};
+		const Engine::UPauseMenuWidget* PauseMenu{mPauseMenu.Get()};
+
+		if (ControlsBar == nullptr) {
+			return;
+		}
+
+		const bool LevelSelectOpen{PauseMenu != nullptr && PauseMenu->IsLevelSelectOpen()};
+
+		if (LevelSelectOpen && !mHiddenForLevelSelect && ControlsBar->IsShowing()) {
+			ControlsBar->SlideOut();
+			mHiddenForLevelSelect = true;
+		} else if (!LevelSelectOpen && mHiddenForLevelSelect) {
+			ControlsBar->SlideIn();
+			mHiddenForLevelSelect = false;
+		}
+	}
+
+	void AGameplayHUD::UpdateStageClearPrompt() {
+		const Engine::UControlsBarWidget* ControlsBar{mControlsBar.Get()};
+		const Engine::UStageClearSubsystem* StageClear{GetStageClear()};
+
+		if (ControlsBar == nullptr || StageClear == nullptr) {
+			return;
+		}
+
+		if (StageClear->IsStageClearActive()) {
+			mStageClearPrompt = true;
+
+			if (StageClear->IsAwaitingContinue()) {
+				ShowControlsBar(Engine::EControlsPromptSet::StageClear);
+			} else {
+				mControlsBar.Get()->SlideOut();
+			}
+		} else if (mStageClearPrompt) {
+			// 클리어 연출을 시작하지 못한 경우
+			ShowControlsBar(Engine::EControlsPromptSet::Controls);
+			mStageClearPrompt = ControlsBar->GetPromptSet() != Engine::EControlsPromptSet::Controls;
+		}
+	}
+
+	void AGameplayHUD::ShowControlsBar(Engine::EControlsPromptSet Set) {
+		Engine::UControlsBarWidget* ControlsBar{mControlsBar.Get()};
+
+		if (ControlsBar == nullptr) {
+			return;
+		}
+
+		if (ControlsBar->GetPromptSet() != Set) {
+			if (!ControlsBar->IsSlidDown()) {
+				ControlsBar->SlideOut();
+
+				return;
+			}
+
+			ControlsBar->SetPromptSet(Set);
+		}
+
+		ControlsBar->SlideIn();
+	}
+
+	const Engine::UStageClearSubsystem* AGameplayHUD::GetStageClear() const {
+		const Engine::UWorld* World{GetWorld()};
+
+		return World != nullptr ? World->GetSubsystem<Engine::UStageClearSubsystem>() : nullptr;
+	}
+
+	void AGameplayHUD::HandleControlsBarTestInput() {
+		Engine::UControlsBarWidget* ControlsBar{mControlsBar.Get()};
+		const Engine::UPauseMenuWidget* PauseMenu{mPauseMenu.Get()};
+		const Engine::UWorld* World{GetWorld()};
+		const Core::FInput* Input{World != nullptr ? World->GetFrameInput() : nullptr};
+
+		const Engine::UStageClearSubsystem* StageClear{GetStageClear()};
+
+		// 클리어 중에는 띠를 클리어 안내가 다룬다
+		if (StageClear != nullptr && StageClear->IsStageClearActive()) {
+			return;
+		}
+
+		if (ControlsBar == nullptr || (PauseMenu != nullptr && PauseMenu->IsOpen()) || Input == nullptr || !Input->WasPressed(Core::EKey::F7, Core::EInputRoute::Game)) {
+			return;
+		}
+
+		ControlsBar->ToggleSlide();
 	}
 
 	void AGameplayHUD::HandlePauseInput() {

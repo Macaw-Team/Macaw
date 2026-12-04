@@ -1,4 +1,5 @@
 #include "Engine/Week15/ULevelSelectOverlayWidget.h"
+#include "Engine/Week15/UControlsBarWidget.h"
 
 #include "Asset/FAssetManager.h"
 #include "Asset/UTexture2D.h"
@@ -33,6 +34,8 @@ namespace Engine {
 
 		// 등장 연출 전체 길이(초)
 		constexpr float IntroSeconds{0.5f};
+		// 닫는 연출 길이(초). 조작 안내 띠가 내려가는 시간과 같다
+		constexpr float CloseSeconds{0.35f};
 
 		// 선택을 한 칸 옮길 때 노드 위치·크기가 바뀌는 시간(초)
 		constexpr float MoveSeconds{0.3f};
@@ -99,6 +102,10 @@ namespace Engine {
 		constexpr Int32 LineZOrder{2};
 		constexpr Int32 NodeZOrder{3};
 		constexpr Int32 LabelZOrder{4};
+		constexpr Int32 ControlsBarZOrder{5};
+
+		// 이미 올라와 있던 조작 안내 띠가 다 내려간 뒤에 올라오도록 기다리는 시간(초). 띠가 내려가는 시간과 같다
+		constexpr float ControlsBarDelaySeconds{0.35f};
 
 		Core::FString MakeStageLabel(Int32 Index) {
 			const Int32 Number{Index + 1};
@@ -134,6 +141,7 @@ namespace Engine {
 	void ULevelSelectOverlayWidget::ResetState() {
 		mTravelling = false;
 		mInputReady = false;
+		mClosing = false;
 
 		// 첫 프레임부터 연출 시작 상태(투명)로 그린다
 		mIntroElapsed = 0.0f;
@@ -145,13 +153,16 @@ namespace Engine {
 	}
 
 	void ULevelSelectOverlayWidget::UpdateIntro(float DeltaTime) {
-		if (mIntroFinished) {
+		if (mIntroFinished && !mClosing) {
 			return;
 		}
 
 		const float Step{std::isfinite(DeltaTime) ? std::clamp(DeltaTime, 0.0f, MaxIntroStepSeconds) : 0.0f};
 		const float Duration{IntroSeconds};
-		mIntroElapsed = std::min(mIntroElapsed + Step, Duration);
+		// 닫는 중에는 CloseSeconds 동안 등장 연출 전체를 거꾸로 되감는다
+		mIntroElapsed = mClosing
+			? std::max(mIntroElapsed - Step * Duration / CloseSeconds, 0.0f)
+			: std::min(mIntroElapsed + Step, Duration);
 
 		const float BackgroundAlpha{EaseOutCubic(RangeProgress(mIntroElapsed, 0.0f, Duration * BackgroundEndRatio))};
 		const float ContentAlpha{EaseOutCubic(RangeProgress(mIntroElapsed, Duration * ContentStartRatio, Duration))};
@@ -167,6 +178,20 @@ namespace Engine {
 		mContentOpacity = ContentAlpha;
 		mContentScale = ContentStartScale + (1.0f - ContentStartScale) * ContentAlpha;
 		mIntroFinished = mIntroElapsed >= Duration;
+
+		if (mClosing && mIntroElapsed <= 0.0f) {
+			mClosing = false;
+			// HUD가 위젯 목록을 도는 중이라 스스로 빠질 수 없으므로 숨기기만 한다
+			SetVisibility(Engine::ESlateVisibility::Collapsed);
+		}
+	}
+
+	void ULevelSelectOverlayWidget::BeginClose() {
+		mClosing = true;
+
+		if (mControlsBar != nullptr) {
+			mControlsBar->SlideOut();
+		}
 	}
 
 	void ULevelSelectOverlayWidget::UpdateSelectionTween(float DeltaTime) {
@@ -199,7 +224,7 @@ namespace Engine {
 	}
 
 	bool ULevelSelectOverlayWidget::CanAcceptInput() const {
-		return mInputReady && !mTravelling && IsOpen();
+		return mInputReady && !mTravelling && !mClosing && IsOpen();
 	}
 
 	bool ULevelSelectOverlayWidget::HandlePointerDown(const Engine::FWidgetRect& AllocatedRect, const FVector2& PointerPosition) {
@@ -211,15 +236,45 @@ namespace Engine {
 		// 화면 가운데(선택 노드 중심) 기준 좌표
 		const float OffsetX{PointerPosition.x - (AllocatedRect.mX + AllocatedRect.mWidth * 0.5f)};
 		const float OffsetY{PointerPosition.y - (AllocatedRect.mY + AllocatedRect.mHeight * 0.5f)};
-		const float SelectedRadius{SelectedDiameter * mContentScale * 0.5f};
+		const Int32 Index{FindNodeAt(OffsetX, OffsetY)};
 
-		if (OffsetX * OffsetX + OffsetY * OffsetY <= SelectedRadius * SelectedRadius) {
+		if (Index < 0 || Index > GetLastSelectableIndex()) {
+			return true;
+		}
+
+		if (Index == mSelectedIndex) {
 			mTravelling = TravelToSelected();
 		} else {
-			MoveSelection(OffsetX < 0.0f ? -1 : 1);
+			MoveSelection(Index - mSelectedIndex);
 		}
 
 		return true;
+	}
+
+	float ULevelSelectOverlayWidget::GetNodeDiameter(Int32 Index) const {
+		// 선택 이동 중에는 정수가 아닌 위치를 지나므로 노드마다 "선택된 정도"(0~1)를 구해 크기를 섞는다
+		const float Weight{std::clamp(1.0f - std::abs(static_cast<float>(Index) - mVisualIndex), 0.0f, 1.0f)};
+		const float Base{Index > GetLastSelectableIndex() ? LockedDiameter : NodeDiameter};
+
+		return Lerp(Base, SelectedDiameter, Weight) * mContentScale;
+	}
+
+	float ULevelSelectOverlayWidget::GetNodeCenterX(Int32 Index) const {
+		// 선택 위치를 화면 가운데에 두고 나머지는 같은 간격으로 늘어놓는다
+		return (static_cast<float>(Index) - mVisualIndex) * NodeSpacing * mContentScale;
+	}
+
+	Int32 ULevelSelectOverlayWidget::FindNodeAt(float OffsetX, float OffsetY) const {
+		for (Int32 Index{}; Index < static_cast<Int32>(mNodes.size()); ++Index) {
+			const float DeltaX{OffsetX - GetNodeCenterX(Index)};
+			const float Radius{GetNodeDiameter(Index) * 0.5f};
+
+			if (DeltaX * DeltaX + OffsetY * OffsetY <= Radius * Radius) {
+				return Index;
+			}
+		}
+
+		return -1;
 	}
 
 	void ULevelSelectOverlayWidget::SetCanClose(bool CanClose) {
@@ -232,6 +287,11 @@ namespace Engine {
 		}
 
 		ResetState();
+
+		if (mControlsBar != nullptr) {
+			mControlsBar->RestartIntro();
+		}
+
 		SetVisibility(Engine::ESlateVisibility::Visible);
 	}
 
@@ -240,7 +300,7 @@ namespace Engine {
 	}
 
 	void ULevelSelectOverlayWidget::HandleInput() {
-		if (mTravelling || !IsOpen()) {
+		if (mTravelling || mClosing || !IsOpen()) {
 			return;
 		}
 
@@ -257,8 +317,7 @@ namespace Engine {
 		};
 
 		if (mCanClose && Pressed(Core::EKey::Escape)) {
-			// HUD가 위젯 목록을 도는 중이라 스스로 빠질 수 없으므로 숨기기만 한다
-			SetVisibility(Engine::ESlateVisibility::Collapsed);
+			BeginClose();
 		} else if (Pressed(Core::EKey::Left) || Pressed(Core::EKey::A)) {
 			MoveSelection(-1);
 		} else if (Pressed(Core::EKey::Right) || Pressed(Core::EKey::D)) {
@@ -430,6 +489,19 @@ namespace Engine {
 		NameLabel->SetZOrder(LabelZOrder);
 		mNameLabel = NameLabel.get();
 		mRootCanvas->AddChild(std::move(NameLabel));
+
+		// 흐린 배경 위에 보이도록 띠를 오버레이 안에 둔다. HUD에 직접 올리지 않으므로 소유 HUD와 초기화를 여기서 챙긴다
+		std::unique_ptr<Engine::UControlsBarWidget> ControlsBar{CoreUObject::NewObject<Engine::UControlsBarWidget>()};
+		ControlsBar->SetName("LevelSelectControlsBar");
+		ControlsBar->SetOwningHUD(GetOwningHUD());
+		ControlsBar->SetAnchors({0.0f, 0.0f}, {1.0f, 1.0f});
+		ControlsBar->SetOffsets(0.0f, 0.0f, 0.0f, 0.0f);
+		ControlsBar->SetZOrder(ControlsBarZOrder);
+		ControlsBar->SetPromptSet(Engine::EControlsPromptSet::LevelSelect);
+		ControlsBar->SetIntroDelay(ControlsBarDelaySeconds);
+		ControlsBar->NativeConstruct();
+		mControlsBar = ControlsBar.get();
+		mRootCanvas->AddChild(std::move(ControlsBar));
 	}
 
 	void ULevelSelectOverlayWidget::ApplyLayout() {
@@ -442,23 +514,13 @@ namespace Engine {
 
 		// 노드 묶음 전체를 화면 가운데 기준으로 mContentScale만큼 키우거나 줄인다
 		const float Scale{mContentScale};
-		// 선택 이동 중에는 정수가 아닌 위치를 지나므로 노드마다 "선택된 정도"(0~1)를 구해 크기·색을 섞는다
+		// 선택 이동 중에는 정수가 아닌 위치를 지나므로 노드마다 "선택된 정도"(0~1)를 구해 색을 섞는다
 		const float Visual{mVisualIndex};
 
 		const auto SelectionWeightOf = [Visual](Int32 Index) {
 			return std::clamp(1.0f - std::abs(static_cast<float>(Index) - Visual), 0.0f, 1.0f);
 		};
 
-		const auto DiameterOf = [&IsLocked, &SelectionWeightOf, Scale](Int32 Index) {
-			const float Base{IsLocked(Index) ? LockedDiameter : NodeDiameter};
-
-			return Lerp(Base, SelectedDiameter, SelectionWeightOf(Index)) * Scale;
-		};
-
-		// 선택 위치를 화면 가운데에 두고 나머지는 같은 간격으로 늘어놓는다
-		const auto CenterXOf = [Visual, Scale](Int32 Index) {
-			return (static_cast<float>(Index) - Visual) * NodeSpacing * Scale;
-		};
 
 		for (std::size_t Slot{}; Slot < mNodes.size(); ++Slot) {
 			Engine::UImage* Image{mNodes[Slot].mImage};
@@ -468,11 +530,11 @@ namespace Engine {
 			}
 
 			const Int32 Index{static_cast<Int32>(Slot)};
-			const float Diameter{DiameterOf(Index)};
+			const float Diameter{GetNodeDiameter(Index)};
 			const float Weight{SelectionWeightOf(Index)};
 			const bool HasThumbnail{Image->GetTexture() != nullptr};
 
-			PlaceCentered(Image, CenterXOf(Index), 0.0f, Diameter, Diameter);
+			PlaceCentered(Image, GetNodeCenterX(Index), 0.0f, Diameter, Diameter);
 			Image->SetRenderOpacity(mContentOpacity);
 			Image->SetCornerRadius(Diameter * 0.5f);
 			Image->SetOutlineThickness(OutlineThickness * Scale);
@@ -497,8 +559,8 @@ namespace Engine {
 
 			const Int32 Left{static_cast<Int32>(Slot)};
 			const Int32 Right{Left + 1};
-			const float StartX{CenterXOf(Left) + DiameterOf(Left) * 0.5f + LineGap * Scale};
-			const float EndX{CenterXOf(Right) - DiameterOf(Right) * 0.5f - LineGap * Scale};
+			const float StartX{GetNodeCenterX(Left) + GetNodeDiameter(Left) * 0.5f + LineGap * Scale};
+			const float EndX{GetNodeCenterX(Right) - GetNodeDiameter(Right) * 0.5f - LineGap * Scale};
 			const float Length{std::max(EndX - StartX, 0.0f)};
 
 			PlaceCentered(Line, (StartX + EndX) * 0.5f, 0.0f, Length, LineThickness * Scale);
@@ -511,7 +573,7 @@ namespace Engine {
 		const Int32 LabelIndex{static_cast<Int32>(std::lround(Visual))};
 		const bool HasLabel{LabelIndex >= 0 && LabelIndex < static_cast<Int32>(Levels.size())};
 		const float LabelOpacity{mContentOpacity * std::clamp(1.0f - 2.0f * std::abs(static_cast<float>(LabelIndex) - Visual), 0.0f, 1.0f)};
-		const float LabelX{HasLabel ? CenterXOf(LabelIndex) : 0.0f};
+		const float LabelX{HasLabel ? GetNodeCenterX(LabelIndex) : 0.0f};
 		const float LabelWidth{(SelectedDiameter - LabelSidePadding * 2.0f) * Scale};
 		const Engine::ESlateVisibility LabelVisibility{HasLabel ? Engine::ESlateVisibility::HitTestInvisible : Engine::ESlateVisibility::Collapsed};
 

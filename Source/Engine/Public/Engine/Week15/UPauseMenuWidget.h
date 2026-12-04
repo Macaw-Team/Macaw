@@ -39,6 +39,8 @@ namespace Engine {
 
 		// 등장 연출부터 닫기 연출이 끝날 때까지 true
 		bool IsOpen() const;
+		// Levels 버튼으로 띄운 레벨 선택 창이 보이는 중인지
+		bool IsLevelSelectOpen() const;
 
 	private:
 		enum class EState : Uint8 {

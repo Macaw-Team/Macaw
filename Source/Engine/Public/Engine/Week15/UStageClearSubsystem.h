@@ -38,6 +38,9 @@ namespace Engine {
 		// 클리어 연출이 시작됐는지 여부
 		bool IsStageClearActive() const;
 
+		// 카메라 블렌드가 끝나 계속 진행 입력(좌클릭 등)을 기다리는 중인지 여부
+		bool IsAwaitingContinue() const;
+
 	private:
 		enum class EPhase : Uint8 {
 			Idle,
