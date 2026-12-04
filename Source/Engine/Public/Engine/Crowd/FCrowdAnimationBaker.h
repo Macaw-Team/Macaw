@@ -94,6 +94,11 @@ namespace Engine {
         float mMaxLoopSeamError{};
 
         /**
+         * @brief 인접한 구운 프레임 사이 본 바인드 위치 이동량의 최댓값입니다. 루프 이음새 오차와 비교해 마지막 키가 첫 키의 복제인지 판단합니다.
+         */
+        float mMaxFrameStep{};
+
+        /**
          * @brief 루트 잠금이 적용된 클립 수입니다.
          */
         Uint32 mRootLockedClips{};

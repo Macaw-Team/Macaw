@@ -233,8 +233,8 @@ namespace Engine {
 
             Report.mRootLockedClips += RootLocked ? 1u : 0u;
 
-            // 반복 클립은 끝 키가 첫 키와 같다고 보고 N행, 아니면 N+1행을 굽습니다.
-            const Uint32 RowCount{Source.mLooping ? Frames : Frames + 1};
+            // 끝 키는 첫 키의 복제가 아니라 별개의 포즈입니다(이음새 오차가 한 프레임 이동량과 같음). 키 N+1개를 모두 굽고, 반복이면 마지막 행에서 첫 행으로 이어 붙입니다.
+            const Uint32 RowCount{Frames + 1};
             const Uint32 StartRow{Rows};
 
             Rows += RowCount;
@@ -270,7 +270,7 @@ namespace Engine {
 
             // 프레임 사이 중간 시각을 이웃 두 프레임의 선형 보간으로 근사했을 때의 위치 오차입니다.
             float HalfError{};
-            const Uint32 Pairs{Source.mLooping ? RowCount : RowCount - 1};
+            const Uint32 Pairs{RowCount - 1};
 
             for (Uint32 Row{}; Row < Pairs; ++Row) {
                 const Uint32 Next{(Row + 1) % RowCount};
@@ -290,13 +290,24 @@ namespace Engine {
                 }
             }
 
+            float Step{};
+
+            for (Uint32 Row{}; Row + 1 < RowCount; ++Row) {
+                for (Index_t Bone{}; Bone < BindPositions.size(); ++Bone) {
+                    Step = std::max(Step, Baked[Row + 1][Bone].TransformPosition(BindPositions[Bone]).Distance(Baked[Row][Bone].TransformPosition(BindPositions[Bone])));
+                }
+            }
+
+            Report.mMaxFrameStep = std::max(Report.mMaxFrameStep, Step);
+
             Report.mMaxHalfFrameError = std::max(Report.mMaxHalfFrameError, HalfError);
 
             float Seam{};
 
-            if (Source.mLooping && EvaluateSkin(*Mesh, *Skeleton, *Sequence, Mapping, RootLocked, static_cast<double>(Frames) / Rate, Pose, TrackPose, SkinNext)) {
+            if (Source.mLooping) {
+                // 마지막 행에서 첫 행으로 넘어갈 때의 이동량입니다. 최대 프레임 이동량과 비슷하면 이음새가 자연스럽습니다.
                 for (Index_t Bone{}; Bone < BindPositions.size(); ++Bone) {
-                    Seam = std::max(Seam, SkinNext[Bone].TransformPosition(BindPositions[Bone]).Distance(Baked[0][Bone].TransformPosition(BindPositions[Bone])));
+                    Seam = std::max(Seam, Baked[RowCount - 1][Bone].TransformPosition(BindPositions[Bone]).Distance(Baked[0][Bone].TransformPosition(BindPositions[Bone])));
                 }
             }
 
@@ -312,7 +323,7 @@ namespace Engine {
             Clip.mNativeSpeed = Source.mNativeSpeed;
             Result.mClips.push_back(std::move(Clip));
 
-            Log += "clip '" + Source.mName + "': rows " + std::to_string(StartRow) + ".." + std::to_string(StartRow + RowCount - 1) + ", " + std::to_string(Rate) + " fps, rootLocked=" + (RootLocked ? "yes" : "no") + ", halfFrameErr=" + std::to_string(HalfError) + ", loopSeamErr=" + std::to_string(Seam) + "\n";
+            Log += "clip '" + Source.mName + "': rows " + std::to_string(StartRow) + ".." + std::to_string(StartRow + RowCount - 1) + ", " + std::to_string(Rate) + " fps, rootLocked=" + (RootLocked ? "yes" : "no") + ", halfFrameErr=" + std::to_string(HalfError) + ", loopSeamErr=" + std::to_string(Seam) + ", maxFrameStep=" + std::to_string(Step) + "\n";
 
             if (Mapping.mRootTrack < 0) {
                 Log += "  warning: no track for the root bone\n";
