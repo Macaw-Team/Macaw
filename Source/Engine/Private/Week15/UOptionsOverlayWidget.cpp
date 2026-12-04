@@ -18,6 +18,7 @@
 #include "Engine/UI/UUISettingsSubsystem.h"
 #include "Engine/UWorld.h"
 #include "Engine/Week15/MenuButtonSounds.h"
+#include "Engine/Week15/UWeek15SettingsSubsystem.h"
 
 #include <algorithm>
 #include <cmath>
@@ -538,6 +539,23 @@ namespace Engine {
 		// 히트 테스트가 꺼지면 언호버가 오지 않으므로 호버 목표를 직접 내린다
 		mBackHoverTarget = false;
 		mMuteHoverTarget = false;
+
+		SaveSettings();
+	}
+
+	void UOptionsOverlayWidget::SaveSettings() const {
+		const Engine::AHUD* Hud{GetOwningHUD()};
+		const Engine::UWorld* World{Hud != nullptr ? Hud->GetWorld() : nullptr};
+		const Engine::UGameInstance* GameInstance{World != nullptr ? World->GetGameInstance() : nullptr};
+
+		if (GameInstance == nullptr) {
+			return;
+		}
+
+		if (Engine::UWeek15SettingsSubsystem* Settings{GameInstance->GetSubsystem<Engine::UWeek15SettingsSubsystem>()}) {
+			// 쓰지 못하면 설정 저장소가 경고를 남긴다. 값은 이번 실행 동안 그대로 쓴다
+			Settings->SaveSettings();
+		}
 	}
 
 	void UOptionsOverlayWidget::FinishClose() {

@@ -67,6 +67,8 @@ namespace Engine {
 
 		void BeginClose();
 		void FinishClose();
+		// 지금 설정을 파일에 기록한다. 닫기를 시작할 때 부른다
+		void SaveSettings() const;
 
 		// 오디오 서브시스템의 값으로 슬라이더·숫자·아이콘을 맞춘다
 		void SyncFromAudio();
