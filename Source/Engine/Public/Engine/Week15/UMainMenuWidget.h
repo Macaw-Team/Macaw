@@ -11,6 +11,7 @@ namespace Engine {
 	class UButton;
 	class UCanvasPanel;
 	class ULevelSelectOverlayWidget;
+	class UOptionsOverlayWidget;
 	class UTextBlock;
 
 	// Week15 시작 화면의 타이틀과 메뉴 버튼을 배치하는 위젯
@@ -41,8 +42,8 @@ namespace Engine {
 		void HandleQuitClicked();
 
 	private:
-		// 스테이지 선택 오버레이가 닫혔으면 메뉴를 다시 보인다
-		void CloseLevelSelectIfRequested();
+		// 띄운 오버레이(스테이지 선택·옵션)가 모두 닫혔으면 메뉴를 다시 보인다
+		void RestoreMenuIfOverlaysClosed();
 		// 메뉴(타이틀·버튼)를 보이거나 숨긴다. 숨기면 오버레이가 떠 있는 것으로 본다
 		void SetMenuVisible(bool Visible);
 
@@ -62,6 +63,9 @@ namespace Engine {
 
 		// Levels 버튼으로 띄운 스테이지 선택 오버레이(HUD가 소유)
 		CoreUObject::TObjectRef<Engine::ULevelSelectOverlayWidget> mLevelSelect{};
-		bool mLevelSelectOpen{};
+		// Options 버튼으로 띄운 옵션 오버레이(HUD가 소유)
+		CoreUObject::TObjectRef<Engine::UOptionsOverlayWidget> mOptions{};
+		// 스테이지 선택이나 옵션 오버레이가 떠 있어 메뉴를 숨긴 동안 true
+		bool mOverlayOpen{};
 	};
 }

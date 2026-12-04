@@ -1,7 +1,6 @@
 #include "Engine/Week15/UPauseMenuWidget.h"
 
 #include "Core/Input.h"
-#include "Core/Knob.h"
 #include "Core/Log/Log.h"
 #include "CoreUObject/Reflection/NewObject.h"
 #include "Engine/AHUD.h"
@@ -18,6 +17,7 @@
 #include "Engine/UWorldSettings.h"
 #include "Engine/Week15/MenuButtonSounds.h"
 #include "Engine/Week15/ULevelSelectOverlayWidget.h"
+#include "Engine/Week15/UOptionsOverlayWidget.h"
 #include "Engine/Week15/Week15Levels.h"
 
 #include <algorithm>
@@ -28,15 +28,15 @@ namespace Engine {
 	namespace {
 		DEFINE_LOG_CATEGORY_STATIC(LogPauseMenu, Log, All);
 
-		// KNOB: 버튼 하나가 왼쪽 밖에서 제자리까지 들어오는 시간(초)
-		Core::TKnob<float> KnobSlideSeconds{"PauseMenu.SlideSeconds", 0.25f, 0.05f, 1.0f}; // KNOB:
-		// KNOB: 다음 버튼이 들어오기 시작하는 시간차(초)
-		Core::TKnob<float> KnobStaggerSeconds{"PauseMenu.StaggerSeconds", 0.06f, 0.0f, 0.3f}; // KNOB:
-		// KNOB: 버튼 묶음의 왼쪽 여백과 첫 버튼의 위쪽 여백(px)
-		Core::TKnob<float> KnobMenuLeft{"PauseMenu.MenuLeft", 120.0f, 0.0f, 800.0f}; // KNOB:
-		Core::TKnob<float> KnobMenuTop{"PauseMenu.MenuTop", 160.0f, 0.0f, 800.0f}; // KNOB:
-		// KNOB: 버튼 사이 세로 간격(px)
-		Core::TKnob<float> KnobMenuSpacing{"PauseMenu.MenuSpacing", 100.0f, 40.0f, 200.0f}; // KNOB:
+		// 버튼 하나가 왼쪽 밖에서 제자리까지 들어오는 시간(초)
+		constexpr float SlideSeconds{0.25f};
+		// 다음 버튼이 들어오기 시작하는 시간차(초)
+		constexpr float StaggerSeconds{0.06f};
+		// 버튼 묶음의 왼쪽 여백과 첫 버튼의 위쪽 여백(px)
+		constexpr float MenuLeft{120.0f};
+		constexpr float MenuTop{160.0f};
+		// 버튼 사이 세로 간격(px)
+		constexpr float MenuSpacing{100.0f};
 
 		// 흐림·어둡기는 레벨 선택 오버레이와 같은 값을 쓴다
 		constexpr float BlurStrength{24.0f};
@@ -64,6 +64,8 @@ namespace Engine {
 
 		// 레벨 선택 오버레이를 일시정지 메뉴보다 위에 둔다
 		constexpr Int32 LevelSelectZOrder{1000};
+		// 옵션 오버레이도 일시정지 메뉴보다 위에 둔다
+		constexpr Int32 OptionsZOrder{1000};
 
 		// Main Menu 버튼으로 돌아갈 장면(콘텐츠 루트 기준)
 		constexpr const char* MainMenuScenePath{"Maps/MainMenu.masset"};
@@ -99,7 +101,7 @@ namespace Engine {
 		Engine::UUserWidget::NativeTick(DeltaTime);
 
 		LeaveIfTransitionStarted();
-		CloseLevelSelectIfRequested();
+		RestoreMenuIfOverlaysClosed();
 		UpdateAnimation(DeltaTime);
 
 		if (mState == EState::Closed) {
@@ -214,7 +216,7 @@ namespace Engine {
 	}
 
 	float UPauseMenuWidget::GetAnimationSeconds() const {
-		const float LastButtonEnd{ButtonStartSeconds + KnobStaggerSeconds.Get() * static_cast<float>(std::max(mButtonsAdded - 1, 0)) + KnobSlideSeconds.Get()};
+		const float LastButtonEnd{ButtonStartSeconds + StaggerSeconds * static_cast<float>(std::max(mButtonsAdded - 1, 0)) + SlideSeconds};
 
 		return std::max(BackgroundSeconds, LastButtonEnd);
 	}
@@ -233,7 +235,6 @@ namespace Engine {
 				break;
 
 			case EState::Open:
-				// 연출 길이 노브를 바꿔도 끝 상태를 유지한다
 				mElapsed = Duration;
 				break;
 
@@ -263,11 +264,6 @@ namespace Engine {
 			mDim->SetRenderOpacity(BackgroundAlpha);
 		}
 
-		const float SlideSeconds{KnobSlideSeconds.Get()};
-		const float StaggerSeconds{KnobStaggerSeconds.Get()};
-		const float MenuLeft{KnobMenuLeft.Get()};
-		const float MenuTop{KnobMenuTop.Get()};
-		const float MenuSpacing{KnobMenuSpacing.Get()};
 		const float ButtonHeight{MenuFontSize * ButtonHeightPerFontSize};
 
 		for (Int32 Index{}; Index < mButtonsAdded; ++Index) {
@@ -330,12 +326,12 @@ namespace Engine {
 	}
 
 	void UPauseMenuWidget::HandleInput() {
-		// 레벨 선택 오버레이가 떠 있으면 Esc는 오버레이가 닫기로 처리한다
+		// 레벨 선택·옵션 오버레이가 떠 있으면 Esc는 오버레이가 닫기로 처리한다
 		if (mState != EState::Opening && mState != EState::Open) {
 			return;
 		}
 
-		if (mLevelSelectOpen) {
+		if (mOverlayOpen) {
 			return;
 		}
 
@@ -392,16 +388,19 @@ namespace Engine {
 		World->SetPaused(false);
 	}
 
-	void UPauseMenuWidget::CloseLevelSelectIfRequested() {
-		const Engine::ULevelSelectOverlayWidget* Overlay{mLevelSelect.Get()};
+	void UPauseMenuWidget::RestoreMenuIfOverlaysClosed() {
+		const Engine::ULevelSelectOverlayWidget* LevelSelect{mLevelSelect.Get()};
+		const Engine::UOptionsOverlayWidget* Options{mOptions.Get()};
+		const bool LevelSelectOpen{LevelSelect != nullptr && LevelSelect->IsOpen()};
+		const bool OptionsOpen{Options != nullptr && Options->IsOpen()};
 
-		if (mLevelSelectOpen && mState != EState::Leaving && (Overlay == nullptr || !Overlay->IsOpen())) {
+		if (mOverlayOpen && mState != EState::Leaving && !LevelSelectOpen && !OptionsOpen) {
 			SetButtonsVisible(true);
 		}
 	}
 
 	void UPauseMenuWidget::SetButtonsVisible(bool Visible) {
-		mLevelSelectOpen = !Visible;
+		mOverlayOpen = !Visible;
 		ClearHover();
 
 		// 오버레이를 누르는 클릭이 아래 버튼에 닿지 않도록 오버레이가 떠 있는 동안 버튼을 숨긴다
@@ -457,7 +456,7 @@ namespace Engine {
 	}
 
 	void UPauseMenuWidget::HandleLevelsClicked() {
-		if (mState != EState::Open || mLevelSelectOpen) {
+		if (mState != EState::Open || mOverlayOpen) {
 			return;
 		}
 
@@ -501,6 +500,40 @@ namespace Engine {
 	}
 
 	void UPauseMenuWidget::HandleOptionsClicked() {
+		if (mState != EState::Open || mOverlayOpen) {
+			return;
+		}
+
+		// 한 번 띄운 오버레이는 닫혀도 HUD에 숨겨 두므로 다시 열기만 한다
+		if (Engine::UOptionsOverlayWidget* Existing{mOptions.Get()}) {
+			Existing->Open();
+			SetButtonsVisible(false);
+			return;
+		}
+
+		Engine::AHUD* Hud{GetOwningHUD()};
+
+		if (Hud == nullptr) {
+			MACAW_LOG(LogPauseMenu, Warning, "[PauseMenu] Cannot open options: no HUD");
+			return;
+		}
+
+		std::unique_ptr<Engine::UOptionsOverlayWidget> Overlay{CoreUObject::NewObject<Engine::UOptionsOverlayWidget>()};
+
+		if (Overlay == nullptr) {
+			return;
+		}
+
+		Engine::UOptionsOverlayWidget* RawOverlay{Overlay.get()};
+
+		if (!Hud->AddWidget(std::move(Overlay), OptionsZOrder)) {
+			MACAW_LOG(LogPauseMenu, Warning, "[PauseMenu] Could not add the options overlay");
+			return;
+		}
+
+		mOptions = CoreUObject::MakeObjectRef(RawOverlay);
+		RawOverlay->Open();
+		SetButtonsVisible(false);
 	}
 
 	void UPauseMenuWidget::HandleMainMenuClicked() {

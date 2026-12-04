@@ -14,6 +14,7 @@ namespace Engine {
 	class UCanvasPanel;
 	class UImage;
 	class ULevelSelectOverlayWidget;
+	class UOptionsOverlayWidget;
 	class UTextBlock;
 	class UWorld;
 
@@ -70,9 +71,9 @@ namespace Engine {
 		// 레벨 전환이 시작되면 일시정지를 풀고 떠나는 상태로 바꾼다(일시정지 월드에서 전환하면 다음 장면도 일시정지로 시작하므로)
 		void LeaveIfTransitionStarted();
 
-		// 레벨 선택 오버레이가 닫혔으면 메뉴를 다시 보인다
-		void CloseLevelSelectIfRequested();
-		// 버튼 묶음을 보이거나 숨긴다. 숨기면 레벨 선택 오버레이가 떠 있는 것으로 본다
+		// 띄운 오버레이(레벨 선택·옵션)가 모두 닫혔으면 메뉴를 다시 보인다
+		void RestoreMenuIfOverlaysClosed();
+		// 버튼 묶음을 보이거나 숨긴다. 숨기면 오버레이(레벨 선택·옵션)가 떠 있는 것으로 본다
 		void SetButtonsVisible(bool Visible);
 
 		// 컨트롤러 커서를 보이고 UI 입력으로 바꾼다. 원래 값은 저장해 두었다가 RestoreController로 되돌린다
@@ -116,6 +117,9 @@ namespace Engine {
 
 		// Levels 버튼으로 띄운 레벨 선택 오버레이(HUD가 소유)
 		CoreUObject::TObjectRef<Engine::ULevelSelectOverlayWidget> mLevelSelect{};
-		bool mLevelSelectOpen{};
+		// Options 버튼으로 띄운 옵션 오버레이(HUD가 소유)
+		CoreUObject::TObjectRef<Engine::UOptionsOverlayWidget> mOptions{};
+		// 레벨 선택이나 옵션 오버레이가 떠 있어 버튼을 숨긴 동안 true
+		bool mOverlayOpen{};
 	};
 }

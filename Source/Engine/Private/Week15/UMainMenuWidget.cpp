@@ -12,6 +12,7 @@
 #include "Engine/UI/UTextBlock.h"
 #include "Engine/Week15/MenuButtonSounds.h"
 #include "Engine/Week15/ULevelSelectOverlayWidget.h"
+#include "Engine/Week15/UOptionsOverlayWidget.h"
 
 #include <algorithm>
 #include <cmath>
@@ -48,6 +49,8 @@ namespace Engine {
 
 		// 스테이지 선택 오버레이를 메뉴보다 위에 둔다
 		constexpr Int32 LevelSelectZOrder{1000};
+		// 옵션 오버레이도 메뉴보다 위에 둔다
+		constexpr Int32 OptionsZOrder{1000};
 
 		// Start 버튼으로 들어갈 게임 맵(콘텐츠 루트 기준 경로)
 		constexpr const char* GameScenePath{"Maps/FlowTest0.masset"};
@@ -71,7 +74,7 @@ namespace Engine {
 		Engine::UUserWidget::NativeTick(DeltaTime);
 
 		UpdateHover(DeltaTime);
-		CloseLevelSelectIfRequested();
+		RestoreMenuIfOverlaysClosed();
 	}
 
 	void UMainMenuWidget::BuildWidgetTree() {
@@ -209,7 +212,7 @@ namespace Engine {
 	}
 
 	void UMainMenuWidget::HandleLevelsClicked() {
-		if (mLevelSelectOpen) {
+		if (mOverlayOpen) {
 			return;
 		}
 
@@ -249,7 +252,7 @@ namespace Engine {
 	}
 
 	void UMainMenuWidget::SetMenuVisible(bool Visible) {
-		mLevelSelectOpen = !Visible;
+		mOverlayOpen = !Visible;
 
 		// 숨긴 동안 남은 호버 상태를 지운다
 		for (Int32 Index{}; Index < ButtonCount; ++Index) {
@@ -263,10 +266,13 @@ namespace Engine {
 		}
 	}
 
-	void UMainMenuWidget::CloseLevelSelectIfRequested() {
-		const Engine::ULevelSelectOverlayWidget* Overlay{mLevelSelect.Get()};
+	void UMainMenuWidget::RestoreMenuIfOverlaysClosed() {
+		const Engine::ULevelSelectOverlayWidget* LevelSelect{mLevelSelect.Get()};
+		const Engine::UOptionsOverlayWidget* Options{mOptions.Get()};
+		const bool LevelSelectOpen{LevelSelect != nullptr && LevelSelect->IsOpen()};
+		const bool OptionsOpen{Options != nullptr && Options->IsOpen()};
 
-		if (mLevelSelectOpen && (Overlay == nullptr || !Overlay->IsOpen())) {
+		if (mOverlayOpen && !LevelSelectOpen && !OptionsOpen) {
 			SetMenuVisible(true);
 		}
 	}
@@ -275,6 +281,40 @@ namespace Engine {
 	}
 
 	void UMainMenuWidget::HandleOptionsClicked() {
+		if (mOverlayOpen) {
+			return;
+		}
+
+		// 한 번 띄운 오버레이는 닫혀도 HUD에 숨겨 두므로 다시 열기만 한다
+		if (Engine::UOptionsOverlayWidget* Existing{mOptions.Get()}) {
+			Existing->Open();
+			SetMenuVisible(false);
+			return;
+		}
+
+		Engine::AHUD* Hud{GetOwningHUD()};
+
+		if (Hud == nullptr) {
+			MACAW_LOG(LogMainMenu, Warning, "[MainMenu] Cannot open options: no HUD");
+			return;
+		}
+
+		std::unique_ptr<Engine::UOptionsOverlayWidget> Overlay{CoreUObject::NewObject<Engine::UOptionsOverlayWidget>()};
+
+		if (Overlay == nullptr) {
+			return;
+		}
+
+		Engine::UOptionsOverlayWidget* RawOverlay{Overlay.get()};
+
+		if (!Hud->AddWidget(std::move(Overlay), OptionsZOrder)) {
+			MACAW_LOG(LogMainMenu, Warning, "[MainMenu] Could not add the options overlay");
+			return;
+		}
+
+		mOptions = CoreUObject::MakeObjectRef(RawOverlay);
+		RawOverlay->Open();
+		SetMenuVisible(false);
 	}
 
 	void UMainMenuWidget::HandleQuitClicked() {
