@@ -1,0 +1,116 @@
+/**
+ * @file FCrowdAgents.h
+ * @brief 군중 전체를 속성별 배열(SoA)로 담는 저장소입니다.
+ * @ingroup Engine
+ */
+
+#pragma once
+
+#include "Engine/Crowd/CrowdTypes.h"
+
+#include <limits>
+
+namespace Engine {
+
+    /**
+     * @brief 사람을 지울 이유입니다.
+     */
+    enum class ECrowdRemoveReason : Uint8 {
+        None,     ///< 지우지 않음
+        Arrived,  ///< 출구에 도착
+        Fell      ///< 떨어짐
+    };
+
+    /**
+     * @brief 군중 전체의 데이터입니다. 사람 한 명 = 모든 배열의 같은 번호입니다.
+     * @details UE Mass의 Fragment처럼 속성마다 배열을 따로 둡니다. 처리 단계는 필요한 배열만 읽습니다.
+     *          사람별 액터는 없습니다.
+     */
+    struct FCrowdAgents {
+        /** @brief 아직 어떤 칸에도 들어서지 않았음을 나타내는 칸 번호입니다. 첫 프레임에 "칸에 들어섬"을 일으킵니다. */
+        static constexpr Int32 NoCell{std::numeric_limits<Int32>::min()};
+
+        Core::TArray<float> mPosX{};        ///< 위치 X
+        Core::TArray<float> mPosY{};        ///< 위치 Y
+        Core::TArray<float> mPosZ{};        ///< 위치 Z (발바닥)
+        Core::TArray<float> mVelX{};        ///< 속도 X
+        Core::TArray<float> mVelY{};        ///< 속도 Y
+        Core::TArray<float> mVelZ{};        ///< 속도 Z (낙하·점프에만 씀)
+        Core::TArray<float> mForceX{};      ///< 이웃이 밀어내는 속도 X (Avoidance가 채움)
+        Core::TArray<float> mForceY{};      ///< 이웃이 밀어내는 속도 Y
+        Core::TArray<float> mYaw{};         ///< 바라보는 방향(라디안). 회전 속도 상한을 받으며 진행 방향을 따라갑니다
+        Core::TArray<float> mWalkSpeed{};   ///< 사람마다 다른 걷기 속도
+        Core::TArray<float> mSpeedScale{};  ///< 앞이 막힌 정도에 따른 속도 비율 (1 = 자유, 0 = 막힘)
+        Core::TArray<float> mTurnPoint{};   ///< 대기 중인 회전을 실행할 지점 (옛 방향 축 위의 월드 좌표)
+        Core::TArray<float> mAnimTime{};    ///< 애니메이션 클립 시간
+        Core::TArray<Int32> mCellX{};       ///< 마지막으로 들어선 칸 X
+        Core::TArray<Int32> mCellY{};       ///< 마지막으로 들어선 칸 Y
+        Core::TArray<Engine::ECrowdHeading> mHeading{};         ///< 진행 방향
+        Core::TArray<Engine::ECrowdHeading> mPendingHeading{};  ///< 회전 지점에 닿으면 바꿀 방향
+        Core::TArray<Uint8> mHasPendingTurn{};                  ///< 대기 중인 회전이 있으면 1
+        Core::TArray<Engine::ECrowdAgentState> mState{};        ///< 상태
+        Core::TArray<Engine::ECrowdRemoveReason> mRemove{};     ///< 이번 프레임 끝에 지울 이유
+
+        /** @brief 사람 수입니다. */
+        Uint32 Num() const {
+            return static_cast<Uint32>(mPosX.size());
+        }
+
+        /** @brief 모든 배열에 같은 함수를 적용합니다. 배열을 늘리거나 지울 때 빠뜨리지 않게 한곳에 모읍니다. */
+        template <typename FFunction>
+        void ForEachArray(FFunction&& Function) {
+            Function(mPosX); Function(mPosY); Function(mPosZ);
+            Function(mVelX); Function(mVelY); Function(mVelZ);
+            Function(mForceX); Function(mForceY);
+            Function(mYaw); Function(mWalkSpeed); Function(mSpeedScale); Function(mTurnPoint); Function(mAnimTime);
+            Function(mCellX); Function(mCellY);
+            Function(mHeading); Function(mPendingHeading); Function(mHasPendingTurn);
+            Function(mState); Function(mRemove);
+        }
+
+        /** @brief 미리 공간을 잡습니다. */
+        void Reserve(Uint32 Count) {
+            ForEachArray([Count](auto& Array) { Array.reserve(Count); });
+        }
+
+        /** @brief 모두 지웁니다. */
+        void Clear() {
+            ForEachArray([](auto& Array) { Array.clear(); });
+        }
+
+        /**
+         * @brief 사람 한 명을 추가합니다.
+         * @return 추가한 사람의 번호입니다.
+         */
+        Uint32 Add(float X, float Y, float Z, Engine::ECrowdHeading Heading, float WalkSpeed, float AnimTime) {
+            mPosX.push_back(X); mPosY.push_back(Y); mPosZ.push_back(Z);
+            mVelX.push_back(0.0f); mVelY.push_back(0.0f); mVelZ.push_back(0.0f);
+            mForceX.push_back(0.0f); mForceY.push_back(0.0f);
+            mYaw.push_back(CrowdHeading::Yaw(Heading));
+            mWalkSpeed.push_back(WalkSpeed);
+            mSpeedScale.push_back(1.0f);
+            mTurnPoint.push_back(0.0f);
+            mAnimTime.push_back(AnimTime);
+            mCellX.push_back(NoCell); mCellY.push_back(NoCell);
+            mHeading.push_back(Heading);
+            mPendingHeading.push_back(Heading);
+            mHasPendingTurn.push_back(0);
+            mState.push_back(Engine::ECrowdAgentState::Walk);
+            mRemove.push_back(Engine::ECrowdRemoveReason::None);
+
+            return Num() - 1;
+        }
+
+        /**
+         * @brief 사람 한 명을 지웁니다. 배열 끝 사람을 그 자리로 옮겨서 지웁니다.
+         * @note 반복문 안에서 부르면 옮겨 온 사람을 건너뜁니다. 그래서 Despawn 단계에서 뒤에서부터만 부릅니다.
+         */
+        void RemoveSwap(Uint32 Index) {
+            ForEachArray([Index](auto& Array) {
+                Array[Index] = Array.back();
+                Array.pop_back();
+            });
+        }
+    };
+
+}

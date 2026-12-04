@@ -1,0 +1,112 @@
+/**
+ * @file FCrowdProcessors.h
+ * @brief 군중의 한 프레임을 이루는 8개 처리 단계를 선언합니다. UE Mass의 Processor를 흉내 냅니다.
+ * @ingroup Engine
+ */
+
+#pragma once
+
+#include "Crowd/FCrowdAgents.h"
+#include "Crowd/FCrowdNeighborGrid.h"
+#include "Engine/Crowd/FCrowdSettings.h"
+#include "Engine/Crowd/ICrowdGround.h"
+
+#include <random>
+
+namespace Engine {
+
+    /**
+     * @brief 군중 통계입니다.
+     */
+    struct FCrowdStats {
+        Uint32 mArrived{};  ///< 출구에 도착한 누적 인원
+        Uint32 mFell{};     ///< 떨어진 누적 인원
+    };
+
+    /**
+     * @brief 처리 단계가 한 프레임 동안 함께 쓰는 데이터입니다.
+     */
+    struct FCrowdContext {
+        Engine::FCrowdAgents& mAgents;                         ///< 군중 데이터
+        const Engine::ICrowdGround& mGround;                   ///< 칸 쪽 질문 창구
+        const Engine::FCrowdSettings& mSettings;               ///< 조정 변수
+        Engine::FCrowdNeighborGrid& mNeighbors;                ///< 이웃 찾기 격자
+        Engine::FCrowdStats& mStats;                           ///< 통계
+        std::mt19937& mRandom;                                 ///< 생성 위치·속도용 난수
+        const Core::TArray<Engine::FCrowdCell>& mSpawnCells;   ///< 생성할 칸 목록
+        Uint32& mPendingSpawn;                                 ///< 아직 만들지 않은 인원
+        Engine::ECrowdHeading mSpawnHeading{};                 ///< 새로 만든 사람의 진행 방향
+        float mDeltaTime{};                                    ///< 이번 프레임 시간(초)
+    };
+
+    /**
+     * @brief 처리 단계 하나입니다. 모든 사람에게 같은 일을 합니다.
+     */
+    class FCrowdProcessor {
+    public:
+        virtual ~FCrowdProcessor() = default;
+
+        /** @brief 통계 표시에 쓰는 단계 이름입니다. */
+        virtual const char* GetName() const = 0;
+
+        /** @brief 모든 사람에게 이 단계의 일을 합니다. */
+        virtual void Execute(Engine::FCrowdContext& Context) = 0;
+    };
+
+    /** @brief 1. Spawn: 시작 칸에 사람을 만듭니다. */
+    class FCrowdSpawnProcessor final : public Engine::FCrowdProcessor {
+    public:
+        const char* GetName() const override { return "Spawn"; }
+        void Execute(Engine::FCrowdContext& Context) override;
+    };
+
+    /** @brief 2. Grid: 이웃 찾기 격자를 다시 짭니다. */
+    class FCrowdGridProcessor final : public Engine::FCrowdProcessor {
+    public:
+        const char* GetName() const override { return "Grid"; }
+        void Execute(Engine::FCrowdContext& Context) override;
+    };
+
+    /** @brief 3. State: 발밑 칸을 읽고 상태를 바꿉니다. 칸에 들어선 순간 명령을 한 번 받습니다. */
+    class FCrowdStateProcessor final : public Engine::FCrowdProcessor {
+    public:
+        const char* GetName() const override { return "State"; }
+        void Execute(Engine::FCrowdContext& Context) override;
+    };
+
+    /** @brief 4. Steering: 진행 방향으로 가고 싶은 속도를 정합니다. 회전 속도 상한이 곡선을 만듭니다. */
+    class FCrowdSteeringProcessor final : public Engine::FCrowdProcessor {
+    public:
+        const char* GetName() const override { return "Steering"; }
+        void Execute(Engine::FCrowdContext& Context) override;
+    };
+
+    /** @brief 5. Avoidance: 주변 이웃에게서 밀려나는 속도와 앞이 막힌 정도를 구합니다. */
+    class FCrowdAvoidanceProcessor final : public Engine::FCrowdProcessor {
+    public:
+        const char* GetName() const override { return "Avoidance"; }
+        void Execute(Engine::FCrowdContext& Context) override;
+    };
+
+    /** @brief 6. ApplyForce: 막힌 만큼 감속하고 밀려나는 속도를 더합니다. */
+    class FCrowdApplyForceProcessor final : public Engine::FCrowdProcessor {
+    public:
+        const char* GetName() const override { return "ApplyForce"; }
+        void Execute(Engine::FCrowdContext& Context) override;
+    };
+
+    /** @brief 7. ApplyMovement: 위치를 옮기고, 막힌 변을 따라 미끄러지게 하고, 바닥 높이에 맞춥니다. */
+    class FCrowdApplyMovementProcessor final : public Engine::FCrowdProcessor {
+    public:
+        const char* GetName() const override { return "ApplyMovement"; }
+        void Execute(Engine::FCrowdContext& Context) override;
+    };
+
+    /** @brief 8. Despawn: 출구에 도착하거나 떨어진 사람을 지우고 수를 셉니다. */
+    class FCrowdDespawnProcessor final : public Engine::FCrowdProcessor {
+    public:
+        const char* GetName() const override { return "Despawn"; }
+        void Execute(Engine::FCrowdContext& Context) override;
+    };
+
+}
