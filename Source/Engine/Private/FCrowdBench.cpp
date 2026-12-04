@@ -33,9 +33,9 @@ namespace Engine {
      * @brief 이 파일에서 사용하는 내부 보조 기능과 상태를 묶습니다.
      */
     namespace {
-        constexpr const char* MeshPath{"Characters/UAL1_Standard/UAL1_Standard.masset"};
-        constexpr const char* SkeletonPath{"Characters/UAL1_Standard/UAL1_Standard_Skeleton.masset"};
-        constexpr const char* WalkPath{"Characters/UAL1_Standard/Animations/UAL1_Standard_Anim_Armature_Walk_Loop.masset"};
+        constexpr const char* MeshPath{"Characters/SK_AdultMale_Regular_Pants/SK_AdultMale_Regular_Pants.masset"};
+        constexpr const char* SkeletonPath{"Characters/SK_AdultMale_Regular_Pants/SK_AdultMale_Regular_Pants_Skeleton.masset"};
+        constexpr const char* WalkPath{"Characters/SK_AdultMale_Regular_Pants/Animations/SK_AdultMale_Regular_Pants_Anim_Walk.masset"};
 
         /**
          * @brief 삭제 대기 중이 아닌 측정용 액터의 핸들을 모읍니다.
