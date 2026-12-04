@@ -8,6 +8,8 @@
 #include "FScene.h"
 #include "Core/Math/FMatrix.h"
 #include "Core/Math/FBox.h"
+#include "Engine/FBatRenderData.h"
+#include "Engine/FBatSkinnedSceneProxy.h"
 #include "Engine/FSkeletalMeshSceneProxy.h"
 #include "Engine/EPrimitiveType.h"
 #include "Asset/UStaticMesh.h"
@@ -389,6 +391,32 @@ namespace Renderer {
 
         // 프록시 교체가 그림자 캐시를 무효화하던 것을 포즈 경로에서도 유지합니다.
         if (IsShadowCaster(*Primitive.mProxy)) {
+            mCasterRevision = Core::FRevision::Next();
+        }
+
+        return true;
+    }
+
+    /**
+     * @brief BAT 배치의 인스턴스 목록과 경계를 프록시 교체 없이 바꿉니다.
+     */
+    bool Renderer::FScene::UpdateBatInstances(const Core::FGuid& Id, std::shared_ptr<const Engine::FBatRenderData> Data, const FBox& Bounds) {
+        const auto Position{mIndices.find(Id)};
+
+        if (Position == mIndices.end()) {
+            return false;
+        }
+
+        auto* Batch{dynamic_cast<Engine::FBatSkinnedSceneProxy*>(mPrimitives[Position->second].mProxy.get())};
+
+        if (Batch == nullptr) {
+            return false;
+        }
+
+        Batch->SetInstances(std::move(Data), Bounds);
+
+        // 그림자 캐시는 캐스터 개정이 바뀔 때 다시 그립니다. 인스턴스가 매 프레임 움직이므로 함께 갱신합니다.
+        if (IsShadowCaster(*mPrimitives[Position->second].mProxy)) {
             mCasterRevision = Core::FRevision::Next();
         }
 

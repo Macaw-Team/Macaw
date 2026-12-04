@@ -18,6 +18,7 @@ struct FBox;
 namespace Engine {
 
     struct FPrimitiveSceneProxy;
+    struct FBatRenderData;
     struct FLightSceneProxy;
     struct FHeightFogSceneProxy;
     struct FSkyAtmosphereSceneProxy;
@@ -111,6 +112,17 @@ namespace Engine {
          * @brief 식별자에 해당하는 프리미티브와 관련 GPU 리소스를 제거합니다.
          * @param[in] Id 장면 프리미티브의 식별자입니다.
          */
+        /**
+         * @brief BAT 배치 프리미티브의 인스턴스 목록과 경계를 프록시 교체 없이 바꿉니다.
+         * @param[in] Id 배치 프록시의 식별자입니다.
+         * @param[in] Data 이번 프레임에 그릴 인스턴스입니다.
+         * @param[in] Bounds 모든 인스턴스를 감싸는 경계입니다.
+         * @return 갱신했으면 true이며, 해당 프리미티브가 BAT 배치가 아니면 false입니다.
+         */
+        virtual bool UpdateBatInstances(const Core::FGuid&, std::shared_ptr<const Engine::FBatRenderData>, const FBox&) {
+            return false;
+        }
+
         virtual void RemovePrimitive(const Core::FGuid& Id) = 0;
 
         /**

@@ -242,7 +242,7 @@ namespace Editor {
 		}});
 
         // 군중 렌더링 측정용 더미 액터를 배치합니다. 플레이 중인 월드(PIE)에서만 동작합니다.
-        mConsoleCommands.Register({"crowdbench", "<count> [walk/still/prim] [spacing] [z] | clear | status", {"clear", "status", "walk", "still", "prim"}, [this](const Editor::FConsoleInvocation& Invocation) {
+        mConsoleCommands.Register({"crowdbench", "<count> [walk/still/prim/bat] [spacing] [z] | clear | status", {"clear", "status", "walk", "still", "prim", "bat"}, [this](const Editor::FConsoleInvocation& Invocation) {
             Engine::UWorld* TargetWorld{mEngine != nullptr ? mEngine->GetWorld() : nullptr};
 
             if (TargetWorld == nullptr) {
@@ -282,7 +282,7 @@ namespace Editor {
             float GroundZ{0.0f};
 
             if (Input >> ModeText && !Engine::FCrowdBench::ParseMode(ModeText, Mode)) {
-                AddLog("crowdbench: mode must be walk, still or prim.");
+                AddLog("crowdbench: mode must be walk, still, prim or bat.");
 
                 return;
             }
@@ -331,7 +331,7 @@ namespace Editor {
             }
 
             AddLog("batbake: " + Result.mReport.mLog);
-            AddLog("batbake: orthogonality=" + std::to_string(Result.mReport.mMaxOrthogonalityError) + " halfFrame=" + std::to_string(Result.mReport.mMaxHalfFrameError) + " loopSeam=" + std::to_string(Result.mReport.mMaxLoopSeamError) + " rootLockedClips=" + std::to_string(Result.mReport.mRootLockedClips));
+            AddLog("batbake: orthogonality=" + std::to_string(Result.mReport.mMaxOrthogonalityError) + " halfFrame=" + std::to_string(Result.mReport.mMaxHalfFrameError) + " loopSeam=" + std::to_string(Result.mReport.mMaxLoopSeamError) + " maxFrameStep=" + std::to_string(Result.mReport.mMaxFrameStep) + " rootLockedClips=" + std::to_string(Result.mReport.mRootLockedClips));
 
             if (!Engine::FCrowdAnimationBaker::Save(*Assets, Out, Request, Result, Error)) {
                 AddLog("batbake: save failed: " + Error);

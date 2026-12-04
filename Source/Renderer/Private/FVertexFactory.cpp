@@ -2,6 +2,7 @@
 #include "FScenePrimitive.h"
 #include "Asset/USkeletalMesh.h"
 #include "Asset/UTexture2D.h"
+#include "Engine/FBatSkinnedSceneProxy.h"
 #include "Engine/FSkeletalMeshSceneProxy.h"
 #include "Engine/Landscape/FLandscapeComponentSceneProxy.h"
 
@@ -27,6 +28,21 @@ namespace {
     public:
         bool BindResources(ID3D11DeviceContext* Context, const Renderer::FScenePrimitive& Primitive, Index_t ClothAssetIndex) const override;
         void UnbindResources(ID3D11DeviceContext* Context) const override;
+    };
+
+    /** @brief 본 행렬 텍스처(BAT)를 읽어 인스턴스마다 다른 프레임으로 변형하는 경로입니다. */
+    class FBatSkinnedMeshVertexFactory final : public Renderer::FVertexFactory {
+    public:
+        /** @brief 인스턴스 입력과 스키닝 입력을 함께 쓰는 BAT 표면·깊이 셰이더를 지정합니다. */
+        FBatSkinnedMeshVertexFactory();
+
+    public:
+        bool CreateResources(ID3D11Device* Device, const Engine::FPrimitiveSceneProxy& Proxy) const override;
+        bool BindResources(ID3D11DeviceContext* Context, const Renderer::FScenePrimitive& Primitive, Index_t ClothAssetIndex) const override;
+        void UnbindResources(ID3D11DeviceContext* Context) const override;
+
+    private:
+        static constexpr UINT mBatSlot{14}; ///< 정점 셰이더의 BAT SRV 슬롯입니다.
     };
 
     /** @brief 정점 단계에서 타일의 높이와 법선을 복원하는 높이맵 경로입니다. */
@@ -87,6 +103,39 @@ namespace {
         RenderCore::TConstantBuffer<Renderer::FClothConstants>::Unbind(Context, RenderCore::EShaderStage::Vertex, 5);
     }
 
+    FBatSkinnedMeshVertexFactory::FBatSkinnedMeshVertexFactory()
+        : FVertexFactory{"BatSkinnedMesh.vs.hlsl", "Depth.hlsl", true, true, true} {
+    }
+
+    bool FBatSkinnedMeshVertexFactory::CreateResources(ID3D11Device* Device, const Engine::FPrimitiveSceneProxy& Proxy) const {
+        const auto* Batch{Engine::FBatSkinnedSceneProxy::FindBatProxy(Proxy)};
+
+        // 본 가중치 정점 버퍼와 BAT 텍스처 뷰를 준비합니다. 둘 다 배치가 공유하는 읽기 전용 리소스입니다.
+        return Batch != nullptr && Batch->GetSkeletalMesh() != nullptr && Batch->GetSkeletalMesh()->CreateResources(Device) && Batch->GetBatTexture() != nullptr && Batch->GetBatTexture()->CreateResources(Device);
+    }
+
+    bool FBatSkinnedMeshVertexFactory::BindResources(ID3D11DeviceContext* Context, const FScenePrimitive& Primitive, Index_t) const {
+        const auto* Batch{Engine::FBatSkinnedSceneProxy::FindBatProxy(*Primitive.mProxy)};
+        const Asset::USkeletalMesh* SkeletalMesh{Batch != nullptr ? Batch->GetSkeletalMesh() : nullptr};
+        ID3D11ShaderResourceView* View{Batch != nullptr && Batch->GetBatTexture() != nullptr ? Batch->GetBatTexture()->GetShaderResourceView() : nullptr};
+
+        if (SkeletalMesh == nullptr || View == nullptr) {
+            return false;
+        }
+
+        SkeletalMesh->BindSkinWeights(Context, 5);
+        Context->VSSetShaderResources(mBatSlot, 1, &View);
+
+        return true;
+    }
+
+    void FBatSkinnedMeshVertexFactory::UnbindResources(ID3D11DeviceContext* Context) const {
+        ID3D11ShaderResourceView* Empty{};
+
+        Asset::USkeletalMesh::UnbindSkinWeights(Context, 5);
+        Context->VSSetShaderResources(mBatSlot, 1, &Empty);
+    }
+
     // 높이맵을 타일별로 바인딩할 수 있도록 Landscape는 개별 드로를 사용합니다.
     FLandscapeVertexFactory::FLandscapeVertexFactory()
         : FVertexFactory{"Landscape.vs.hlsl", "LandscapeDepth.vs.hlsl", false, false} {
@@ -134,11 +183,12 @@ namespace {
     }
 }
 
-FVertexFactory::FVertexFactory(const char* SurfaceShader, const char* DepthShader, bool Instanced, bool Skinned)
+FVertexFactory::FVertexFactory(const char* SurfaceShader, const char* DepthShader, bool Instanced, bool Skinned, bool BatSkinned)
     : mSurfaceShader{SurfaceShader},
       mDepthShader{DepthShader},
       mInstanced{Instanced},
-      mSkinned{Skinned} {
+      mSkinned{Skinned},
+      mBatSkinned{BatSkinned} {
 }
 
 FVertexFactory::~FVertexFactory() = default;
@@ -148,6 +198,7 @@ const FVertexFactory& FVertexFactory::Get(Engine::EVertexFactoryType Type) {
     static const FSkeletalMeshVertexFactory Skinned{};
     static const FVertexFactory Particle{"ParticleMesh.vs.hlsl", "Depth.hlsl", true, false};
     static const FLandscapeVertexFactory Landscape{};
+    static const FBatSkinnedMeshVertexFactory BatSkinned{};
 
     switch (Type) {
     case Engine::EVertexFactoryType::Skinned:
@@ -156,6 +207,8 @@ const FVertexFactory& FVertexFactory::Get(Engine::EVertexFactoryType Type) {
         return Particle;
     case Engine::EVertexFactoryType::Landscape:
         return Landscape;
+    case Engine::EVertexFactoryType::BatSkinned:
+        return BatSkinned;
     default:
         return Static;
     }
@@ -175,6 +228,10 @@ bool FVertexFactory::IsInstanced() const {
 
 bool FVertexFactory::IsSkinned() const {
     return mSkinned;
+}
+
+bool FVertexFactory::IsBatSkinned() const {
+    return mBatSkinned;
 }
 
 bool FVertexFactory::CreateResources(ID3D11Device*, const Engine::FPrimitiveSceneProxy&) const {
