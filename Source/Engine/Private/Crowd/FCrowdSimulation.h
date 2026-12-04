@@ -7,6 +7,7 @@
 #pragma once
 
 #include "Crowd/FCrowdAgents.h"
+#include "Crowd/FCrowdBatRenderer.h"
 #include "Crowd/FCrowdDebugBoxes.h"
 #include "Crowd/FCrowdEscapeGround.h"
 #include "Crowd/FCrowdNeighborGrid.h"
@@ -103,6 +104,7 @@ namespace Engine {
         Engine::FCrowdNeighborGrid mNeighbors{};                               ///< 이웃 찾기 격자
         Engine::FCrowdStats mStats{};                                          ///< 통계
         Engine::FCrowdDebugBoxes mBoxes{};                                     ///< 박스 테스트용 그리기 연결
+    Engine::FCrowdBatRenderer mBat{};                                      ///< BAT 인스턴싱 그리기 연결
         std::unique_ptr<Engine::ICrowdGround> mGround{};                       ///< 칸 쪽 질문 창구
         Engine::FCrowdEscapeGround* mEscapeGround{};                           ///< 격자 액터 창구 (mGround가 소유)
         Core::TArray<std::unique_ptr<Engine::FCrowdProcessor>> mProcessors{};  ///< 처리 단계 (고정 순서)

@@ -8,10 +8,21 @@
 
 #include "Core/ReflectionMacros.h"
 #include "Core/Types.h"
+#include "CoreUObject/Reflection/TNativeEnum.h"
 
 #include "FCrowdSettings.generated.h"
 
 namespace Engine {
+
+    /**
+     * @brief 군중을 화면에 그리는 방식입니다. 박스 코드는 지우지 않고 선택으로 둡니다.
+     */
+    UENUM()
+    enum class ECrowdRenderMode : Uint8 {
+        Boxes, ///< 사람마다 큐브 액터를 놓습니다. 시뮬레이션 확인용입니다.
+        Bat,   ///< BAT 인스턴싱으로 캐릭터를 그립니다. 액터를 만들지 않습니다.
+        Both   ///< 둘 다 그립니다. 위치 비교와 디버깅용입니다.
+    };
 
     /**
      * @brief 군중 움직임의 조정 변수입니다. 값은 코드에 박지 않고 여기서 바꿉니다.
@@ -126,6 +137,22 @@ namespace Engine {
         // 디버그 박스로 그릴 최대 인원. 그 이상은 시간만 잽니다
         UPROPERTY(Edit, Serialize, Category = "Crowd Debug")
         Uint32 mMaxDebugBoxes{1000};
+
+        // 그리는 방식. 박스(시뮬레이션 확인용), BAT(캐릭터), 둘 다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Render")
+        Engine::ECrowdRenderMode mRenderMode{Engine::ECrowdRenderMode::Bat};
+
+        // 생성할 때 고르는 캐릭터 종류 수. 종류 목록은 FCrowdBatRenderer가 가진 표의 앞에서부터 쓰며 표보다 크면 표 크기로 줄입니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Render")
+        Uint32 mVariantCount{1};
+
+        // 걷기 클립이 한 걸음씩 자연스럽게 보이는 이동 속도(m/s). 애니메이션 시간을 이 값으로 나눠 발이 미끄러지지 않게 합니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Render")
+        float mBatWalkNativeSpeed{1.4f};
+
+        // 캐릭터가 바라보는 방향을 진행 방향에 맞추는 보정 각도(도). 메시의 앞쪽 축이 +X가 아니면 맞춥니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Render")
+        float mBatYawOffsetDegrees{0.0f};
     };
 
 }

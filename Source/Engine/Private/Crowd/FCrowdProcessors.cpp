@@ -178,8 +178,13 @@ namespace Engine {
             const float Speed{Settings.mWalkSpeed * (1.0f + Signed(Context.mRandom) * Settings.mWalkSpeedJitter)};
             const float TurnRate{Settings.mTurnRateDegrees * DegreesToRadians * (1.0f + Signed(Context.mRandom) * Settings.mTurnRateJitter)};
 
+            // 캐릭터 종류는 여기서 한 번 고르고 사람과 함께 따라다닙니다. 번호로 계산하지 않는 이유는 RemoveSwap이 순서를 바꾸기 때문입니다.
+            const Uint32 VariantCount{std::clamp(Settings.mVariantCount, 1u, 255u)};
+            // 종류가 하나일 때는 난수를 뽑지 않아 기존 생성 결과가 그대로입니다.
+            const Uint8 Variant{static_cast<Uint8>(VariantCount > 1u ? static_cast<Uint32>(Unit(Context.mRandom) * static_cast<float>(VariantCount)) % VariantCount : 0u)};
+
             // 애니메이션 시작 시점을 사람마다 다르게 줘서 발이 맞지 않게 합니다.
-            Agents.Add(X, Y, Context.mGround.GetGroundHeight(X, Y, Cell.mCenterZ), Context.mSpawnHeading, Speed, std::max(TurnRate, 0.1f), Unit(Context.mRandom));
+            Agents.Add(X, Y, Context.mGround.GetGroundHeight(X, Y, Cell.mCenterZ), Context.mSpawnHeading, Speed, std::max(TurnRate, 0.1f), Unit(Context.mRandom), Variant);
         }
 
         Context.mPendingSpawn -= Count;
