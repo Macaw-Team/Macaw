@@ -9,7 +9,10 @@
 #include "Engine/Component/UCharacterMovementComponent.h"
 #include "Engine/Component/USpringArmComponent.h"
 #include "Engine/Collision/FHitResult.h"
+#include "Engine/GameLogic/AEscapeCommandPickup.h"
 #include "Engine/GameLogic/AEscapeGrid.h"
+#include "Engine/GameLogic/UEscapeCommandSubsystem.h"
+#include "Engine/UGameInstance.h"
 
 #include <algorithm>
 #include <cmath>
@@ -45,13 +48,31 @@ namespace Engine {
 		return true;
 	}
 
+	void AEscapeCharacter::BeginPlay() {
+		Engine::ATestCharacter::BeginPlay();
+
+		// 이전 레벨이나 메뉴 이동 전에 얻은 명령을 게임 인스턴스에서 복사해 옴
+		if (const Engine::UEscapeCommandSubsystem* Commands{GetCommandSubsystem()}) {
+			mUnlockedCommands = Commands->GetUnlockedCommands();
+		}
+
+		if (!HasCommand(mSelectedCommand)) {
+			mSelectedCommand = Engine::EEscapeCommand::Turn;
+		}
+	}
+
 	void AEscapeCharacter::Input(const Core::FInput& Input, float DeltaTime) {
 		// 좌클릭을 누르면 미리보기 시작(명령이 있는 칸이면 해제)
 		if (Input.WasPressed(Core::EKey::MouseLeft, Core::EInputRoute::Game)) {
 			HandleArrowPress();
 		}
 
-		// E/Q: 놓을 명령 종류 변경. 누르고 있는 동안이면 미리보기도 바로 바뀜
+		// F: 범위 안의 루트 아이템(새 명령)을 주움
+		if (Input.WasPressed(Core::EKey::F, Core::EInputRoute::Game)) {
+			HandlePickupPress();
+		}
+
+		// E/Q: 가진 명령 사이에서 놓을 명령 종류 변경. 누르고 있는 동안이면 미리보기도 바로 바뀜
 		if (Input.WasPressed(Core::EKey::E, Core::EInputRoute::Game)) {
 			CycleSelectedCommand(1);
 		} else if (Input.WasPressed(Core::EKey::Q, Core::EInputRoute::Game)) {
@@ -100,10 +121,88 @@ namespace Engine {
 	}
 
 	void AEscapeCharacter::CycleSelectedCommand(Int32 Step) {
-		mSelectedCommand = Engine::EscapeCommand::Cycle(mSelectedCommand, Step);
+		// 가진 명령만 순환. 한 바퀴를 돌아도 없으면(가진 게 하나뿐) 그대로
+		const Int32 Count{static_cast<Int32>(Engine::EscapeCommand::Last) - static_cast<Int32>(Engine::EscapeCommand::First) + 1};
+		const Int32 Direction{Step < 0 ? -1 : 1};
+		Engine::EEscapeCommand Next{mSelectedCommand};
+
+		for (Int32 Tried{}; Tried < Count; ++Tried) {
+			Next = Engine::EscapeCommand::Cycle(Next, Direction);
+
+			if (HasCommand(Next)) {
+				break;
+			}
+		}
+
+		if (!HasCommand(Next) || Next == mSelectedCommand) {
+			return;
+		}
+
+		mSelectedCommand = Next;
 
 		if (Engine::AEscapeGrid* Grid{mGrid.Get()}; Grid != nullptr && !Grid->IsPendingDestroy()) {
 			Grid->SetPreviewCommand(mSelectedCommand);
+		}
+	}
+
+	bool AEscapeCharacter::HasCommand(Engine::EEscapeCommand Command) const {
+		if (Command == Engine::EEscapeCommand::None) {
+			return false;
+		}
+
+		return Engine::EscapeCommand::IsDefaultUnlocked(Command) || (mUnlockedCommands & Engine::EscapeCommand::ToBit(Command)) != 0u;
+	}
+
+	bool AEscapeCharacter::UnlockCommand(Engine::EEscapeCommand Command) {
+		if (Command == Engine::EEscapeCommand::None) {
+			return false;
+		}
+
+		const bool Added{!HasCommand(Command)};
+		mUnlockedCommands |= Engine::EscapeCommand::ToBit(Command);
+
+		// 다음 레벨과 메뉴 이동 뒤에도 남도록 게임 인스턴스 원본에도 기록
+		if (Engine::UEscapeCommandSubsystem* Commands{GetCommandSubsystem()}) {
+			Commands->UnlockCommand(Command);
+		}
+
+		// 얻은 명령을 바로 쓸 수 있도록 선택. 미리보기 중이면 미리보기에도 반영
+		mSelectedCommand = Command;
+
+		if (Engine::AEscapeGrid* Grid{mGrid.Get()}; Grid != nullptr && !Grid->IsPendingDestroy()) {
+			Grid->SetPreviewCommand(mSelectedCommand);
+		}
+
+		return Added;
+	}
+
+	void AEscapeCharacter::SetNearbyPickup(Engine::AEscapeCommandPickup* Pickup) {
+		mNearbyPickup = Pickup;
+	}
+
+	void AEscapeCharacter::ClearNearbyPickup(Engine::AEscapeCommandPickup* Pickup) {
+		// 겹친 두 아이템 사이를 지날 때 다른 아이템의 이탈로 지우지 않게, 기억한 아이템일 때만 지움
+		if (mNearbyPickup.Get() == Pickup) {
+			mNearbyPickup = nullptr;
+		}
+	}
+
+	Engine::AEscapeCommandPickup* AEscapeCharacter::GetNearbyPickup() const {
+		Engine::AEscapeCommandPickup* Pickup{mNearbyPickup.Get()};
+
+		return Pickup != nullptr && !Pickup->IsPendingDestroy() ? Pickup : nullptr;
+	}
+
+	Engine::UEscapeCommandSubsystem* AEscapeCharacter::GetCommandSubsystem() const {
+		const Engine::UGameInstance* GameInstance{GetGameInstance()};
+
+		return GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UEscapeCommandSubsystem>() : nullptr;
+	}
+
+	void AEscapeCharacter::HandlePickupPress() {
+		if (Engine::AEscapeCommandPickup* Pickup{GetNearbyPickup()}) {
+			mNearbyPickup = nullptr;
+			Pickup->Collect(*this);
 		}
 	}
 

@@ -8,6 +8,8 @@
 
 namespace Engine {
 
+	class AEscapeCommandPickup;
+	class UEscapeCommandSubsystem;
 	class AEscapeGrid;
 
 	// 군중 탈출 게임의 플레이어 캐릭터. 높은 곳에서 넓게 내려다보는 카메라와 빠른 이동을 사용
@@ -21,6 +23,7 @@ namespace Engine {
 
 	public:
 		bool InitializeDefaultComponents() override;
+		void BeginPlay() override;
 		void Input(const Core::FInput& Input, float DeltaTime) override;
 		void Tick(float DeltaTime) override;
 		void EndPlay() override;
@@ -29,14 +32,29 @@ namespace Engine {
 		bool IsPlacingArrow() const;
 		void CancelArrowPlacement();
 
-		// 좌클릭으로 놓을 명령 종류. E/Q 로 순환(좌클릭을 누르고 있는 동안이면 미리보기에도 반영)
+		// 좌클릭으로 놓을 명령 종류. E/Q 로 가진 명령 사이를 순환(좌클릭을 누르고 있는 동안이면 미리보기에도 반영)
 		Engine::EEscapeCommand GetSelectedCommand() const;
 		void CycleSelectedCommand(Int32 Step);
+
+		// 명령 보유. Turn 은 처음부터 갖고, 나머지는 루트 아이템을 주워 얻음.
+		// 원본은 게임 인스턴스의 UEscapeCommandSubsystem 이 들고(레벨·메뉴 이동에도 유지), 캐릭터는 BeginPlay 에서 복사본을 받아 씀
+		bool HasCommand(Engine::EEscapeCommand Command) const;
+		// 명령을 얻고 그 명령을 바로 선택. 복사본과 게임 인스턴스 원본을 함께 갱신. 새로 얻었으면 true
+		bool UnlockCommand(Engine::EEscapeCommand Command);
+
+		// 줍기 범위에 들어온/나간 루트 아이템. 루트 아이템의 트리거가 부름
+		void SetNearbyPickup(Engine::AEscapeCommandPickup* Pickup);
+		void ClearNearbyPickup(Engine::AEscapeCommandPickup* Pickup);
+		Engine::AEscapeCommandPickup* GetNearbyPickup() const;
 
 		float GetMaxArrowPlaceDistance() const;
 		bool SetMaxArrowPlaceDistance(float Distance);
 
 	private:
+		// 게임 인스턴스의 보유 명령 서브시스템. 게임 인스턴스가 없으면(에디터 등) nullptr
+		Engine::UEscapeCommandSubsystem* GetCommandSubsystem() const;
+		// F: 범위 안의 루트 아이템을 주움
+		void HandlePickupPress();
 		// 좌클릭 누름: 미리보기 시작(명령이 있는 칸이면 해제). 떼면 Input 에서 확정
 		void HandleArrowPress();
 		// 미리보기 중 WASD 로 방향 변경(카메라 기준)
@@ -59,6 +77,11 @@ namespace Engine {
 
 		CoreUObject::TObjectRef<Engine::AEscapeGrid> mGrid{};
 		Engine::EEscapeCommand mSelectedCommand{Engine::EEscapeCommand::Turn};
+
+		// 가진 명령 비트(EscapeCommand::ToBit). 게임 인스턴스 원본의 복사본
+		Uint32 mUnlockedCommands{Engine::EscapeCommand::ToBit(Engine::EEscapeCommand::Turn)};
+
+		CoreUObject::TObjectRef<Engine::AEscapeCommandPickup> mNearbyPickup{};
 	};
 
 }
