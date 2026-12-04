@@ -28,18 +28,20 @@ namespace Engine {
 		void Tick(float DeltaTime) override;
 
 		// 조작법 띠에 필요한 항목(ControlsKey 비트)만 띄운다. H를 누를 때까지 남으며, 이어서 부르면 항목이 더해진다
-		// 전체 조작법이 이미 켜져 있으면 아무것도 바꾸지 않는다
+		// 이 레벨에서 숨기는 항목은 빠지며, 더해지는 항목이 없으면 아무것도 바꾸지 않는다
 		void ShowControlsHint(Uint32 KeyMask);
 
 	private:
-		// 레벨에 시작부터 전체 조작법을 켜는 도움말 액터가 있으면 켜고, 아니면 띠를 내린 채 시작한다
+		// 도움말 액터에서 이 레벨에서 숨길 항목을 모으고, 시작부터 조작법을 켜는 액터가 있으면 켜며, 아니면 띠를 내린 채 시작한다
 		void InitializeControlsHelp();
-		// H가 눌리면 띠가 켜져 있을 때는 끄고, 꺼져 있을 때는 전체 조작법을 켠다
+		// H가 눌리면 띠가 켜져 있을 때는 끄고, 꺼져 있을 때는 이 레벨의 조작법을 모두 켠다
 		void HandleHelpInput();
 		// 바뀐 조작법 상태를 띠에 반영한다. 화면 전환, 클리어, 레벨 선택 중에는 미룬다
 		void UpdateControlsHelp();
 		// H 안내를 보일 수 있는 상황인지 띠에 알린다
 		void UpdateHelpHint();
+		// 이 레벨의 조작법 띠에 나올 수 있는 항목(ControlsKey 비트)
+		Uint32 GetAvailableHelpKeys() const;
 		bool IsScreenTransitioning() const;
 		// 메뉴가 닫혀 있을 때 Esc가 눌리면 일시정지 메뉴를 띄운다. 열린 메뉴의 Esc는 메뉴가 처리한다
 		void HandlePauseInput();
@@ -65,6 +67,8 @@ namespace Engine {
 		bool mCommandListToggledOff{};
 		// 켜 둘 조작법 항목(ControlsKey 비트). 0이면 도움말이 꺼진 상태
 		Uint32 mHelpKeys{};
+		// 이 레벨의 조작법 띠에서 숨기는 항목(ControlsKey 비트)
+		Uint32 mHiddenHelpKeys{};
 		// mHelpKeys를 아직 띠에 반영하지 못했는지
 		bool mHelpDirty{};
 		// 첫 Tick에서 도움말 시작 상태를 정했는지

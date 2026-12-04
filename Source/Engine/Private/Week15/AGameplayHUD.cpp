@@ -65,7 +65,7 @@ namespace Engine {
 	}
 
 	void AGameplayHUD::ShowControlsHint(Uint32 KeyMask) {
-		const Uint32 Keys{mHelpKeys | (KeyMask & Engine::ControlsKey::All)};
+		const Uint32 Keys{mHelpKeys | (KeyMask & GetAvailableHelpKeys())};
 
 		if (Keys == mHelpKeys) {
 			return;
@@ -86,6 +86,8 @@ namespace Engine {
 
 		mHelpInitialized = true;
 
+		bool ShowOnStart{};
+
 		for (const Engine::ULevel* Level : World->GetActiveLevels()) {
 			if (Level == nullptr) {
 				continue;
@@ -94,18 +96,30 @@ namespace Engine {
 			for (const auto& Actor : Level->GetActors()) {
 				const Engine::AHelpTriggerVolume* Help{CoreUObject::Cast<Engine::AHelpTriggerVolume>(Actor.get())};
 
-				if (Help != nullptr && !Help->IsPendingDestroy() && Help->IsShownOnLevelStart()) {
-					// 띠의 시작 연출(대기 후 올라오기)을 그대로 쓴다
-					mHelpKeys = Engine::ControlsKey::All;
-					mHelpDirty = false;
-
-					return;
+				if (Help != nullptr && !Help->IsPendingDestroy()) {
+					ShowOnStart = ShowOnStart || Help->IsShownOnLevelStart();
+					mHiddenHelpKeys |= Help->GetHiddenKeyMask();
 				}
 			}
 		}
 
-		// 먼저 들어온 힌트가 있으면 UpdateControlsHelp가 올리고, 그 전까지는 시작 연출 없이 내려 둔다
+		if (ShowOnStart && GetAvailableHelpKeys() != 0) {
+			// 띠의 시작 연출(대기 후 올라오기)을 그대로 쓴다
+			mHelpKeys = GetAvailableHelpKeys();
+			mHelpDirty = false;
+			ControlsBar->SetControlsKeys(mHelpKeys);
+
+			return;
+		}
+
+		// 이보다 먼저 들어온 힌트에서도 이 레벨에서 숨기는 항목은 뺀다
+		mHelpKeys &= GetAvailableHelpKeys();
+		// 남은 힌트가 있으면 UpdateControlsHelp가 올리고, 그 전까지는 시작 연출 없이 내려 둔다
 		ControlsBar->SlideOut();
+	}
+
+	Uint32 AGameplayHUD::GetAvailableHelpKeys() const {
+		return Engine::ControlsKey::All & ~mHiddenHelpKeys;
 	}
 
 	void AGameplayHUD::HandleHelpInput() {
@@ -122,7 +136,7 @@ namespace Engine {
 			return;
 		}
 
-		mHelpKeys = mHelpKeys != 0 ? 0 : Engine::ControlsKey::All;
+		mHelpKeys = mHelpKeys != 0 ? 0 : GetAvailableHelpKeys();
 		mHelpDirty = true;
 	}
 

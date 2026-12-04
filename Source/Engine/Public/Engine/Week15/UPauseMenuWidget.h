@@ -12,6 +12,7 @@ namespace Engine {
 	class UBackgroundBlur;
 	class UButton;
 	class UCanvasPanel;
+	class UHowToOverlayWidget;
 	class UImage;
 	class ULevelSelectOverlayWidget;
 	class UOptionsOverlayWidget;
@@ -22,7 +23,7 @@ namespace Engine {
 	// 화면을 흐리고 왼쪽 위에 버튼을 위에서부터 차례로 왼쪽에서 밀어 넣는다
 	// Open이 월드를 일시정지하고, 닫는 연출(등장 연출 역재생)이 끝나면 일시정지를 푼다
 	// 스테이지 클리어 중(연출과 레벨 선택)에 뜨면 Levels 버튼을 숨긴다
-	// 열린 동안 Esc는 이 위젯이 처리한다(닫기). 레벨 선택 오버레이가 떠 있으면 그쪽이 Esc를 처리한다
+	// 열린 동안 Esc는 이 위젯이 처리한다(닫기). 오버레이(레벨 선택·조작법·옵션)가 떠 있으면 그쪽이 Esc를 처리한다
 	UCLASS()
 	class UPauseMenuWidget : public Engine::UUserWidget {
 		GENERATED_BODY()
@@ -75,9 +76,9 @@ namespace Engine {
 		// 레벨 전환이 시작되면 일시정지를 풀고 떠나는 상태로 바꾼다(일시정지 월드에서 전환하면 다음 장면도 일시정지로 시작하므로)
 		void LeaveIfTransitionStarted();
 
-		// 띄운 오버레이(레벨 선택·옵션)가 모두 닫혔으면 메뉴를 다시 보인다
+		// 띄운 오버레이(레벨 선택·조작법·옵션)가 모두 닫혔으면 메뉴를 다시 보인다
 		void RestoreMenuIfOverlaysClosed();
-		// 버튼 묶음을 보이거나 숨긴다. 숨기면 오버레이(레벨 선택·옵션)가 떠 있는 것으로 본다
+		// 버튼 묶음을 보이거나 숨긴다. 숨기면 오버레이(레벨 선택·조작법·옵션)가 떠 있는 것으로 본다
 		void SetButtonsVisible(bool Visible);
 		// 이번에 열린 메뉴에서 빼는 버튼인지
 		bool IsButtonHidden(const Engine::UButton* Button) const;
@@ -92,11 +93,12 @@ namespace Engine {
 
 		void HandleResumeClicked();
 		void HandleLevelsClicked();
+		void HandleHowToClicked();
 		void HandleOptionsClicked();
 		void HandleMainMenuClicked();
 
 	private:
-		static constexpr Int32 ButtonCount{4};
+		static constexpr Int32 ButtonCount{5};
 
 		// 아래 포인터는 모두 mRootCanvas 트리가 소유하는 자식이며 위젯과 수명을 함께한다
 		Engine::UCanvasPanel* mRootCanvas{};
@@ -126,9 +128,11 @@ namespace Engine {
 
 		// Levels 버튼으로 띄운 레벨 선택 오버레이(HUD가 소유)
 		CoreUObject::TObjectRef<Engine::ULevelSelectOverlayWidget> mLevelSelect{};
+		// How to 버튼으로 띄운 조작법 오버레이(HUD가 소유)
+		CoreUObject::TObjectRef<Engine::UHowToOverlayWidget> mHowTo{};
 		// Options 버튼으로 띄운 옵션 오버레이(HUD가 소유)
 		CoreUObject::TObjectRef<Engine::UOptionsOverlayWidget> mOptions{};
-		// 레벨 선택이나 옵션 오버레이가 떠 있어 버튼을 숨긴 동안 true
+		// 레벨 선택·조작법·옵션 오버레이가 떠 있어 버튼을 숨긴 동안 true
 		bool mOverlayOpen{};
 	};
 }

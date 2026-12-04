@@ -124,6 +124,78 @@ namespace Engine {
 		return true;
 	}
 
+	bool AHelpTriggerVolume::IsMoveHiddenInLevel() const {
+		return mHideMove;
+	}
+
+	bool AHelpTriggerVolume::SetMoveHiddenInLevel(bool Hidden) {
+		mHideMove = Hidden;
+
+		return true;
+	}
+
+	bool AHelpTriggerVolume::IsJumpHiddenInLevel() const {
+		return mHideJump;
+	}
+
+	bool AHelpTriggerVolume::SetJumpHiddenInLevel(bool Hidden) {
+		mHideJump = Hidden;
+
+		return true;
+	}
+
+	bool AHelpTriggerVolume::IsSprintHiddenInLevel() const {
+		return mHideSprint;
+	}
+
+	bool AHelpTriggerVolume::SetSprintHiddenInLevel(bool Hidden) {
+		mHideSprint = Hidden;
+
+		return true;
+	}
+
+	bool AHelpTriggerVolume::IsPlaceCommandHiddenInLevel() const {
+		return mHidePlaceCommand;
+	}
+
+	bool AHelpTriggerVolume::SetPlaceCommandHiddenInLevel(bool Hidden) {
+		mHidePlaceCommand = Hidden;
+
+		return true;
+	}
+
+	bool AHelpTriggerVolume::IsChangeCommandHiddenInLevel() const {
+		return mHideChangeCommand;
+	}
+
+	bool AHelpTriggerVolume::SetChangeCommandHiddenInLevel(bool Hidden) {
+		mHideChangeCommand = Hidden;
+
+		return true;
+	}
+
+	bool AHelpTriggerVolume::IsMoveCameraHiddenInLevel() const {
+		return mHideMoveCamera;
+	}
+
+	bool AHelpTriggerVolume::SetMoveCameraHiddenInLevel(bool Hidden) {
+		mHideMoveCamera = Hidden;
+
+		return true;
+	}
+
+	Uint32 AHelpTriggerVolume::GetHiddenKeyMask() const {
+		Uint32 Mask{};
+		Mask |= mHideMove ? Engine::ControlsKey::Move : 0u;
+		Mask |= mHideJump ? Engine::ControlsKey::Jump : 0u;
+		Mask |= mHideSprint ? Engine::ControlsKey::Sprint : 0u;
+		Mask |= mHidePlaceCommand ? Engine::ControlsKey::PlaceCommand : 0u;
+		Mask |= mHideChangeCommand ? Engine::ControlsKey::ChangeCommand : 0u;
+		Mask |= mHideMoveCamera ? Engine::ControlsKey::MoveCamera : 0u;
+
+		return Mask;
+	}
+
 	Engine::UBoxComponent* AHelpTriggerVolume::GetTriggerBox() const {
 		for (const auto& Component : GetComponents()) {
 			if (Engine::UBoxComponent* Box{CoreUObject::Cast<Engine::UBoxComponent>(Component.get())}) {

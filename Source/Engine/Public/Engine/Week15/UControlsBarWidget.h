@@ -3,6 +3,7 @@
 #include "Core/ReflectionMacros.h"
 #include "Core/Types.h"
 #include "Engine/UI/UUserWidget.h"
+#include "Engine/Week15/ControlPrompts.h"
 
 #include "UControlsBarWidget.generated.h"
 
@@ -32,21 +33,6 @@ namespace Engine {
 		inline constexpr Uint32 MoveCamera{1u << 5};
 		inline constexpr Uint32 All{(1u << 6) - 1u};
 	}
-
-	// 아이콘 묶음 하나의 줄들이며 포인터는 위젯 트리가 소유한다
-	struct FControlIconClusterWidgets {
-		Core::TArray<Core::TArray<Engine::UImage*>> mRows{};
-		// 아이콘 그림 좌우의 투명 여백이 아이콘 한 칸에서 차지하는 비율(한쪽)
-		float mSidePadding{};
-	};
-
-	// 조작법 항목 하나의 아이콘 묶음들, 묶음 사이의 "+" 글자, 설명 글자이며 포인터는 위젯 트리가 소유한다
-	struct FControlPromptWidgets {
-		Core::TArray<Engine::FControlIconClusterWidgets> mClusters{};
-		// 묶음이 N개면 N-1개
-		Core::TArray<Engine::UTextBlock*> mJoiners{};
-		Engine::UTextBlock* mLabel{};
-	};
 
 	// 화면 아래 검은 띠에 조작 아이콘과 설명을 가로로 늘어놓는 인게임 위젯
 	// 레벨이 시작되면(화면 전환이 있으면 끝난 뒤) 화면 아래에서 올라오며, SlideIn/SlideOut 으로 올리고 내린다

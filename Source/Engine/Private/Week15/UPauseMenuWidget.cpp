@@ -16,6 +16,7 @@
 #include "Engine/UWorld.h"
 #include "Engine/UWorldSettings.h"
 #include "Engine/Week15/MenuButtonSounds.h"
+#include "Engine/Week15/UHowToOverlayWidget.h"
 #include "Engine/Week15/ULevelSelectOverlayWidget.h"
 #include "Engine/Week15/UOptionsOverlayWidget.h"
 #include "Engine/Week15/UStageClearSubsystem.h"
@@ -65,7 +66,8 @@ namespace Engine {
 
 		// 레벨 선택 오버레이를 일시정지 메뉴보다 위에 둔다
 		constexpr Int32 LevelSelectZOrder{1200};
-		// 옵션 오버레이도 일시정지 메뉴보다 위에 둔다
+		// 조작법·옵션 오버레이도 일시정지 메뉴보다 위에 둔다
+		constexpr Int32 HowToZOrder{1200};
 		constexpr Int32 OptionsZOrder{1200};
 
 		// Main Menu 버튼으로 돌아갈 장면(콘텐츠 루트 기준)
@@ -193,6 +195,7 @@ namespace Engine {
 		AddMenuButton("Resume")->GetOnClicked().AddDynamic(this, &UPauseMenuWidget::HandleResumeClicked);
 		mLevelsButton = AddMenuButton("Levels");
 		mLevelsButton->GetOnClicked().AddDynamic(this, &UPauseMenuWidget::HandleLevelsClicked);
+		AddMenuButton("How to")->GetOnClicked().AddDynamic(this, &UPauseMenuWidget::HandleHowToClicked);
 		AddMenuButton("Options")->GetOnClicked().AddDynamic(this, &UPauseMenuWidget::HandleOptionsClicked);
 		AddMenuButton("Main Menu")->GetOnClicked().AddDynamic(this, &UPauseMenuWidget::HandleMainMenuClicked);
 	}
@@ -349,7 +352,7 @@ namespace Engine {
 	}
 
 	void UPauseMenuWidget::HandleInput() {
-		// 레벨 선택·옵션 오버레이가 떠 있으면 Esc는 오버레이가 닫기로 처리한다
+		// 레벨 선택·조작법·옵션 오버레이가 떠 있으면 Esc는 오버레이가 닫기로 처리한다
 		if (mState != EState::Opening && mState != EState::Open) {
 			return;
 		}
@@ -415,9 +418,11 @@ namespace Engine {
 		const Engine::ULevelSelectOverlayWidget* LevelSelect{mLevelSelect.Get()};
 		const Engine::UOptionsOverlayWidget* Options{mOptions.Get()};
 		const bool LevelSelectOpen{LevelSelect != nullptr && LevelSelect->IsOpen()};
+		const Engine::UHowToOverlayWidget* HowTo{mHowTo.Get()};
+		const bool HowToOpen{HowTo != nullptr && HowTo->IsOpen()};
 		const bool OptionsOpen{Options != nullptr && Options->IsOpen()};
 
-		if (mOverlayOpen && mState != EState::Leaving && !LevelSelectOpen && !OptionsOpen) {
+		if (mOverlayOpen && mState != EState::Leaving && !LevelSelectOpen && !HowToOpen && !OptionsOpen) {
 			SetButtonsVisible(true);
 		}
 	}
@@ -524,6 +529,43 @@ namespace Engine {
 		}
 
 		mLevelSelect = CoreUObject::MakeObjectRef(RawOverlay);
+		SetButtonsVisible(false);
+	}
+
+	void UPauseMenuWidget::HandleHowToClicked() {
+		if (mState != EState::Open || mOverlayOpen) {
+			return;
+		}
+
+		// 한 번 띄운 오버레이는 닫혀도 HUD에 숨겨 두므로 다시 열기만 한다
+		if (Engine::UHowToOverlayWidget* Existing{mHowTo.Get()}) {
+			Existing->Open();
+			SetButtonsVisible(false);
+			return;
+		}
+
+		Engine::AHUD* Hud{GetOwningHUD()};
+
+		if (Hud == nullptr) {
+			MACAW_LOG(LogPauseMenu, Warning, "[PauseMenu] Cannot open how to: no HUD");
+			return;
+		}
+
+		std::unique_ptr<Engine::UHowToOverlayWidget> Overlay{CoreUObject::NewObject<Engine::UHowToOverlayWidget>()};
+
+		if (Overlay == nullptr) {
+			return;
+		}
+
+		Engine::UHowToOverlayWidget* RawOverlay{Overlay.get()};
+
+		if (!Hud->AddWidget(std::move(Overlay), HowToZOrder)) {
+			MACAW_LOG(LogPauseMenu, Warning, "[PauseMenu] Could not add the how to overlay");
+			return;
+		}
+
+		mHowTo = CoreUObject::MakeObjectRef(RawOverlay);
+		RawOverlay->Open();
 		SetButtonsVisible(false);
 	}
 
