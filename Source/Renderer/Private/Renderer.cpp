@@ -731,7 +731,7 @@ namespace Renderer {
 		mContext->PSSetShaderResources(0u, 8u, NullSRVs);
 		mContext->OMSetRenderTargets(1u, &RenderTarget, nullptr);
 
-		const Uint32 UIDrawCalls{mGameUIRenderer->Render(mDevice.Get(), mContext.Get(), DrawList, ViewportSize, mTextRenderer.get(), mOverlayBlend.Get(), mDepthDisabled.Get())};
+		const Uint32 UIDrawCalls{mGameUIRenderer->Render(mDevice.Get(), mContext.Get(), DrawList, ViewportSize, Native->GetOutputColor(), mTextRenderer.get(), mOverlayBlend.Get(), mDepthDisabled.Get())};
 		mStats.mDrawCalls += UIDrawCalls;
 
 		if (mStats.mGpuBytes == 0) {
@@ -1035,6 +1035,15 @@ namespace Renderer {
 
 		if (!Compile("GameUI.hlsl", "VertexMain", "vs_5_0", VertexCode) || !Compile("GameUI.hlsl", "PixelMain", "ps_5_0", PixelCode) || !mGameUIRenderer->CreateShaders(mDevice.Get(), VertexCode->GetByteCode(), PixelCode->GetByteCode())) {
 			return false;
+		}
+
+		{
+			// UI 배경 흐림은 축소·가우시안 두 픽셀 셰이더가 같은 전체 화면 정점 셰이더를 쓴다
+			decltype(PixelCode) GaussianCode{};
+
+			if (!Compile("GameUIBlur.hlsl", "FullscreenVertex", "vs_5_0", VertexCode) || !Compile("GameUIBlur.hlsl", "DownsamplePixel", "ps_5_0", PixelCode) || !Compile("GameUIBlur.hlsl", "GaussianPixel", "ps_5_0", GaussianCode) || !mGameUIRenderer->CreateBlurShaders(mDevice.Get(), VertexCode->GetByteCode(), PixelCode->GetByteCode(), GaussianCode->GetByteCode())) {
+				return false;
+			}
 		}
 
         if (!Compile("Sprite.hlsl", "VertexMain", "vs_5_0", VertexCode) || !Compile("Sprite.hlsl", "PixelMain", "ps_5_0", PixelCode) || !mSpriteRenderer->CreateShaders(mDevice.Get(), VertexCode->GetByteCode(), PixelCode->GetByteCode())) {

@@ -11,6 +11,7 @@
 #include "Engine/UI/UCanvasPanel.h"
 #include "Engine/UI/UTextBlock.h"
 #include "Engine/Week15/MenuButtonSounds.h"
+#include "Engine/Week15/ULevelSelectOverlayWidget.h"
 
 #include <algorithm>
 #include <cmath>
@@ -45,6 +46,9 @@ namespace Engine {
 		// 호버 효과는 다음 단계에서 추가하므로 지금은 버튼 배경을 그리지 않는다
 		const FVector4 TransparentColor{0.0f, 0.0f, 0.0f, 0.0f};
 
+		// 스테이지 선택 오버레이를 메뉴보다 위에 둔다
+		constexpr Int32 LevelSelectZOrder{1000};
+
 		// Start 버튼으로 들어갈 게임 맵(콘텐츠 루트 기준 경로)
 		constexpr const char* GameScenePath{"Maps/FlowTest0.masset"};
 	}
@@ -67,6 +71,7 @@ namespace Engine {
 		Engine::UUserWidget::NativeTick(DeltaTime);
 
 		UpdateHover(DeltaTime);
+		CloseLevelSelectIfRequested();
 	}
 
 	void UMainMenuWidget::BuildWidgetTree() {
@@ -88,6 +93,7 @@ namespace Engine {
 		mRootCanvas->AddChild(std::move(Title));
 
 		AddMenuButton("Start")->GetOnClicked().AddDynamic(this, &UMainMenuWidget::HandleStartClicked);
+		AddMenuButton("Levels")->GetOnClicked().AddDynamic(this, &UMainMenuWidget::HandleLevelsClicked);
 		AddMenuButton("How to")->GetOnClicked().AddDynamic(this, &UMainMenuWidget::HandleHowToClicked);
 		AddMenuButton("Options")->GetOnClicked().AddDynamic(this, &UMainMenuWidget::HandleOptionsClicked);
 		AddMenuButton("Quit Game")->GetOnClicked().AddDynamic(this, &UMainMenuWidget::HandleQuitClicked);
@@ -199,6 +205,69 @@ namespace Engine {
 
 		if (!ScreenTransition->StartWipeTransition(Request)) {
 			MACAW_LOG(LogMainMenu, Warning, "[MainMenu] Could not start the transition to '{}'", GameScenePath);
+		}
+	}
+
+	void UMainMenuWidget::HandleLevelsClicked() {
+		if (mLevelSelectOpen) {
+			return;
+		}
+
+		// 한 번 띄운 오버레이는 닫혀도 HUD에 숨겨 두므로 다시 보이기만 한다
+		if (Engine::ULevelSelectOverlayWidget* Existing{mLevelSelect.Get()}) {
+			Existing->Reopen();
+			SetMenuVisible(false);
+			return;
+		}
+
+		Engine::AHUD* Hud{GetOwningHUD()};
+
+		if (Hud == nullptr) {
+			MACAW_LOG(LogMainMenu, Warning, "[MainMenu] Cannot open levels: no HUD");
+			return;
+		}
+
+		std::unique_ptr<Engine::ULevelSelectOverlayWidget> Overlay{CoreUObject::NewObject<Engine::ULevelSelectOverlayWidget>()};
+
+		if (Overlay == nullptr) {
+			return;
+		}
+
+		// 저장된 진행 상황이 아직 없으므로 메뉴에서는 모든 스테이지를 고를 수 있게 한다
+		Overlay->SetNextLevelIndex(-1);
+		Overlay->SetCanClose(true);
+
+		Engine::ULevelSelectOverlayWidget* RawOverlay{Overlay.get()};
+
+		if (!Hud->AddWidget(std::move(Overlay), LevelSelectZOrder)) {
+			MACAW_LOG(LogMainMenu, Warning, "[MainMenu] Could not add the level select overlay");
+			return;
+		}
+
+		mLevelSelect = CoreUObject::MakeObjectRef(RawOverlay);
+		SetMenuVisible(false);
+	}
+
+	void UMainMenuWidget::SetMenuVisible(bool Visible) {
+		mLevelSelectOpen = !Visible;
+
+		// 숨긴 동안 남은 호버 상태를 지운다
+		for (Int32 Index{}; Index < ButtonCount; ++Index) {
+			mHoverTargets[Index] = false;
+			mHoverProgress[Index] = 0.0f;
+		}
+
+		// 오버레이를 누르는 클릭이 아래 메뉴 버튼에 닿지 않도록 오버레이가 떠 있는 동안 메뉴를 숨긴다
+		if (mRootCanvas != nullptr) {
+			mRootCanvas->SetVisibility(Visible ? Engine::ESlateVisibility::Visible : Engine::ESlateVisibility::Collapsed);
+		}
+	}
+
+	void UMainMenuWidget::CloseLevelSelectIfRequested() {
+		const Engine::ULevelSelectOverlayWidget* Overlay{mLevelSelect.Get()};
+
+		if (mLevelSelectOpen && (Overlay == nullptr || !Overlay->IsOpen())) {
+			SetMenuVisible(true);
 		}
 	}
 

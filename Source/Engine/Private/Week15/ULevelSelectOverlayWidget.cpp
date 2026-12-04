@@ -1,0 +1,534 @@
+#include "Engine/Week15/ULevelSelectOverlayWidget.h"
+
+#include "Asset/FAssetManager.h"
+#include "Asset/UTexture2D.h"
+#include "Core/FilePath.h"
+#include "Core/Log/Log.h"
+#include "CoreUObject/Reflection/NewObject.h"
+#include "Core/Input.h"
+#include "Engine/AHUD.h"
+#include "Engine/FWorldContext.h"
+#include "Engine/Subsystem/UScreenTransitionSubsystem.h"
+#include "Engine/UGameInstance.h"
+#include "Engine/UWorldSettings.h"
+#include "Engine/UI/UBackgroundBlur.h"
+#include "Engine/UI/UCanvasPanel.h"
+#include "Engine/UI/UImage.h"
+#include "Engine/UI/UTextBlock.h"
+#include "Engine/UWorld.h"
+#include "Engine/Week15/Week15Levels.h"
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+namespace Engine {
+	namespace {
+		DEFINE_LOG_CATEGORY_STATIC(LogLevelSelect, Log, All);
+
+		// 배경 흐림 세기(화면 픽셀 표준편차)
+		constexpr float BlurStrength{24.0f};
+		// 흐린 배경 위에 덮는 어두운 색(알파가 어둡기)
+		const FVector4 DimColor{0.04f, 0.07f, 0.11f, 0.35f};
+
+		// 등장 연출 전체 길이(초)
+		constexpr float IntroSeconds{0.5f};
+
+		// 선택을 한 칸 옮길 때 노드 위치·크기가 바뀌는 시간(초)
+		constexpr float MoveSeconds{0.3f};
+
+		// 등장 연출 구간(전체 길이 대비 비율): 흐림·어둡기는 처음부터 이 비율까지, 노드는 이 비율부터 끝까지 나타난다
+		constexpr float BackgroundEndRatio{0.6f};
+		constexpr float ContentStartRatio{0.3f};
+		// 노드 묶음이 커지기 시작하는 배율
+		constexpr float ContentStartScale{0.85f};
+		// 오버레이를 띄운 첫 프레임처럼 긴 프레임이 연출을 건너뛰지 않게 한 프레임 시간을 제한한다
+		constexpr float MaxIntroStepSeconds{1.0f / 30.0f};
+
+		// 0~1 구간 진행률을 끝으로 갈수록 느려지게 바꾼다(ease-out cubic)
+		float EaseOutCubic(float Alpha) {
+			const float Inverse{1.0f - std::clamp(Alpha, 0.0f, 1.0f)};
+
+			return 1.0f - Inverse * Inverse * Inverse;
+		}
+
+		float Lerp(float From, float To, float Alpha) {
+			return From + (To - From) * Alpha;
+		}
+
+		FVector4 Lerp(const FVector4& From, const FVector4& To, float Alpha) {
+			return {Lerp(From.x, To.x, Alpha), Lerp(From.y, To.y, Alpha), Lerp(From.z, To.z, Alpha), Lerp(From.w, To.w, Alpha)};
+		}
+
+		// Elapsed가 [Start, End] 구간에서 차지하는 진행률(0~1)
+		float RangeProgress(float Elapsed, float Start, float End) {
+			return End > Start ? std::clamp((Elapsed - Start) / (End - Start), 0.0f, 1.0f) : 1.0f;
+		}
+
+		// 노드 지름(px): 선택, 클리어·현재, 잠김
+		constexpr float SelectedDiameter{350.0f};
+		constexpr float NodeDiameter{130.0f};
+		constexpr float LockedDiameter{60.0f};
+		// 이웃 노드 중심 사이 거리(px)
+		constexpr float NodeSpacing{430.0f};
+		constexpr float OutlineThickness{6.0f};
+		// 노드 사이 선 두께와 노드 가장자리와의 간격(px)
+		constexpr float LineThickness{3.0f};
+		constexpr float LineGap{28.0f};
+
+		// 선택 노드 안 글자(px). 단계 번호는 이름 위에 작게 쓴다
+		constexpr float StageFontSize{22.0f};
+		constexpr float NameFontSize{44.0f};
+		constexpr float StageLabelY{-48.0f};
+		constexpr float NameLabelY{6.0f};
+		constexpr float LabelHeightPerFontSize{1.5f};
+		constexpr float LabelSidePadding{30.0f};
+
+		const FVector4 White{1.0f, 1.0f, 1.0f, 1.0f};
+		const FVector4 Yellow{1.0f, 0.93f, 0.3f, 1.0f};
+		const FVector4 Transparent{0.0f, 0.0f, 0.0f, 0.0f};
+		// 썸네일 위 글자가 읽히도록 썸네일을 조금 어둡게 한다
+		const FVector4 SelectedThumbnailTint{0.75f, 0.75f, 0.75f, 1.0f};
+		const FVector4 ThumbnailTint{0.9f, 0.9f, 0.9f, 1.0f};
+		// 썸네일이 없을 때 채우는 색
+		const FVector4 EmptyNodeFill{0.12f, 0.15f, 0.2f, 1.0f};
+
+		// 오버레이 위젯 트리의 층(ZOrder)
+		constexpr Int32 BlurZOrder{0};
+		constexpr Int32 DimZOrder{1};
+		constexpr Int32 LineZOrder{2};
+		constexpr Int32 NodeZOrder{3};
+		constexpr Int32 LabelZOrder{4};
+
+		Core::FString MakeStageLabel(Int32 Index) {
+			const Int32 Number{Index + 1};
+
+			return Core::FString{"STAGE "} + (Number < 10 ? "0" : "") + std::to_string(Number);
+		}
+
+		void PlaceCentered(Engine::UWidget* Widget, float CenterX, float CenterY, float Width, float Height) {
+			if (Widget == nullptr) {
+				return;
+			}
+
+			Widget->SetAnchors({0.5f, 0.5f}, {0.5f, 0.5f});
+			Widget->SetAlignment({0.5f, 0.5f});
+			Widget->SetOffsets(CenterX, CenterY, Width, Height);
+		}
+	}
+
+	ULevelSelectOverlayWidget::ULevelSelectOverlayWidget() = default;
+
+	ULevelSelectOverlayWidget::~ULevelSelectOverlayWidget() = default;
+
+	void ULevelSelectOverlayWidget::NativeConstruct() {
+		Engine::UUserWidget::NativeConstruct();
+
+		if (mRootCanvas == nullptr) {
+			BuildWidgetTree();
+		}
+
+		ResetState();
+	}
+
+	void ULevelSelectOverlayWidget::ResetState() {
+		mTravelling = false;
+		mInputReady = false;
+
+		// 첫 프레임부터 연출 시작 상태(투명)로 그린다
+		mIntroElapsed = 0.0f;
+		mIntroFinished = false;
+		mSelectionTweening = false;
+		UpdateIntro(0.0f);
+		UpdateSelectionTween(0.0f);
+		ApplyLayout();
+	}
+
+	void ULevelSelectOverlayWidget::UpdateIntro(float DeltaTime) {
+		if (mIntroFinished) {
+			return;
+		}
+
+		const float Step{std::isfinite(DeltaTime) ? std::clamp(DeltaTime, 0.0f, MaxIntroStepSeconds) : 0.0f};
+		const float Duration{IntroSeconds};
+		mIntroElapsed = std::min(mIntroElapsed + Step, Duration);
+
+		const float BackgroundAlpha{EaseOutCubic(RangeProgress(mIntroElapsed, 0.0f, Duration * BackgroundEndRatio))};
+		const float ContentAlpha{EaseOutCubic(RangeProgress(mIntroElapsed, Duration * ContentStartRatio, Duration))};
+
+		if (mBlur != nullptr) {
+			mBlur->SetRenderOpacity(BackgroundAlpha);
+		}
+
+		if (mDim != nullptr) {
+			mDim->SetRenderOpacity(BackgroundAlpha);
+		}
+
+		mContentOpacity = ContentAlpha;
+		mContentScale = ContentStartScale + (1.0f - ContentStartScale) * ContentAlpha;
+		mIntroFinished = mIntroElapsed >= Duration;
+	}
+
+	void ULevelSelectOverlayWidget::UpdateSelectionTween(float DeltaTime) {
+		if (!mSelectionTweening) {
+			mVisualIndex = static_cast<float>(mSelectedIndex);
+			return;
+		}
+
+		const float Step{std::isfinite(DeltaTime) ? std::clamp(DeltaTime, 0.0f, MaxIntroStepSeconds) : 0.0f};
+		const float Duration{MoveSeconds};
+		mSelectionTweenElapsed = std::min(mSelectionTweenElapsed + Step, Duration);
+
+		const float Alpha{EaseOutCubic(mSelectionTweenElapsed / Duration)};
+		mVisualIndex = Lerp(mSelectionTweenFrom, static_cast<float>(mSelectedIndex), Alpha);
+		mSelectionTweening = mSelectionTweenElapsed < Duration;
+	}
+
+	void ULevelSelectOverlayWidget::NativeTick(float DeltaTime) {
+		Engine::UUserWidget::NativeTick(DeltaTime);
+
+		UpdateIntro(DeltaTime);
+		UpdateSelectionTween(DeltaTime);
+		ApplyLayout();
+
+		if (mInputReady) {
+			HandleInput();
+		} else {
+			mInputReady = true;
+		}
+	}
+
+	bool ULevelSelectOverlayWidget::CanAcceptInput() const {
+		return mInputReady && !mTravelling && IsOpen();
+	}
+
+	bool ULevelSelectOverlayWidget::HandlePointerDown(const Engine::FWidgetRect& AllocatedRect, const FVector2& PointerPosition) {
+		if (!CanAcceptInput()) {
+			// 떠 있는 동안에는 아래 위젯으로 클릭이 새지 않게 막는다
+			return IsOpen();
+		}
+
+		// 화면 가운데(선택 노드 중심) 기준 좌표
+		const float OffsetX{PointerPosition.x - (AllocatedRect.mX + AllocatedRect.mWidth * 0.5f)};
+		const float OffsetY{PointerPosition.y - (AllocatedRect.mY + AllocatedRect.mHeight * 0.5f)};
+		const float SelectedRadius{SelectedDiameter * mContentScale * 0.5f};
+
+		if (OffsetX * OffsetX + OffsetY * OffsetY <= SelectedRadius * SelectedRadius) {
+			mTravelling = TravelToSelected();
+		} else {
+			MoveSelection(OffsetX < 0.0f ? -1 : 1);
+		}
+
+		return true;
+	}
+
+	void ULevelSelectOverlayWidget::SetCanClose(bool CanClose) {
+		mCanClose = CanClose;
+	}
+
+	void ULevelSelectOverlayWidget::Reopen() {
+		if (mRootCanvas == nullptr) {
+			return;
+		}
+
+		ResetState();
+		SetVisibility(Engine::ESlateVisibility::Visible);
+	}
+
+	bool ULevelSelectOverlayWidget::IsOpen() const {
+		return IsRendered();
+	}
+
+	void ULevelSelectOverlayWidget::HandleInput() {
+		if (mTravelling || !IsOpen()) {
+			return;
+		}
+
+		const Engine::AHUD* Hud{GetOwningHUD()};
+		const Engine::UWorld* World{Hud != nullptr ? Hud->GetWorld() : nullptr};
+		const Core::FInput* Input{World != nullptr ? World->GetFrameInput() : nullptr};
+
+		if (Input == nullptr) {
+			return;
+		}
+
+		const auto Pressed = [Input](Core::EKey Key) {
+			return Input->WasPressed(Key, Core::EInputRoute::Game);
+		};
+
+		if (mCanClose && Pressed(Core::EKey::Escape)) {
+			// HUD가 위젯 목록을 도는 중이라 스스로 빠질 수 없으므로 숨기기만 한다
+			SetVisibility(Engine::ESlateVisibility::Collapsed);
+		} else if (Pressed(Core::EKey::Left) || Pressed(Core::EKey::A)) {
+			MoveSelection(-1);
+		} else if (Pressed(Core::EKey::Right) || Pressed(Core::EKey::D)) {
+			MoveSelection(1);
+		} else if (Pressed(Core::EKey::Enter) || Pressed(Core::EKey::Space)) {
+			// 좌클릭은 HandlePointerDown에서 누른 위치에 따라 처리한다
+			mTravelling = TravelToSelected();
+		}
+	}
+
+	bool ULevelSelectOverlayWidget::TravelToSelected() {
+		const Core::FString TargetScenePath{GetSelectedScenePath()};
+		const Engine::AHUD* Hud{GetOwningHUD()};
+		Engine::UWorld* World{Hud != nullptr ? Hud->GetWorld() : nullptr};
+
+		if (World == nullptr || TargetScenePath.empty()) {
+			return false;
+		}
+
+		const Engine::UWorldSettings* WorldSettings{World->GetWorldSettings()};
+
+		Engine::FLevelTransitionRequest Request{};
+		Request.mMode = WorldSettings != nullptr ? WorldSettings->GetDefaultTransitionMode() : Engine::ELevelTransitionMode::Direct;
+		Request.mTargetScenePath = TargetScenePath;
+
+		Engine::UGameInstance* GameInstance{World->GetGameInstance()};
+		Engine::UScreenTransitionSubsystem* ScreenTransition{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UScreenTransitionSubsystem>() : nullptr};
+
+		// 이미 다른 전환 중이면 끝날 때까지 확정을 받지 않는다
+		if (ScreenTransition != nullptr && ScreenTransition->IsTransitioning()) {
+			return false;
+		}
+
+		const bool Accepted{ScreenTransition != nullptr ? ScreenTransition->StartWipeTransition(Request) : World->RequestLevelTransitionWithConfig(Request)};
+
+		if (!Accepted) {
+			MACAW_LOG(LogLevelSelect, Warning, "[LevelSelect] Transition to '{}' was rejected", TargetScenePath);
+		}
+
+		return Accepted;
+	}
+
+	void ULevelSelectOverlayWidget::SetNextLevelIndex(Int32 NextIndex) {
+		const Int32 LevelCount{static_cast<Int32>(Week15::GetLevels().size())};
+
+		mNextIndex = NextIndex >= 0 && NextIndex < LevelCount ? NextIndex : -1;
+		mSelectedIndex = mNextIndex >= 0 ? mNextIndex : std::max(LevelCount - 1, 0);
+		// 처음 정하는 선택은 연출 없이 바로 그 위치에 둔다
+		mSelectionTweening = false;
+		mVisualIndex = static_cast<float>(mSelectedIndex);
+
+		if (mRootCanvas != nullptr) {
+			ApplyLayout();
+		}
+	}
+
+	bool ULevelSelectOverlayWidget::MoveSelection(Int32 Delta) {
+		const Int32 Target{std::clamp(mSelectedIndex + Delta, 0, GetLastSelectableIndex())};
+
+		if (Target == mSelectedIndex) {
+			return false;
+		}
+
+		// 연출 중에 다시 옮겨도 지금 보이는 위치에서 새 목표로 이어서 움직인다
+		mSelectedIndex = Target;
+		mSelectionTweenFrom = mVisualIndex;
+		mSelectionTweenElapsed = 0.0f;
+		mSelectionTweening = true;
+
+		return true;
+	}
+
+	Core::FString ULevelSelectOverlayWidget::GetSelectedScenePath() const {
+		const Core::TArray<Week15::FLevelInfo>& Levels{Week15::GetLevels()};
+
+		if (mSelectedIndex < 0 || mSelectedIndex >= static_cast<Int32>(Levels.size())) {
+			return {};
+		}
+
+		return Levels[static_cast<std::size_t>(mSelectedIndex)].mScenePath;
+	}
+
+	Int32 ULevelSelectOverlayWidget::GetLastSelectableIndex() const {
+		const Int32 LevelCount{static_cast<Int32>(Week15::GetLevels().size())};
+
+		// 다음 스테이지가 없으면 모두 클리어한 것으로 보고 전부 고를 수 있다
+		return mNextIndex >= 0 ? mNextIndex : std::max(LevelCount - 1, 0);
+	}
+
+	void ULevelSelectOverlayWidget::BuildWidgetTree() {
+		std::unique_ptr<Engine::UCanvasPanel> Canvas{CoreUObject::NewObject<Engine::UCanvasPanel>()};
+		Canvas->SetName("LevelSelectCanvas");
+		Canvas->SetAnchors({0.0f, 0.0f}, {1.0f, 1.0f});
+		Canvas->SetOffsets(0.0f, 0.0f, 0.0f, 0.0f);
+		mRootCanvas = Canvas.get();
+		SetRootWidget(std::move(Canvas));
+
+		// 화면 전체를 흐리고 그 위를 살짝 어둡게 덮는다
+		std::unique_ptr<Engine::UBackgroundBlur> Blur{CoreUObject::NewObject<Engine::UBackgroundBlur>()};
+		Blur->SetName("LevelSelectBlur");
+		Blur->SetBlurStrength(BlurStrength);
+		Blur->SetZOrder(BlurZOrder);
+		Blur->SetAnchors({0.0f, 0.0f}, {1.0f, 1.0f});
+		Blur->SetOffsets(0.0f, 0.0f, 0.0f, 0.0f);
+		mBlur = Blur.get();
+		mRootCanvas->AddChild(std::move(Blur));
+
+		std::unique_ptr<Engine::UImage> Dim{CoreUObject::NewObject<Engine::UImage>()};
+		Dim->SetName("LevelSelectDim");
+		Dim->SetColorAndOpacity(DimColor);
+		Dim->SetZOrder(DimZOrder);
+		Dim->SetAnchors({0.0f, 0.0f}, {1.0f, 1.0f});
+		Dim->SetOffsets(0.0f, 0.0f, 0.0f, 0.0f);
+		mDim = Dim.get();
+		mRootCanvas->AddChild(std::move(Dim));
+
+		const Engine::AHUD* Hud{GetOwningHUD()};
+		const Engine::UWorld* World{Hud != nullptr ? Hud->GetWorld() : nullptr};
+		Asset::FAssetManager* Assets{World != nullptr ? World->GetAssets() : nullptr};
+		const Core::TArray<Week15::FLevelInfo>& Levels{Week15::GetLevels()};
+
+		for (std::size_t Index{}; Index < Levels.size(); ++Index) {
+			const Week15::FLevelInfo& Level{Levels[Index]};
+
+			std::unique_ptr<Engine::UImage> Image{CoreUObject::NewObject<Engine::UImage>()};
+			Image->SetName("LevelSelectNode");
+			Image->SetZOrder(NodeZOrder);
+			Image->SetOutlineThickness(OutlineThickness);
+
+			if (Assets != nullptr && Level.mThumbnailPath != nullptr) {
+				Core::FString Error{};
+
+				if (Asset::UTexture2D* Texture{Assets->LoadTexture(Core::FilePath::FromUtf8(Level.mThumbnailPath), Error)}) {
+					Image->SetTexture(Texture);
+					Image->SetUVRect(Level.mThumbnailUVRect);
+				} else {
+					MACAW_LOG(LogLevelSelect, Warning, "[LevelSelect] Cannot load thumbnail '{}': {}", Level.mThumbnailPath, Error);
+				}
+			}
+
+			mNodes.push_back({Image.get()});
+			mRootCanvas->AddChild(std::move(Image));
+
+			if (Index + 1 < Levels.size()) {
+				std::unique_ptr<Engine::UImage> Line{CoreUObject::NewObject<Engine::UImage>()};
+				Line->SetName("LevelSelectLine");
+				Line->SetZOrder(LineZOrder);
+				mLines.push_back(Line.get());
+				mRootCanvas->AddChild(std::move(Line));
+			}
+		}
+
+		std::unique_ptr<Engine::UTextBlock> StageLabel{CoreUObject::NewObject<Engine::UTextBlock>()};
+		StageLabel->SetName("LevelSelectStageLabel");
+		StageLabel->SetFontSize(StageFontSize);
+		StageLabel->SetColorAndOpacity(White);
+		StageLabel->SetHorizontalAlignment(Engine::EWidgetHorizontalAlignment::Center);
+		StageLabel->SetVerticalAlignment(Engine::EWidgetVerticalAlignment::Center);
+		StageLabel->SetZOrder(LabelZOrder);
+		mStageLabel = StageLabel.get();
+		mRootCanvas->AddChild(std::move(StageLabel));
+
+		std::unique_ptr<Engine::UTextBlock> NameLabel{CoreUObject::NewObject<Engine::UTextBlock>()};
+		NameLabel->SetName("LevelSelectNameLabel");
+		NameLabel->SetFontSize(NameFontSize);
+		NameLabel->SetColorAndOpacity(White);
+		NameLabel->SetHorizontalAlignment(Engine::EWidgetHorizontalAlignment::Center);
+		NameLabel->SetVerticalAlignment(Engine::EWidgetVerticalAlignment::Center);
+		NameLabel->SetZOrder(LabelZOrder);
+		mNameLabel = NameLabel.get();
+		mRootCanvas->AddChild(std::move(NameLabel));
+	}
+
+	void ULevelSelectOverlayWidget::ApplyLayout() {
+		const Core::TArray<Week15::FLevelInfo>& Levels{Week15::GetLevels()};
+		const Int32 LastSelectable{GetLastSelectableIndex()};
+
+		const auto IsLocked = [LastSelectable](Int32 Index) {
+			return Index > LastSelectable;
+		};
+
+		// 노드 묶음 전체를 화면 가운데 기준으로 mContentScale만큼 키우거나 줄인다
+		const float Scale{mContentScale};
+		// 선택 이동 중에는 정수가 아닌 위치를 지나므로 노드마다 "선택된 정도"(0~1)를 구해 크기·색을 섞는다
+		const float Visual{mVisualIndex};
+
+		const auto SelectionWeightOf = [Visual](Int32 Index) {
+			return std::clamp(1.0f - std::abs(static_cast<float>(Index) - Visual), 0.0f, 1.0f);
+		};
+
+		const auto DiameterOf = [&IsLocked, &SelectionWeightOf, Scale](Int32 Index) {
+			const float Base{IsLocked(Index) ? LockedDiameter : NodeDiameter};
+
+			return Lerp(Base, SelectedDiameter, SelectionWeightOf(Index)) * Scale;
+		};
+
+		// 선택 위치를 화면 가운데에 두고 나머지는 같은 간격으로 늘어놓는다
+		const auto CenterXOf = [Visual, Scale](Int32 Index) {
+			return (static_cast<float>(Index) - Visual) * NodeSpacing * Scale;
+		};
+
+		for (std::size_t Slot{}; Slot < mNodes.size(); ++Slot) {
+			Engine::UImage* Image{mNodes[Slot].mImage};
+
+			if (Image == nullptr) {
+				continue;
+			}
+
+			const Int32 Index{static_cast<Int32>(Slot)};
+			const float Diameter{DiameterOf(Index)};
+			const float Weight{SelectionWeightOf(Index)};
+			const bool HasThumbnail{Image->GetTexture() != nullptr};
+
+			PlaceCentered(Image, CenterXOf(Index), 0.0f, Diameter, Diameter);
+			Image->SetRenderOpacity(mContentOpacity);
+			Image->SetCornerRadius(Diameter * 0.5f);
+			Image->SetOutlineThickness(OutlineThickness * Scale);
+			Image->SetOutlineColor(Lerp(White, Yellow, Weight));
+
+			if (IsLocked(Index)) {
+				// 잠긴 스테이지는 속이 빈 링
+				Image->SetColorAndOpacity(Transparent);
+			} else if (HasThumbnail) {
+				Image->SetColorAndOpacity(Lerp(ThumbnailTint, SelectedThumbnailTint, Weight));
+			} else {
+				Image->SetColorAndOpacity(EmptyNodeFill);
+			}
+		}
+
+		for (std::size_t Slot{}; Slot < mLines.size(); ++Slot) {
+			Engine::UImage* Line{mLines[Slot]};
+
+			if (Line == nullptr) {
+				continue;
+			}
+
+			const Int32 Left{static_cast<Int32>(Slot)};
+			const Int32 Right{Left + 1};
+			const float StartX{CenterXOf(Left) + DiameterOf(Left) * 0.5f + LineGap * Scale};
+			const float EndX{CenterXOf(Right) - DiameterOf(Right) * 0.5f - LineGap * Scale};
+			const float Length{std::max(EndX - StartX, 0.0f)};
+
+			PlaceCentered(Line, (StartX + EndX) * 0.5f, 0.0f, Length, LineThickness * Scale);
+			Line->SetRenderOpacity(mContentOpacity);
+			// 두 끝이 모두 열린 구간은 노란색으로 이어 진행 경로를 보여 준다
+			Line->SetColorAndOpacity(IsLocked(Right) ? White : Yellow);
+		}
+
+		// 글자는 선택 위치에 가장 가까운 노드에 붙고, 노드 사이 가운데에 가까울수록 흐려져 이름이 바뀔 때 교차해서 보인다
+		const Int32 LabelIndex{static_cast<Int32>(std::lround(Visual))};
+		const bool HasLabel{LabelIndex >= 0 && LabelIndex < static_cast<Int32>(Levels.size())};
+		const float LabelOpacity{mContentOpacity * std::clamp(1.0f - 2.0f * std::abs(static_cast<float>(LabelIndex) - Visual), 0.0f, 1.0f)};
+		const float LabelX{HasLabel ? CenterXOf(LabelIndex) : 0.0f};
+		const float LabelWidth{(SelectedDiameter - LabelSidePadding * 2.0f) * Scale};
+		const Engine::ESlateVisibility LabelVisibility{HasLabel ? Engine::ESlateVisibility::HitTestInvisible : Engine::ESlateVisibility::Collapsed};
+
+		if (mStageLabel != nullptr) {
+			mStageLabel->SetVisibility(LabelVisibility);
+			mStageLabel->SetText(HasLabel ? MakeStageLabel(LabelIndex) : Core::FString{});
+			mStageLabel->SetFontSize(StageFontSize * Scale);
+			mStageLabel->SetRenderOpacity(LabelOpacity);
+			PlaceCentered(mStageLabel, LabelX, StageLabelY * Scale, LabelWidth, StageFontSize * Scale * LabelHeightPerFontSize);
+		}
+
+		if (mNameLabel != nullptr) {
+			mNameLabel->SetVisibility(LabelVisibility);
+			mNameLabel->SetText(HasLabel ? Core::FString{Levels[static_cast<std::size_t>(LabelIndex)].mDisplayName} : Core::FString{});
+			mNameLabel->SetFontSize(NameFontSize * Scale);
+			mNameLabel->SetRenderOpacity(LabelOpacity);
+			PlaceCentered(mNameLabel, LabelX, NameLabelY * Scale, LabelWidth, NameFontSize * Scale * LabelHeightPerFontSize);
+		}
+	}
+}

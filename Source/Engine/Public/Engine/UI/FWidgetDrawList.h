@@ -15,7 +15,9 @@ namespace Engine {
 	enum class EWidgetDrawCommandType : Uint8 {
 		SolidRect,
 		TexturedRect,
-		Text
+		Text,
+		// 지금까지 그려진 화면을 흐리게 해서 사각형 안에 다시 그린다
+		BackgroundBlur
 	};
 
 	// 텍스트 수평 정렬 방식
@@ -44,6 +46,20 @@ namespace Engine {
 		}
 	};
 
+	// 사각형 드로우 명령의 모양 옵션(둥근 모서리, 안쪽 외곽선)
+	// 정사각형에 반지름을 변 길이의 절반으로 주면 원이 된다
+	struct FWidgetRectStyle {
+		// 모서리 반지름(픽셀). 사각형 짧은 변의 절반으로 제한된다
+		float mCornerRadius{};
+		// 모양 가장자리 안쪽으로 그리는 외곽선 두께(픽셀). 0이면 외곽선 없음
+		float mOutlineThickness{};
+		FVector4 mOutlineColor{0.0f, 0.0f, 0.0f, 0.0f};
+
+		bool HasVisibleOutline() const {
+			return mOutlineThickness > 0.0f && mOutlineColor.w > 0.0001f;
+		}
+	};
+
 	// 렌더러로 전달되는 단일 위젯 드로우 명령
 	struct FWidgetDrawCommand {
 		Engine::EWidgetDrawCommandType mType{Engine::EWidgetDrawCommandType::SolidRect};
@@ -53,6 +69,9 @@ namespace Engine {
 		FVector4 mColor{1.0f, 1.0f, 1.0f, 1.0f};
 		FVector4 mUVRect{0.0f, 0.0f, 1.0f, 1.0f};
 		Asset::UTexture2D* mTexture{};
+		Engine::FWidgetRectStyle mRectStyle{};
+		// BackgroundBlur 가우시안 표준편차(전체 해상도 픽셀)
+		float mBlurStrength{};
 		Core::FString mText{};
 		float mFontSize{24.0f};
 		Engine::EWidgetHorizontalAlignment mHorizontalAlignment{Engine::EWidgetHorizontalAlignment::Left};
@@ -74,8 +93,9 @@ namespace Engine {
 			return mCommands;
 		}
 
-		void AddSolidRect(const Engine::FWidgetRect& Rect, const FVector4& Color, Int32 ZOrder) {
-			if (Rect.mWidth <= 0.0f || Rect.mHeight <= 0.0f || Color.w <= 0.0001f) {
+		void AddSolidRect(const Engine::FWidgetRect& Rect, const FVector4& Color, Int32 ZOrder, const Engine::FWidgetRectStyle& Style = {}) {
+			// 채움이 투명해도 외곽선이 보이면 그린다(링 모양)
+			if (Rect.mWidth <= 0.0f || Rect.mHeight <= 0.0f || (Color.w <= 0.0001f && !Style.HasVisibleOutline())) {
 				return;
 			}
 
@@ -85,11 +105,12 @@ namespace Engine {
 			Command.mSequence = mNextSequence++;
 			Command.mRect = Rect;
 			Command.mColor = Color;
+			Command.mRectStyle = Style;
 			mCommands.push_back(std::move(Command));
 		}
 
-		void AddTexturedRect(const Engine::FWidgetRect& Rect, Asset::UTexture2D* Texture, const FVector4& UVRect, const FVector4& Color, Int32 ZOrder) {
-			if (Rect.mWidth <= 0.0f || Rect.mHeight <= 0.0f || Color.w <= 0.0001f) {
+		void AddTexturedRect(const Engine::FWidgetRect& Rect, Asset::UTexture2D* Texture, const FVector4& UVRect, const FVector4& Color, Int32 ZOrder, const Engine::FWidgetRectStyle& Style = {}) {
+			if (Rect.mWidth <= 0.0f || Rect.mHeight <= 0.0f || (Color.w <= 0.0001f && !Style.HasVisibleOutline())) {
 				return;
 			}
 
@@ -101,6 +122,24 @@ namespace Engine {
 			Command.mColor = Color;
 			Command.mUVRect = UVRect;
 			Command.mTexture = Texture;
+			Command.mRectStyle = Style;
+			mCommands.push_back(std::move(Command));
+		}
+
+		// Opacity는 흐린 화면을 원래 화면 위에 섞는 비율이다
+		void AddBackgroundBlur(const Engine::FWidgetRect& Rect, float BlurStrength, float Opacity, Int32 ZOrder, const Engine::FWidgetRectStyle& Style = {}) {
+			if (Rect.mWidth <= 0.0f || Rect.mHeight <= 0.0f || Opacity <= 0.0001f || !(BlurStrength > 0.0f)) {
+				return;
+			}
+
+			Engine::FWidgetDrawCommand Command{};
+			Command.mType = Engine::EWidgetDrawCommandType::BackgroundBlur;
+			Command.mZOrder = ZOrder;
+			Command.mSequence = mNextSequence++;
+			Command.mRect = Rect;
+			Command.mColor = {1.0f, 1.0f, 1.0f, Opacity};
+			Command.mBlurStrength = BlurStrength;
+			Command.mRectStyle = Style;
 			mCommands.push_back(std::move(Command));
 		}
 

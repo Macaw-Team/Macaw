@@ -20,6 +20,11 @@
 #include "Engine/UWorld.h"
 #include "Engine/UWorldSettings.h"
 #include "Engine/Subsystem/UScreenTransitionSubsystem.h"
+#include "Engine/AHUD.h"
+#include "Engine/Week15/AMainMenuGameMode.h"
+#include "Engine/Week15/ULevelSelectOverlayWidget.h"
+#include "Engine/Week15/Week15Levels.h"
+#include "CoreUObject/Reflection/NewObject.h"
 
 #include <algorithm>
 #include <cmath>
@@ -44,6 +49,8 @@ namespace Engine {
 		constexpr float FallbackFieldOfViewDegrees{60.0f};
 		// 너무 작은 맵에서도 카메라가 중심에 붙지 않도록 하는 최소 반지름
 		constexpr float MinimumRadius{1.0f};
+		// 스테이지 선택 오버레이를 다른 HUD 위젯보다 위에 둔다
+		constexpr Int32 StageSelectZOrder{1000};
 	}
 
 	UStageClearSubsystem::UStageClearSubsystem() = default;
@@ -54,6 +61,7 @@ namespace Engine {
 		// 월드가 종료되며 액터를 정리하므로 참조만 비운다
 		mPhase = EPhase::Idle;
 		mOrbitCamera = {};
+		mStageSelect = {};
 
 		Engine::UWorldSubsystem::Deinitialize();
 	}
@@ -86,7 +94,9 @@ namespace Engine {
 				break;
 
 			case EPhase::Blending:
-			case EPhase::WaitingForInput: {
+			case EPhase::WaitingForInput:
+			case EPhase::SelectingStage: {
+				// 오버레이 뒤에서도 공전을 계속해 흐린 배경이 천천히 움직이게 한다
 				mOrbitYawDegrees = std::fmod(mOrbitYawDegrees + OrbitDegreesPerSecond * Step, 360.0f);
 				UpdateOrbitCamera();
 
@@ -97,9 +107,18 @@ namespace Engine {
 					if (CameraManager == nullptr || !CameraManager->IsBlending()) {
 						mPhase = EPhase::WaitingForInput;
 					}
-				} else if (WasContinuePressed()) {
-					LeaveStage();
+				} else if (mPhase == EPhase::WaitingForInput) {
+					if (WasContinuePressed()) {
+						if (OpenStageSelect()) {
+							mPhase = EPhase::SelectingStage;
+						} else {
+							const Engine::UWorld* World{GetWorld()};
+							const Engine::UWorldSettings* WorldSettings{World != nullptr ? World->GetWorldSettings() : nullptr};
+							LeaveStage(WorldSettings != nullptr ? WorldSettings->GetDefaultTargetMap() : Core::FString{});
+						}
+					}
 				}
+				// SelectingStage에서는 오버레이가 직접 입력을 받아 스테이지를 옮긴다
 				break;
 			}
 		}
@@ -109,6 +128,11 @@ namespace Engine {
 		const Engine::UWorld* World{GetWorld()};
 
 		if (mPhase != EPhase::Idle || World == nullptr || World->GetPlayState() != Engine::EWorldPlayState::Playing) {
+			return false;
+		}
+
+		// 메인 메뉴는 스테이지가 아니므로 클리어 연출을 하지 않는다
+		if (CoreUObject::Cast<Engine::AMainMenuGameMode>(World->GetAuthGameMode()) != nullptr) {
 			return false;
 		}
 
@@ -286,17 +310,53 @@ namespace Engine {
 			Input->WasPressed(Core::EKey::Enter, Core::EInputRoute::Game);
 	}
 
-	void UStageClearSubsystem::LeaveStage() {
+	bool UStageClearSubsystem::OpenStageSelect() {
+		Engine::UWorld* World{GetWorld()};
+		Engine::AHUD* Hud{World != nullptr ? World->GetHUD() : nullptr};
+
+		if (Hud == nullptr) {
+			MACAW_LOG(LogStageClear, Warning, "[StageClear] No HUD; skipping the stage select overlay");
+			return false;
+		}
+
+		std::unique_ptr<Engine::ULevelSelectOverlayWidget> Widget{CoreUObject::NewObject<Engine::ULevelSelectOverlayWidget>()};
+
+		if (Widget == nullptr) {
+			return false;
+		}
+
+		const Engine::UWorldSettings* WorldSettings{World->GetWorldSettings()};
+		Widget->SetNextLevelIndex(WorldSettings != nullptr ? Engine::Week15::FindLevelIndex(WorldSettings->GetDefaultTargetMap()) : -1);
+
+		Engine::ULevelSelectOverlayWidget* RawWidget{Widget.get()};
+
+		if (!Hud->AddWidget(std::move(Widget), StageSelectZOrder)) {
+			MACAW_LOG(LogStageClear, Warning, "[StageClear] Could not add the stage select overlay to the HUD");
+			return false;
+		}
+
+		mStageSelect = CoreUObject::MakeObjectRef(RawWidget);
+
+		// 오버레이를 마우스로 고를 수 있게 커서를 보인다. 다음 스테이지는 새 컨트롤러로 시작하므로 되돌리지 않는다
+		if (Engine::APlayerController* Controller{World->GetFirstPlayerController()}) {
+			Controller->SetShowMouseCursor(true);
+		}
+
+		return true;
+	}
+
+	void UStageClearSubsystem::LeaveStage(const Core::FString& TargetScenePath) {
 		Engine::UWorld* World{GetWorld()};
 		const Engine::UWorldSettings* WorldSettings{World != nullptr ? World->GetWorldSettings() : nullptr};
 
-		if (WorldSettings == nullptr || WorldSettings->GetDefaultTargetMap().empty()) {
+		if (WorldSettings == nullptr || TargetScenePath.empty()) {
+			MACAW_LOG(LogStageClear, Warning, "[StageClear] No target stage; staying on this stage");
 			return;
 		}
 
 		Engine::FLevelTransitionRequest Request{};
 		Request.mMode = WorldSettings->GetDefaultTransitionMode();
-		Request.mTargetScenePath = WorldSettings->GetDefaultTargetMap();
+		Request.mTargetScenePath = TargetScenePath;
 
 		Engine::UGameInstance* GameInstance{World->GetGameInstance()};
 		Engine::UScreenTransitionSubsystem* ScreenTransition{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UScreenTransitionSubsystem>() : nullptr};

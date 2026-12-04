@@ -11,10 +11,13 @@
 namespace Engine {
 
 	class ACameraActor;
+	class ULevelSelectOverlayWidget;
 
 	// 스테이지 클리어 연출을 진행하는 월드 서브시스템
 	// 카메라가 맵 전체를 비추는 궤도로 블렌드한 뒤 맵 중심을 보며 공전하고,
-	// 좌클릭·스페이스·엔터를 누르면 WorldSettings의 DefaultTargetMap으로 넘어간다
+	// 좌클릭·스페이스·엔터를 누르면 스테이지 선택 오버레이를 띄운다.
+	// 스테이지 선택과 전환은 오버레이(ULevelSelectOverlayWidget)가 맡는다. 메인 메뉴에서는 클리어 연출을 하지 않는다.
+	// 다음 스테이지는 WorldSettings의 DefaultTargetMap이며, 오버레이를 띄우지 못하면 곧바로 그곳으로 간다
 	UCLASS()
 	class UStageClearSubsystem final : public Engine::UWorldSubsystem {
 		GENERATED_BODY()
@@ -43,6 +46,8 @@ namespace Engine {
 			Blending,
 			// 공전하며 입력을 기다리는 중
 			WaitingForInput,
+			// 스테이지 선택 오버레이에서 고르는 중
+			SelectingStage,
 			// 다음 스테이지로 전환을 요청했다
 			Leaving
 		};
@@ -55,14 +60,18 @@ namespace Engine {
 		void UpdateOrbitCamera();
 		// 이번 프레임에 계속 진행 입력이 들어왔는지 여부
 		bool WasContinuePressed() const;
-		// 다음 스테이지로 전환을 요청한다
-		void LeaveStage();
+		// 스테이지 선택 오버레이를 HUD에 띄운다. 실패하면 false
+		bool OpenStageSelect();
+		// 오버레이를 띄우지 못했을 때 TargetScenePath로 곧바로 전환을 요청한다
+		void LeaveStage(const Core::FString& TargetScenePath);
 		// 만든 궤도 카메라를 지우고 상태를 초기화한다
 		void Reset();
 
 	private:
 		EPhase mPhase{EPhase::Idle};
 		CoreUObject::TObjectRef<Engine::ACameraActor> mOrbitCamera{};
+		// HUD가 소유하는 스테이지 선택 오버레이
+		CoreUObject::TObjectRef<Engine::ULevelSelectOverlayWidget> mStageSelect{};
 		FVector mOrbitCenter{};
 		// 바운딩 구가 시야에 들어오는 카메라 거리(여유 배율 적용 전)
 		float mFitDistance{};
