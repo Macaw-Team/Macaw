@@ -66,7 +66,7 @@ namespace Engine {
 		// 조작법 묶음에서 보일 항목(ControlsKey 비트)을 바로 바꾼다. SetPromptSet 처럼 다 내려간 뒤에 부른다
 		void SetControlsKeys(Uint32 KeyMask);
 		Uint32 GetControlsKeys() const;
-		// 화면 왼쪽 아래의 작은 "H HELP" 안내를 보일 수 있는지. 보일 때도 띠가 올라온 만큼 옅어진다
+		// 화면 왼쪽 아래의 작은 "H 도움말" 안내를 보일 수 있는지. 보일 때도 띠가 올라온 만큼 옅어진다
 		void SetHelpHintAllowed(bool Allowed);
 
 	private:

@@ -277,11 +277,11 @@ namespace Engine {
 		mPanel = Panel.get();
 		ContentCanvas->AddChild(std::move(Panel));
 
-		std::unique_ptr<Engine::UTextBlock> Title{MakeText("OptionsTitle", "Options", Engine::EWidgetHorizontalAlignment::Center)};
+		std::unique_ptr<Engine::UTextBlock> Title{MakeText("OptionsTitle", "환경설정", Engine::EWidgetHorizontalAlignment::Center)};
 		mTitle = Title.get();
 		ContentCanvas->AddChild(std::move(Title));
 
-		std::unique_ptr<Engine::UTextBlock> VolumeLabel{MakeText("OptionsVolumeLabel", "Volume", Engine::EWidgetHorizontalAlignment::Left)};
+		std::unique_ptr<Engine::UTextBlock> VolumeLabel{MakeText("OptionsVolumeLabel", "볼륨", Engine::EWidgetHorizontalAlignment::Left)};
 		mVolumeLabel = VolumeLabel.get();
 		ContentCanvas->AddChild(std::move(VolumeLabel));
 
@@ -317,7 +317,7 @@ namespace Engine {
 		mMuteButton = MuteButton.get();
 		ContentCanvas->AddChild(std::move(MuteButton));
 
-		std::unique_ptr<Engine::UTextBlock> ScaleLabel{MakeText("OptionsScaleLabel", "UI Scale", Engine::EWidgetHorizontalAlignment::Left)};
+		std::unique_ptr<Engine::UTextBlock> ScaleLabel{MakeText("OptionsScaleLabel", "UI 스케일", Engine::EWidgetHorizontalAlignment::Left)};
 		mScaleLabel = ScaleLabel.get();
 		ContentCanvas->AddChild(std::move(ScaleLabel));
 
@@ -338,7 +338,7 @@ namespace Engine {
 		mScaleNumber = ScaleNumber.get();
 		ContentCanvas->AddChild(std::move(ScaleNumber));
 
-		std::unique_ptr<Engine::UTextBlock> BackLabel{MakeText("OptionsBackLabel", "Back", Engine::EWidgetHorizontalAlignment::Center)};
+		std::unique_ptr<Engine::UTextBlock> BackLabel{MakeText("OptionsBackLabel", "돌아가기", Engine::EWidgetHorizontalAlignment::Center)};
 		FillParent(*BackLabel);
 
 		std::unique_ptr<Engine::UButton> BackButton{MakeTransparentButton("OptionsBackButton")};

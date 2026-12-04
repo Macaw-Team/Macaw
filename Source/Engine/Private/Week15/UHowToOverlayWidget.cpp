@@ -60,7 +60,7 @@ namespace Engine {
 		Core::TKnob<float> RowFontSize{"HowTo.FontSize", 28.0f, 20.0f, 40.0f}; // KNOB:
 
 		// 도움말 띠에는 없고 조작법 창에만 더 보이는 항목
-		const Engine::FControlPromptDesc HelpPrompt{"HELP", {{{"keyboard_h"}}}};
+		const Engine::FControlPromptDesc HelpPrompt{"도움말", {{{"keyboard_h"}}}};
 
 		const FVector4 TextColor{1.0f, 1.0f, 1.0f, 1.0f};
 		const FVector4 TransparentColor{0.0f, 0.0f, 0.0f, 0.0f};
@@ -223,7 +223,7 @@ namespace Engine {
 		mPanel = Panel.get();
 		ContentCanvas->AddChild(std::move(Panel));
 
-		std::unique_ptr<Engine::UTextBlock> Title{MakeText("HowToTitle", "How to", Engine::EWidgetHorizontalAlignment::Center)};
+		std::unique_ptr<Engine::UTextBlock> Title{MakeText("HowToTitle", "도움말", Engine::EWidgetHorizontalAlignment::Center)};
 		mTitle = Title.get();
 		ContentCanvas->AddChild(std::move(Title));
 
@@ -237,7 +237,7 @@ namespace Engine {
 
 		mRows.push_back(Engine::BuildControlPromptWidgets(*ContentCanvas, Assets, HelpPrompt, PanelItemZOrder));
 
-		std::unique_ptr<Engine::UTextBlock> BackLabel{MakeText("HowToBackLabel", "Back", Engine::EWidgetHorizontalAlignment::Center)};
+		std::unique_ptr<Engine::UTextBlock> BackLabel{MakeText("HowToBackLabel", "돌아가기", Engine::EWidgetHorizontalAlignment::Center)};
 		FillParent(*BackLabel);
 
 		std::unique_ptr<Engine::UButton> BackButton{MakeTransparentButton("HowToBackButton")};

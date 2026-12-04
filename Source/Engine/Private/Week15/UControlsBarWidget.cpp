@@ -46,7 +46,7 @@ namespace Engine {
 
 		// H 안내: 화면 왼쪽 아래 끝에서의 여백(px)
 		constexpr float HintMargin{20.0f};
-		constexpr const char* HintText{"HELP"};
+		constexpr const char* HintText{"도움말"};
 		constexpr const char* HintIconName{"keyboard_h"};
 		// 글자 크기와 아이콘-글자 간격은 아이콘 크기에 비례한다
 		constexpr float HintFontPerIconSize{0.4f};
@@ -60,12 +60,12 @@ namespace Engine {
 
 		const Core::TArray<Engine::FControlPromptDesc>& GetControlPrompts(Engine::EControlsPromptSet Set) {
 			static const Core::TArray<Engine::FControlPromptDesc> StageClear{
-				{"NEXT", {{{"mouse_left"}}}},
+				{"다음", {{{"mouse_left"}}}},
 			};
 
 			static const Core::TArray<Engine::FControlPromptDesc> LevelSelect{
-				{"MOVE", {{{"keyboard_a", "keyboard_d"}}}},
-				{"SELECT", {{{"mouse_left"}}}},
+				{"이동", {{{"keyboard_a", "keyboard_d"}}}},
+				{"선택", {{{"mouse_left"}}}},
 			};
 
 			switch (Set) {

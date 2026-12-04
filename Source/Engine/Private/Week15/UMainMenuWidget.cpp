@@ -97,11 +97,11 @@ namespace Engine {
 		mTitleText = Title.get();
 		mRootCanvas->AddChild(std::move(Title));
 
-		AddMenuButton("Start")->GetOnClicked().AddDynamic(this, &UMainMenuWidget::HandleStartClicked);
-		AddMenuButton("Levels")->GetOnClicked().AddDynamic(this, &UMainMenuWidget::HandleLevelsClicked);
-		AddMenuButton("How to")->GetOnClicked().AddDynamic(this, &UMainMenuWidget::HandleHowToClicked);
-		AddMenuButton("Options")->GetOnClicked().AddDynamic(this, &UMainMenuWidget::HandleOptionsClicked);
-		AddMenuButton("Quit Game")->GetOnClicked().AddDynamic(this, &UMainMenuWidget::HandleQuitClicked);
+		AddMenuButton("시작")->GetOnClicked().AddDynamic(this, &UMainMenuWidget::HandleStartClicked);
+		AddMenuButton("레벨")->GetOnClicked().AddDynamic(this, &UMainMenuWidget::HandleLevelsClicked);
+		AddMenuButton("도움말")->GetOnClicked().AddDynamic(this, &UMainMenuWidget::HandleHowToClicked);
+		AddMenuButton("환경설정")->GetOnClicked().AddDynamic(this, &UMainMenuWidget::HandleOptionsClicked);
+		AddMenuButton("종료")->GetOnClicked().AddDynamic(this, &UMainMenuWidget::HandleQuitClicked);
 	}
 
 	Engine::UButton* UMainMenuWidget::AddMenuButton(const Core::FString& Label) {

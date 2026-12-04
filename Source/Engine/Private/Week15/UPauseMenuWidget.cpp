@@ -192,12 +192,12 @@ namespace Engine {
 		mDim = Dim.get();
 		mRootCanvas->AddChild(std::move(Dim));
 
-		AddMenuButton("Resume")->GetOnClicked().AddDynamic(this, &UPauseMenuWidget::HandleResumeClicked);
-		mLevelsButton = AddMenuButton("Levels");
+		AddMenuButton("계속하기")->GetOnClicked().AddDynamic(this, &UPauseMenuWidget::HandleResumeClicked);
+		mLevelsButton = AddMenuButton("레벨");
 		mLevelsButton->GetOnClicked().AddDynamic(this, &UPauseMenuWidget::HandleLevelsClicked);
-		AddMenuButton("How to")->GetOnClicked().AddDynamic(this, &UPauseMenuWidget::HandleHowToClicked);
-		AddMenuButton("Options")->GetOnClicked().AddDynamic(this, &UPauseMenuWidget::HandleOptionsClicked);
-		AddMenuButton("Main Menu")->GetOnClicked().AddDynamic(this, &UPauseMenuWidget::HandleMainMenuClicked);
+		AddMenuButton("도움말")->GetOnClicked().AddDynamic(this, &UPauseMenuWidget::HandleHowToClicked);
+		AddMenuButton("환경설정")->GetOnClicked().AddDynamic(this, &UPauseMenuWidget::HandleOptionsClicked);
+		AddMenuButton("타이틀")->GetOnClicked().AddDynamic(this, &UPauseMenuWidget::HandleMainMenuClicked);
 	}
 
 	Engine::UButton* UPauseMenuWidget::AddMenuButton(const Core::FString& Label) {

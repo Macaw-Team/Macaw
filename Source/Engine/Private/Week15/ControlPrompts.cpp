@@ -23,13 +23,16 @@ namespace Engine {
 
 		// 폭 표에 없는 글자의 폭은 글자 크기 × 이 비율로 어림한다
 		constexpr float UnknownCharWidthRatio{0.6f};
+		// 한글 음절은 글자마다 다음 글자까지의 거리가 같고 그려지는 부분의 좌우 끝도 비슷해 한 값으로 어림한다
+		constexpr char32_t HangulFirst{U'가'};
+		constexpr char32_t HangulLast{U'힣'};
 		constexpr float TextHeightPerFontSize{1.5f};
 
 		const FVector4 PromptColor{1.0f, 1.0f, 1.0f, 1.0f};
 
 		// 글자 하나의 가로 치수(글자 크기에 곱하는 값): 다음 글자까지의 거리와 그려지는 부분의 좌우 끝
 		struct FGlyphWidth {
-			char mCharacter;
+			char32_t mCharacter;
 			float mAdvance;
 			float mLeft;
 			float mRight;
@@ -37,37 +40,43 @@ namespace Engine {
 
 		// 위젯에서 글자 폭을 잴 API가 없어 Engine/Content/Fonts/Default.json 의 값을 옮겨 둔다. 폰트를 바꾸면 함께 고친다
 		constexpr FGlyphWidth GlyphWidths[]{
-			{'A', 0.6455f, -0.0522f, 0.6978f},
-			{'B', 0.6191f, 0.0127f, 0.6377f},
-			{'C', 0.6934f, -0.0254f, 0.7246f},
-			{'D', 0.6855f, 0.0127f, 0.7002f},
-			{'E', 0.5674f, 0.0137f, 0.5762f},
-			{'F', 0.5566f, 0.0098f, 0.5723f},
-			{'G', 0.7090f, -0.0220f, 0.7280f},
-			{'H', 0.7061f, 0.0098f, 0.6973f},
-			{'I', 0.2441f, 0.0127f, 0.2314f},
-			{'J', 0.5156f, -0.0308f, 0.5005f},
-			{'K', 0.6211f, 0.0132f, 0.6694f},
-			{'L', 0.5332f, 0.0049f, 0.5674f},
-			{'M', 0.8525f, 0.0044f, 0.8481f},
-			{'N', 0.7178f, 0.0151f, 0.7026f},
-			{'O', 0.7266f, -0.0117f, 0.7383f},
-			{'P', 0.6045f, 0.0063f, 0.6313f},
-			{'Q', 0.7266f, -0.0117f, 0.7383f},
-			{'R', 0.6084f, 0.0044f, 0.6606f},
-			{'S', 0.6074f, -0.0244f, 0.6318f},
-			{'T', 0.6113f, -0.0381f, 0.6494f},
-			{'U', 0.7070f, 0.0098f, 0.6973f},
-			{'V', 0.6455f, -0.0522f, 0.6978f},
-			{'W', 0.9150f, -0.0581f, 0.9731f},
-			{'X', 0.6123f, -0.0537f, 0.6650f},
-			{'Y', 0.6338f, -0.0576f, 0.6924f},
-			{'Z', 0.5947f, -0.0151f, 0.6099f},
-			{' ', 0.2510f, 0.0000f, 0.0000f},
-			{'+', 0.6270f, 0.0166f, 0.6104f},
+			{U'A', 0.6455f, -0.0522f, 0.6978f},
+			{U'B', 0.6191f, 0.0127f, 0.6377f},
+			{U'C', 0.6934f, -0.0254f, 0.7246f},
+			{U'D', 0.6855f, 0.0127f, 0.7002f},
+			{U'E', 0.5674f, 0.0137f, 0.5762f},
+			{U'F', 0.5566f, 0.0098f, 0.5723f},
+			{U'G', 0.7090f, -0.0220f, 0.7280f},
+			{U'H', 0.7061f, 0.0098f, 0.6973f},
+			{U'I', 0.2441f, 0.0127f, 0.2314f},
+			{U'J', 0.5156f, -0.0308f, 0.5005f},
+			{U'K', 0.6211f, 0.0132f, 0.6694f},
+			{U'L', 0.5332f, 0.0049f, 0.5674f},
+			{U'M', 0.8525f, 0.0044f, 0.8481f},
+			{U'N', 0.7178f, 0.0151f, 0.7026f},
+			{U'O', 0.7266f, -0.0117f, 0.7383f},
+			{U'P', 0.6045f, 0.0063f, 0.6313f},
+			{U'Q', 0.7266f, -0.0117f, 0.7383f},
+			{U'R', 0.6084f, 0.0044f, 0.6606f},
+			{U'S', 0.6074f, -0.0244f, 0.6318f},
+			{U'T', 0.6113f, -0.0381f, 0.6494f},
+			{U'U', 0.7070f, 0.0098f, 0.6973f},
+			{U'V', 0.6455f, -0.0522f, 0.6978f},
+			{U'W', 0.9150f, -0.0581f, 0.9731f},
+			{U'X', 0.6123f, -0.0537f, 0.6650f},
+			{U'Y', 0.6338f, -0.0576f, 0.6924f},
+			{U'Z', 0.5947f, -0.0151f, 0.6099f},
+			{U' ', 0.2510f, 0.0000f, 0.0000f},
+			{U'+', 0.6270f, 0.0166f, 0.6104f},
 		};
 
-		const FGlyphWidth* FindGlyphWidth(char Character) {
+		constexpr FGlyphWidth HangulWidth{HangulFirst, 0.8643f, -0.0150f, 0.8650f};
+
+		const FGlyphWidth* FindGlyphWidth(char32_t Character) {
+			if (Character >= HangulFirst && Character <= HangulLast) {
+				return &HangulWidth;
+			}
+
 			for (const FGlyphWidth& Glyph : GlyphWidths) {
 				if (Glyph.mCharacter == Character) {
 					return &Glyph;
@@ -75,6 +84,24 @@ namespace Engine {
 			}
 
 			return nullptr;
+		}
+
+		// UTF-8 문자열에서 Index 위치의 글자를 읽고 Index를 다음 글자로 옮긴다. 입력은 올바른 UTF-8로 본다
+		char32_t ReadCodepoint(const Core::FString& Text, std::size_t& Index) {
+			const unsigned char First{static_cast<unsigned char>(Text[Index++])};
+
+			if (First < 0x80) {
+				return First;
+			}
+
+			const int Following{First >= 0xF0 ? 3 : First >= 0xE0 ? 2 : 1};
+			char32_t Codepoint{static_cast<char32_t>(First & (0x3F >> Following))};
+
+			for (int Count{}; Count < Following && Index < Text.size(); ++Count) {
+				Codepoint = (Codepoint << 6) | (static_cast<unsigned char>(Text[Index++]) & 0x3F);
+			}
+
+			return Codepoint;
 		}
 
 		// 아이콘 그림 좌우의 투명 여백 비율(한쪽). 128px 원본에서 잰 값이며 아이콘을 바꾸면 함께 고친다
@@ -128,12 +155,12 @@ namespace Engine {
 	const Core::TArray<Engine::FControlPromptDesc>& GetPlayControlPrompts() {
 		static const Engine::FControlIconClusterDesc Wasd{{"keyboard_w"}, {"keyboard_a", "keyboard_s", "keyboard_d"}};
 		static const Core::TArray<Engine::FControlPromptDesc> Controls{
-			{"MOVE", {Wasd}},
-			{"JUMP", {{{"keyboard_space"}}}},
-			{"SPRINT", {{{"keyboard_shift"}}}},
-			{"PLACE COMMAND", {{{"mouse_left"}}, Wasd}},
-			{"CHANGE COMMAND", {{{"keyboard_q", "keyboard_e"}}}},
-			{"MOVE CAMERA", {{{"mouse_move"}}}},
+			{"이동", {Wasd}},
+			{"점프", {{{"keyboard_space"}}}},
+			{"달리기", {{{"keyboard_shift"}}}},
+			{"명령 배치", {{{"mouse_left"}}, Wasd}},
+			{"명령 전환", {{{"keyboard_q", "keyboard_e"}}}},
+			{"카메라 이동", {{{"mouse_move"}}}},
 		};
 
 		return Controls;
@@ -145,11 +172,12 @@ namespace Engine {
 		float Left{};
 		float Right{};
 
-		for (std::size_t Index{}; Index < Text.size(); ++Index) {
-			const FGlyphWidth* Glyph{FindGlyphWidth(Text[Index])};
+		for (std::size_t Index{}; Index < Text.size();) {
+			const bool IsFirst{Index == 0};
+			const FGlyphWidth* Glyph{FindGlyphWidth(ReadCodepoint(Text, Index))};
 			const float Advance{Glyph != nullptr ? Glyph->mAdvance : UnknownCharWidthRatio};
 
-			if (Index == 0) {
+			if (IsFirst) {
 				Left = Glyph != nullptr ? Glyph->mLeft : 0.0f;
 			}
 
