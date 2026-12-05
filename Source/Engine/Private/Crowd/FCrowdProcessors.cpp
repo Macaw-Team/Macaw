@@ -937,6 +937,11 @@ namespace Engine {
 
         // 뒤에서부터 지웁니다. 끝 사람을 빈자리로 옮겨 지우므로 앞에서부터 돌면 옮겨 온 사람을 건너뜁니다.
         for (Uint32 Index{Agents.Num()}; Index-- > 0;) {
+            // 표식이 붙은 사람은 액터가 결과(구출/추락)를 알 수 있게 지우기 전에 남깁니다
+            if (Agents.mTag[Index] != 0 && Agents.mRemove[Index] != Engine::ECrowdRemoveReason::None) {
+                Context.mStats.mTagOutcomes.push_back({Agents.mTag[Index], Agents.mRemove[Index] == Engine::ECrowdRemoveReason::Arrived ? Engine::ECrowdTagOutcome::Arrived : Engine::ECrowdTagOutcome::Fell});
+            }
+
             switch (Agents.mRemove[Index]) {
             case Engine::ECrowdRemoveReason::Arrived:
                 ++Context.mStats.mArrived;

@@ -38,6 +38,15 @@ namespace Engine {
     };
 
     /**
+     * @brief 표식(Tag)이 붙은 사람이 군중에서 사라진 결과입니다.
+     */
+    enum class ECrowdTagOutcome : Uint8 {
+        None,     ///< 아직 사라지지 않았거나 그런 표식이 없음
+        Arrived,  ///< 출구에 도착해 사라짐
+        Fell      ///< 떨어져 사라짐
+    };
+
+    /**
      * @brief 진행 방향 4개입니다. 격자 액터(AEscapeGrid)의 동서남북과 같습니다.
      * @note East = +X, North = +Y입니다. 엔진은 UE처럼 왼손 좌표계라 +X를 볼 때 +Y가 오른쪽입니다(FCrowdBench의 Right 계산과 같음).
      */

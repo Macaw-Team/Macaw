@@ -96,6 +96,12 @@ namespace Engine {
         /** @brief 떨어지기 시작한 사람이 있었던 군중 Tick마다 1씩 늘어나는 번호입니다. 처음은 0입니다. */
         Uint32 GetFallEventSerial() const;
 
+        /**
+         * @brief 표식이 붙은 사람이 군중에서 사라진 결과(출구 도착/추락)입니다.
+         * @details 아직 군중에 있거나, 생성 대기 중이거나, 그런 표식이 없으면 None입니다. 군중을 지우면(Stop) 기록도 사라집니다.
+         */
+        Engine::ECrowdTagOutcome FindTagOutcome(Uint32 Tag) const;
+
         /** @brief 조정 변수입니다. 돌고 있는 중에도 바꿀 수 있습니다. */
         Engine::FCrowdSettings& GetSettings();
 

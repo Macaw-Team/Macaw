@@ -17,6 +17,7 @@
 #include "Engine/UI/UImage.h"
 #include "Engine/UI/UTextBlock.h"
 #include "Engine/UWorld.h"
+#include "Engine/Week15/UVipRecordSubsystem.h"
 #include "Engine/Week15/Week15Levels.h"
 
 #include <algorithm>
@@ -104,6 +105,51 @@ namespace Engine {
 		constexpr Int32 LabelZOrder{4};
 		constexpr Int32 ControlsBarZOrder{5};
 
+		// VIP 칸 지름(px): 선택하지 않은 노드, 선택한 노드. 칸 사이 간격과 노드 가장자리와의 간격
+		constexpr float VipIconSize{32.0f};
+		constexpr float SelectedVipIconSize{58.0f};
+		constexpr float VipIconGap{10.0f};
+		constexpr float VipRowGap{16.0f};
+		// 선택한 노드에서 VIP 칸 중심 사이 거리(이름이 겹치지 않을 만큼). 이름 글자 크기와 칸과의 간격
+		constexpr float SelectedVipPitch{130.0f};
+		constexpr float VipNameFontSize{20.0f};
+		constexpr float VipNameGap{8.0f};
+		// 칸 지름에 대한 비율: 테두리, 빛 번짐, 머리, 몸, X 획, "?" 글자
+		constexpr float VipOutlineRatio{0.07f};
+		constexpr float VipGlowRatio{1.45f};
+		constexpr float VipHeadRatio{0.24f};
+		constexpr float VipHeadTopRatio{0.29f};
+		constexpr float VipBodyWidthRatio{0.44f};
+		constexpr float VipBodyHeightRatio{0.21f};
+		constexpr float VipBodyTopRatio{0.56f};
+		constexpr float VipCrossLengthRatio{0.72f};
+		constexpr float VipCrossThicknessRatio{0.13f};
+		constexpr float VipMarkFontRatio{0.55f};
+
+		// VIP 칸 색: 구조 대기, 구출, 추락, 모름(잠긴 스테이지)
+		const FVector4 VipWaitingFill{0.478f, 0.502f, 0.549f, 1.0f};
+		const FVector4 VipWaitingOutline{0.639f, 0.663f, 0.706f, 1.0f};
+		const FVector4 VipWaitingPerson{0.902f, 0.91f, 0.925f, 1.0f};
+		const FVector4 VipSavedFill{0.302f, 1.0f, 0.486f, 1.0f};
+		const FVector4 VipSavedOutline{0.722f, 1.0f, 0.796f, 1.0f};
+		const FVector4 VipSavedPerson{0.059f, 0.239f, 0.118f, 1.0f};
+		const FVector4 VipSavedGlow{0.302f, 1.0f, 0.486f, 0.55f};
+		const FVector4 VipDeadFill{0.227f, 0.247f, 0.29f, 1.0f};
+		const FVector4 VipDeadOutline{0.337f, 0.361f, 0.408f, 1.0f};
+		const FVector4 VipDeadPerson{0.42f, 0.447f, 0.502f, 1.0f};
+		const FVector4 VipDeadCross{1.0f, 0.231f, 0.188f, 1.0f};
+		const FVector4 VipUnknownFill{0.078f, 0.094f, 0.125f, 0.55f};
+		const FVector4 VipUnknownMark{0.835f, 0.851f, 0.878f, 1.0f};
+
+		// 말풍선: 크기, VIP 줄과의 간격, 꼬리 크기, 글자 크기와 색
+		constexpr float BubbleWidth{190.0f};
+		constexpr float BubbleHeight{50.0f};
+		constexpr float BubbleCornerRadius{18.0f};
+		constexpr float BubbleGap{22.0f};
+		constexpr float BubbleTailSize{16.0f};
+		constexpr float BubbleFontSize{22.0f};
+		const FVector4 BubbleTextColor{0.11f, 0.125f, 0.161f, 1.0f};
+
 		// 이미 올라와 있던 조작 안내 띠가 다 내려간 뒤에 올라오도록 기다리는 시간(초). 띠가 내려가는 시간과 같다
 		constexpr float ControlsBarDelaySeconds{0.35f};
 
@@ -121,6 +167,30 @@ namespace Engine {
 			Widget->SetAnchors({0.5f, 0.5f}, {0.5f, 0.5f});
 			Widget->SetAlignment({0.5f, 0.5f});
 			Widget->SetOffsets(CenterX, CenterY, Width, Height);
+		}
+
+		// 오버레이에 올리는 장식용 위젯(포인터 판정 없음)
+		template <typename TWidget>
+		TWidget* AddDecoration(Engine::UCanvasPanel& Canvas, const char* Name, Int32 ZOrder) {
+			std::unique_ptr<TWidget> Widget{CoreUObject::NewObject<TWidget>()};
+			Widget->SetName(Name);
+			Widget->SetZOrder(ZOrder);
+			Widget->SetVisibility(Engine::ESlateVisibility::HitTestInvisible);
+			TWidget* Raw{Widget.get()};
+			Canvas.AddChild(std::move(Widget));
+
+			return Raw;
+		}
+
+		void SetShown(Engine::UWidget* Widget, bool Shown) {
+			if (Widget != nullptr) {
+				Widget->SetVisibility(Shown ? Engine::ESlateVisibility::HitTestInvisible : Engine::ESlateVisibility::Collapsed);
+			}
+		}
+
+		// 아직 구하지 못한 VIP인지. 기록이 없는 VIP도 구조를 기다리는 것으로 본다
+		bool IsVipWaiting(Engine::EVipStatus Status) {
+			return Status == Engine::EVipStatus::Unknown || Status == Engine::EVipStatus::Waiting;
 		}
 	}
 
@@ -474,6 +544,8 @@ namespace Engine {
 			}
 		}
 
+		BuildVipWidgets(World);
+
 		std::unique_ptr<Engine::UTextBlock> StageLabel{CoreUObject::NewObject<Engine::UTextBlock>()};
 		StageLabel->SetName("LevelSelectStageLabel");
 		StageLabel->SetFontSize(StageFontSize);
@@ -596,5 +668,188 @@ namespace Engine {
 			mNameLabel->SetRenderOpacity(LabelOpacity);
 			PlaceCentered(mNameLabel, LabelX, NameLabelY * Scale, LabelWidth, NameFontSize * Scale * LabelHeightPerFontSize);
 		}
+
+		ApplyVipLayout();
+	}
+
+	void ULevelSelectOverlayWidget::BuildVipWidgets(const Engine::UWorld* World) {
+		const Engine::UGameInstance* GameInstance{World != nullptr ? World->GetGameInstance() : nullptr};
+		const Engine::UVipRecordSubsystem* Records{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UVipRecordSubsystem>() : nullptr};
+		const Int32 LevelCount{static_cast<Int32>(Week15::GetLevels().size())};
+
+		for (Int32 LevelIndex{}; LevelIndex < LevelCount; ++LevelIndex) {
+			const Int32 Count{Records != nullptr ? Records->GetVipCount(LevelIndex) : static_cast<Int32>(Week15::GetLevels()[static_cast<std::size_t>(LevelIndex)].mVipNames.size())};
+			mVipCounts.push_back(Count);
+
+			for (Int32 Slot{}; Slot < Count; ++Slot) {
+				FVipWidgets Vip{};
+				Vip.mStatus = Records != nullptr ? Records->GetVipStatus(LevelIndex, Slot) : Engine::EVipStatus::Unknown;
+				// 같은 층에서는 먼저 넣은 위젯이 아래에 그려진다
+				Vip.mGlow = AddDecoration<Engine::UImage>(*mRootCanvas, "LevelSelectVipGlow", LabelZOrder);
+				Vip.mCircle = AddDecoration<Engine::UImage>(*mRootCanvas, "LevelSelectVipCircle", LabelZOrder);
+				Vip.mHead = AddDecoration<Engine::UImage>(*mRootCanvas, "LevelSelectVipHead", LabelZOrder);
+				Vip.mBody = AddDecoration<Engine::UImage>(*mRootCanvas, "LevelSelectVipBody", LabelZOrder);
+				Vip.mCrossA = AddDecoration<Engine::UImage>(*mRootCanvas, "LevelSelectVipCross", LabelZOrder);
+				Vip.mCrossB = AddDecoration<Engine::UImage>(*mRootCanvas, "LevelSelectVipCross", LabelZOrder);
+				Vip.mMark = AddDecoration<Engine::UTextBlock>(*mRootCanvas, "LevelSelectVipMark", LabelZOrder);
+				Vip.mName = AddDecoration<Engine::UTextBlock>(*mRootCanvas, "LevelSelectVipName", LabelZOrder);
+				Vip.mName->SetText(Week15::GetVipDisplayName(LevelIndex, Slot));
+				Vip.mName->SetColorAndOpacity(White);
+				Vip.mName->SetHorizontalAlignment(Engine::EWidgetHorizontalAlignment::Center);
+				Vip.mName->SetVerticalAlignment(Engine::EWidgetVerticalAlignment::Center);
+
+				Vip.mGlow->SetGradient(Engine::EWidgetGradientType::Radial, FVector4{VipSavedGlow.x, VipSavedGlow.y, VipSavedGlow.z, 0.0f}, 0.35f);
+				Vip.mGlow->SetColorAndOpacity(VipSavedGlow);
+				Vip.mCrossA->SetColorAndOpacity(VipDeadCross);
+				Vip.mCrossA->SetRenderAngle(45.0f);
+				Vip.mCrossB->SetColorAndOpacity(VipDeadCross);
+				Vip.mCrossB->SetRenderAngle(-45.0f);
+				Vip.mMark->SetText(Core::FString{"?"});
+				Vip.mMark->SetColorAndOpacity(VipUnknownMark);
+				Vip.mMark->SetHorizontalAlignment(Engine::EWidgetHorizontalAlignment::Center);
+				Vip.mMark->SetVerticalAlignment(Engine::EWidgetVerticalAlignment::Center);
+
+				mVips.push_back(Vip);
+			}
+		}
+
+		// 말풍선은 흰 둥근 사각형과, 45도 돌린 작은 사각형으로 만든 꼬리
+		mBubbleTail = AddDecoration<Engine::UImage>(*mRootCanvas, "LevelSelectBubbleTail", LabelZOrder);
+		mBubbleTail->SetColorAndOpacity(White);
+		mBubbleTail->SetRenderAngle(45.0f);
+		mBubble = AddDecoration<Engine::UImage>(*mRootCanvas, "LevelSelectBubble", LabelZOrder);
+		mBubble->SetColorAndOpacity(White);
+		mBubbleText = AddDecoration<Engine::UTextBlock>(*mRootCanvas, "LevelSelectBubbleText", LabelZOrder);
+		mBubbleText->SetText(Core::FString{"살려주세요..!"});
+		mBubbleText->SetColorAndOpacity(BubbleTextColor);
+		mBubbleText->SetHorizontalAlignment(Engine::EWidgetHorizontalAlignment::Center);
+		mBubbleText->SetVerticalAlignment(Engine::EWidgetVerticalAlignment::Center);
+	}
+
+	void ULevelSelectOverlayWidget::ApplyVipLayout() {
+		const Int32 LastSelectable{GetLastSelectableIndex()};
+		const float Scale{mContentScale};
+		const float Opacity{mContentOpacity};
+		std::size_t Cursor{};
+
+		// 말풍선은 선택 위치에 가장 가까운 스테이지에 붙고, 이름 글자처럼 노드 사이에서 흐려진다
+		const Int32 BubbleLevel{static_cast<Int32>(std::lround(mVisualIndex))};
+		bool BubbleShown{};
+		float BubbleLeft{};
+		float BubbleCenterY{};
+
+		for (Int32 LevelIndex{}; LevelIndex < static_cast<Int32>(mVipCounts.size()); ++LevelIndex) {
+			const Int32 Count{mVipCounts[static_cast<std::size_t>(LevelIndex)]};
+
+			if (Count <= 0) {
+				continue;
+			}
+
+			const bool Locked{LevelIndex > LastSelectable};
+			const float Weight{std::clamp(1.0f - std::abs(static_cast<float>(LevelIndex) - mVisualIndex), 0.0f, 1.0f)};
+			const float Size{Lerp(VipIconSize, SelectedVipIconSize, Weight) * Scale};
+			// 선택될수록 칸 사이를 벌려 이름이 들어갈 자리를 만든다
+			const float Pitch{Lerp(VipIconSize + VipIconGap, SelectedVipPitch, Weight) * Scale};
+			const float RowWidth{static_cast<float>(Count - 1) * Pitch + Size};
+			const float FirstX{GetNodeCenterX(LevelIndex) - RowWidth * 0.5f + Size * 0.5f};
+			// 이름은 열린 스테이지에서 선택된 정도만큼 보인다
+			const float NameOpacity{Locked ? 0.0f : Opacity * Weight};
+			const float CenterY{GetNodeDiameter(LevelIndex) * 0.5f + VipRowGap * Scale + Size * 0.5f};
+			bool AnyWaiting{};
+
+			for (Int32 Slot{}; Slot < Count && Cursor < mVips.size(); ++Slot, ++Cursor) {
+				const FVipWidgets& Vip{mVips[Cursor]};
+				const float CenterX{FirstX + static_cast<float>(Slot) * Pitch};
+				const bool Unknown{Locked};
+				const bool Saved{!Locked && Vip.mStatus == Engine::EVipStatus::Saved};
+				const bool Dead{!Locked && Vip.mStatus == Engine::EVipStatus::Dead};
+
+				AnyWaiting = AnyWaiting || (!Locked && IsVipWaiting(Vip.mStatus));
+
+				const FVector4& Fill{Unknown ? VipUnknownFill : Saved ? VipSavedFill : Dead ? VipDeadFill : VipWaitingFill};
+				const FVector4& Outline{Saved ? VipSavedOutline : Dead ? VipDeadOutline : VipWaitingOutline};
+				const FVector4& Person{Saved ? VipSavedPerson : Dead ? VipDeadPerson : VipWaitingPerson};
+
+				SetShown(Vip.mGlow, Saved);
+				PlaceCentered(Vip.mGlow, CenterX, CenterY, Size * VipGlowRatio, Size * VipGlowRatio);
+				Vip.mGlow->SetCornerRadius(Size * VipGlowRatio * 0.5f);
+				Vip.mGlow->SetRenderOpacity(Opacity);
+
+				PlaceCentered(Vip.mCircle, CenterX, CenterY, Size, Size);
+				Vip.mCircle->SetCornerRadius(Size * 0.5f);
+				Vip.mCircle->SetColorAndOpacity(Fill);
+				Vip.mCircle->SetOutlineThickness(std::max(Size * VipOutlineRatio, 1.0f));
+				Vip.mCircle->SetOutlineColor(Outline);
+				Vip.mCircle->SetRenderOpacity(Opacity);
+
+				const float Top{CenterY - Size * 0.5f};
+				const float HeadSize{Size * VipHeadRatio};
+				const float BodyHeight{Size * VipBodyHeightRatio};
+
+				SetShown(Vip.mHead, !Unknown);
+				PlaceCentered(Vip.mHead, CenterX, Top + Size * VipHeadTopRatio + HeadSize * 0.5f, HeadSize, HeadSize);
+				Vip.mHead->SetCornerRadius(HeadSize * 0.5f);
+				Vip.mHead->SetColorAndOpacity(Person);
+				Vip.mHead->SetRenderOpacity(Opacity);
+
+				// 몸은 위가 둥근 반원 모양 대신 모서리를 크게 둥글린 납작한 사각형
+				SetShown(Vip.mBody, !Unknown);
+				PlaceCentered(Vip.mBody, CenterX, Top + Size * VipBodyTopRatio + BodyHeight * 0.5f, Size * VipBodyWidthRatio, BodyHeight);
+				Vip.mBody->SetCornerRadius(BodyHeight);
+				Vip.mBody->SetColorAndOpacity(Person);
+				Vip.mBody->SetRenderOpacity(Opacity);
+
+				const float CrossLength{Size * VipCrossLengthRatio};
+				const float CrossThickness{Size * VipCrossThicknessRatio};
+
+				for (Engine::UImage* Stroke : {Vip.mCrossA, Vip.mCrossB}) {
+					SetShown(Stroke, Dead);
+					PlaceCentered(Stroke, CenterX, CenterY, CrossLength, CrossThickness);
+					Stroke->SetCornerRadius(CrossThickness * 0.5f);
+					Stroke->SetRenderOpacity(Opacity);
+				}
+
+				SetShown(Vip.mMark, Unknown);
+				Vip.mMark->SetFontSize(Size * VipMarkFontRatio);
+				Vip.mMark->SetRenderOpacity(Opacity);
+				PlaceCentered(Vip.mMark, CenterX, CenterY, Size, Size);
+
+				const float NameFontSize{VipNameFontSize * Scale};
+				SetShown(Vip.mName, NameOpacity > 0.0f);
+				Vip.mName->SetFontSize(NameFontSize);
+				Vip.mName->SetRenderOpacity(NameOpacity);
+				PlaceCentered(Vip.mName, CenterX, CenterY + Size * 0.5f + VipNameGap * Scale + NameFontSize * LabelHeightPerFontSize * 0.5f, SelectedVipPitch * Scale, NameFontSize * LabelHeightPerFontSize);
+			}
+
+			if (LevelIndex == BubbleLevel && AnyWaiting) {
+				BubbleShown = true;
+				BubbleLeft = GetNodeCenterX(LevelIndex) + RowWidth * 0.5f + BubbleGap * Scale;
+				BubbleCenterY = CenterY;
+			}
+		}
+
+		const float BubbleOpacity{BubbleShown ? Opacity * std::clamp(1.0f - 2.0f * std::abs(static_cast<float>(BubbleLevel) - mVisualIndex), 0.0f, 1.0f) : 0.0f};
+		const float Width{BubbleWidth * Scale};
+		const float Height{BubbleHeight * Scale};
+		const float TailSize{BubbleTailSize * Scale};
+
+		for (Engine::UWidget* Part : {static_cast<Engine::UWidget*>(mBubble), static_cast<Engine::UWidget*>(mBubbleTail), static_cast<Engine::UWidget*>(mBubbleText)}) {
+			SetShown(Part, BubbleShown);
+
+			if (Part != nullptr) {
+				Part->SetRenderOpacity(BubbleOpacity);
+			}
+		}
+
+		if (!BubbleShown || mBubble == nullptr || mBubbleTail == nullptr || mBubbleText == nullptr) {
+			return;
+		}
+
+		PlaceCentered(mBubble, BubbleLeft + Width * 0.5f, BubbleCenterY, Width, Height);
+		mBubble->SetCornerRadius(BubbleCornerRadius * Scale);
+		// 꼬리는 반쯤 말풍선 왼쪽 가장자리 밖으로 나오게 둔다
+		PlaceCentered(mBubbleTail, BubbleLeft, BubbleCenterY, TailSize, TailSize);
+		mBubbleText->SetFontSize(BubbleFontSize * Scale);
+		PlaceCentered(mBubbleText, BubbleLeft + Width * 0.5f, BubbleCenterY, Width, Height);
 	}
 }

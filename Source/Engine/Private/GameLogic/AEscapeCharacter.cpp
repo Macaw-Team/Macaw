@@ -82,6 +82,11 @@ namespace Engine {
 			HandlePickupPress();
 		}
 
+		// U(디버그): 모든 명령을 바로 얻음
+		if (Input.WasPressed(Core::EKey::U, Core::EInputRoute::Game)) {
+			UnlockAllCommands();
+		}
+
 		// E/Q: 가진 명령 사이에서 놓을 명령 종류 변경. 누르고 있는 동안이면 미리보기도 바로 바뀜
 		if (Input.WasPressed(Core::EKey::E, Core::EInputRoute::Game)) {
 			CycleSelectedCommand(1);
@@ -178,6 +183,26 @@ namespace Engine {
 
 		// 얻은 명령을 바로 쓸 수 있도록 선택. 미리보기 중이면 미리보기에도 반영
 		mSelectedCommand = Command;
+
+		if (Engine::AEscapeGrid* Grid{mGrid.Get()}; Grid != nullptr && !Grid->IsPendingDestroy()) {
+			Grid->SetPreviewCommand(mSelectedCommand);
+		}
+
+		return Added;
+	}
+
+	Int32 AEscapeCharacter::UnlockAllCommands() {
+		// UnlockCommand 는 얻은 명령을 선택하므로, 고르고 있던 명령을 기억했다가 되돌림
+		const Engine::EEscapeCommand Selected{mSelectedCommand};
+		Int32 Added{};
+
+		for (Int32 Index{static_cast<Int32>(Engine::EscapeCommand::First)}; Index <= static_cast<Int32>(Engine::EscapeCommand::Last); ++Index) {
+			if (UnlockCommand(static_cast<Engine::EEscapeCommand>(Index))) {
+				++Added;
+			}
+		}
+
+		mSelectedCommand = HasCommand(Selected) ? Selected : Engine::EscapeCommand::First;
 
 		if (Engine::AEscapeGrid* Grid{mGrid.Get()}; Grid != nullptr && !Grid->IsPendingDestroy()) {
 			Grid->SetPreviewCommand(mSelectedCommand);

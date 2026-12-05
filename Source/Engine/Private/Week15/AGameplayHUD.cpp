@@ -22,6 +22,7 @@
 #include "Engine/Week15/UStageClearSubsystem.h"
 #include "Engine/Week15/AStageTimer.h"
 #include "Engine/Week15/UStageTimerWidget.h"
+#include "Engine/Week15/UVipStatusWidget.h"
 
 namespace Engine {
 	namespace {
@@ -66,6 +67,10 @@ namespace Engine {
 
 		if (Engine::UFallDirectionWidget* FallDirection{CreateAndAddWidget<Engine::UFallDirectionWidget>(FallDirectionZOrder)}) {
 			mFallDirection = CoreUObject::MakeObjectRef(FallDirection);
+		}
+
+		if (Engine::UVipStatusWidget* VipStatus{CreateAndAddWidget<Engine::UVipStatusWidget>()}) {
+			mVipStatus = CoreUObject::MakeObjectRef(VipStatus);
 		}
 
 		// 처음에는 숨겨 두고 레벨에 타이머가 있으면 띄운다
@@ -420,6 +425,10 @@ namespace Engine {
 
 		if (FallDirection != nullptr) {
 			FallDirection->SetShouldShow(ShouldShow);
+		}
+
+		if (Engine::UVipStatusWidget* VipStatus{mVipStatus.Get()}) {
+			VipStatus->SetShouldShow(ShouldShow);
 		}
 	}
 

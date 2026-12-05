@@ -23,6 +23,14 @@ namespace Engine {
         Uint32 mArrived{};  ///< 출구에 도착한 누적 인원
         Uint32 mFell{};     ///< 떨어진 누적 인원
         Core::TArray<FVector> mFallStarts{}; ///< 이번 Tick에 떨어지기 시작한 사람의 위치. 매 Tick 처음에 비웁니다 (HUD의 추락 방향 표시용)
+
+        /** @brief 표식이 붙은 사람 하나가 사라진 결과입니다. */
+        struct FTagOutcome {
+            Uint32 mTag{};
+            Engine::ECrowdTagOutcome mOutcome{Engine::ECrowdTagOutcome::None};
+        };
+
+        Core::TArray<FTagOutcome> mTagOutcomes{}; ///< 표식이 붙은 사람(VIP)이 사라진 결과. 누적이며 군중을 지울 때만 비웁니다
     };
 
     /**

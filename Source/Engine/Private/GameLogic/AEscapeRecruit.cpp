@@ -6,6 +6,7 @@
 #include "CoreUObject/Reflection/NewObject.h"
 #include "Engine/Component/USkeletalMeshComponent.h"
 #include "Engine/Crowd/UCrowdSubsystem.h"
+#include "Engine/UGameInstance.h"
 #include "Engine/UWorld.h"
 
 #include <algorithm>
@@ -55,8 +56,19 @@ namespace Engine {
 		mAgentTag = 0;
 		mAgentFound = false;
 		mWalkingMotion = false;
+		mOutcome = Engine::ECrowdTagOutcome::None;
 		SnapToGrid();
 		ApplyMeshAssets();
+
+		// 새 판이 시작되면 이 VIP는 아직 구하지 못한 상태
+		if (mVipSlot >= 0) {
+			const Engine::UWorld* World{GetWorld()};
+			const Engine::UGameInstance* GameInstance{World != nullptr ? World->GetGameInstance() : nullptr};
+
+			if (Engine::UVipRecordSubsystem* Records{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UVipRecordSubsystem>() : nullptr}) {
+				Records->BeginRunVip(World, mVipSlot);
+			}
+		}
 	}
 
 	void AEscapeRecruit::Tick(float DeltaTime) {
@@ -65,6 +77,17 @@ namespace Engine {
 		// 합류한 뒤에는 군중 속 자기 사람을 따라감. 그 사람이 사라지면(출구 도착 또는 낙하) 같이 사라짐
 		if (mJoined) {
 			if (!FollowAgent()) {
+				// 사라진 이유(출구 도착/추락)를 군중에서 받아 기록함. 군중이 지워져 이유를 모르면 기록하지 않음
+				Engine::UWorld* World{GetWorld()};
+				const Engine::UCrowdSubsystem* Crowd{World != nullptr ? World->GetSubsystem<Engine::UCrowdSubsystem>() : nullptr};
+				mOutcome = Crowd != nullptr ? Crowd->FindTagOutcome(mAgentTag) : Engine::ECrowdTagOutcome::None;
+
+				if (mOutcome == Engine::ECrowdTagOutcome::Arrived) {
+					ReportVipStatus(Engine::EVipStatus::Saved);
+				} else if (mOutcome == Engine::ECrowdTagOutcome::Fell) {
+					ReportVipStatus(Engine::EVipStatus::Dead);
+				}
+
 				UE_LOG(LogTemp, Log, "EscapeRecruit: {} left the crowd.", GetName());
 				mOnRecruitLeft.Broadcast(this);
 				Destroy();
@@ -264,6 +287,33 @@ namespace Engine {
 		mEnabled = Enabled;
 
 		return true;
+	}
+
+	Engine::ECrowdTagOutcome AEscapeRecruit::GetOutcome() const {
+		return mOutcome;
+	}
+
+	Int32 AEscapeRecruit::GetVipSlot() const {
+		return mVipSlot;
+	}
+
+	bool AEscapeRecruit::SetVipSlot(Int32 Slot) {
+		mVipSlot = std::max(Slot, -1);
+
+		return true;
+	}
+
+	void AEscapeRecruit::ReportVipStatus(Engine::EVipStatus Status) const {
+		if (mVipSlot < 0) {
+			return;
+		}
+
+		const Engine::UWorld* World{GetWorld()};
+		const Engine::UGameInstance* GameInstance{World != nullptr ? World->GetGameInstance() : nullptr};
+
+		if (Engine::UVipRecordSubsystem* Records{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UVipRecordSubsystem>() : nullptr}) {
+			Records->ReportRunStatus(World, mVipSlot, Status);
+		}
 	}
 
 	Engine::USkeletalMeshComponent* AEscapeRecruit::GetMesh() const {

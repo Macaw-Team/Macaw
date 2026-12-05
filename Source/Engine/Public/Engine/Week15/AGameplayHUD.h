@@ -11,6 +11,7 @@ namespace Engine {
 	class UCommandSelectorWidget;
 	class UCrowdCounterWidget;
 	class UFallDirectionWidget;
+	class UVipStatusWidget;
 	class UControlsBarWidget;
 	class UFastForwardIndicatorWidget;
 	class UPauseMenuWidget;
@@ -90,6 +91,8 @@ namespace Engine {
 		CoreUObject::TObjectRef<Engine::UCrowdCounterWidget> mCrowdCounter{};
 		// 화면 밖 추락 방향 표시(HUD가 소유)
 		CoreUObject::TObjectRef<Engine::UFallDirectionWidget> mFallDirection{};
+		// 화면 아래 가운데 이번 스테이지 VIP 목록
+		CoreUObject::TObjectRef<Engine::UVipStatusWidget> mVipStatus{};
 		// 켜 둘 조작법 항목(ControlsKey 비트). 0이면 도움말이 꺼진 상태
 		Uint32 mHelpKeys{};
 		// 이 레벨의 조작법 띠에서 숨기는 항목(ControlsKey 비트)
