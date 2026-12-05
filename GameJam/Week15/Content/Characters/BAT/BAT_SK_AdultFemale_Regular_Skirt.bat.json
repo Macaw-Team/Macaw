@@ -39,7 +39,7 @@
             "StartRow": 168,
             "FrameCount": 8,
             "FrameRate": 30.0,
-            "Looping": true,
+            "Looping": false,
             "NativeSpeed": 0.0
         },
         {
@@ -57,7 +57,7 @@
             "StartRow": 200,
             "FrameCount": 9,
             "FrameRate": 30.0,
-            "Looping": true,
+            "Looping": false,
             "NativeSpeed": 0.0
         },
         {
