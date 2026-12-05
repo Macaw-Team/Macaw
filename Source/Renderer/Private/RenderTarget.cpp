@@ -51,7 +51,7 @@ namespace Renderer {
         auto SceneColor{CoreUObject::NewObject<Asset::UTexture2D>()};
         auto PostProcessColor{CoreUObject::NewObject<Asset::UTexture2D>()};
 
-        if (!Color->Configure(Width, Height, Asset::ETextureFormat::RGBA8, Asset::ETextureUsage::ShaderResource | Asset::ETextureUsage::RenderTarget) || !Depth->Configure(Width, Height, Asset::ETextureFormat::D24S8, Asset::ETextureUsage::DepthStencil | Asset::ETextureUsage::ShaderResource) || !SceneColor->Configure(Width, Height, Asset::ETextureFormat::RGBA8, Asset::ETextureUsage::ShaderResource | Asset::ETextureUsage::RenderTarget) || !PostProcessColor->Configure(Width, Height, Asset::ETextureFormat::RGBA8, Asset::ETextureUsage::ShaderResource | Asset::ETextureUsage::RenderTarget) || !Color->CreateResources(Device) || !Depth->CreateResources(Device) || !SceneColor->CreateResources(Device) || !PostProcessColor->CreateResources(Device)) {
+        if (!Color->Configure(Width, Height, Asset::ETextureFormat::RGBA8, Asset::ETextureUsage::ShaderResource | Asset::ETextureUsage::RenderTarget) || !Depth->Configure(Width, Height, Asset::ETextureFormat::D24S8, Asset::ETextureUsage::DepthStencil | Asset::ETextureUsage::ShaderResource) || !SceneColor->Configure(Width, Height, Asset::ETextureFormat::RGBA16Float, Asset::ETextureUsage::ShaderResource | Asset::ETextureUsage::RenderTarget) || !PostProcessColor->Configure(Width, Height, Asset::ETextureFormat::RGBA16Float,Asset::ETextureUsage::ShaderResource | Asset::ETextureUsage::RenderTarget) || !Color->CreateResources(Device) || !Depth->CreateResources(Device) || !SceneColor->CreateResources(Device) || !PostProcessColor->CreateResources(Device)) {
             return false;
         }
 
@@ -92,6 +92,7 @@ namespace Renderer {
         mSceneColor = std::move(SceneColor);
         mPostProcessColor = std::move(PostProcessColor);
         mDepthOfFieldTargets.reset();
+        mBloomTargets.reset();
 
         mWidth = Width;
         mHeight = Height;
@@ -183,6 +184,12 @@ namespace Renderer {
             Bytes += mDepthOfFieldTargets->mCircleOfConfusion->GetResourceBytes();
         }
 
+        if (mBloomTargets != nullptr) {
+            for (const auto& Level : *mBloomTargets) {
+                Bytes += Level->GetResourceBytes();
+            }
+        }
+
         return Bytes;
     }
 
@@ -246,6 +253,33 @@ namespace Renderer {
         mDepthOfFieldTargets = std::move(Targets);
 
         return mDepthOfFieldTargets.get();
+    }
+
+    const Renderer::FDXRenderTarget::FBloomTargets* Renderer::FDXRenderTarget::PrepareBloomTargets() {
+        if (mBloomTargets != nullptr || mColor == nullptr) {
+            return mBloomTargets.get();
+        }
+
+        Microsoft::WRL::ComPtr<ID3D11Device> Device{};
+        mColor->GetTexture()->GetDevice(Device.GetAddressOf());
+
+        Uint32 Width{mWidth};
+        Uint32 Height{mHeight};
+        auto Targets{std::make_unique<FBloomTargets>()};
+
+        for (auto& Level : *Targets) {
+            Width = (Width + 1) / 2;
+            Height = (Height + 1) / 2;
+            Level = CoreUObject::NewObject<Asset::UTexture2D>();
+
+            if (!Level->Configure(Width, Height, Asset::ETextureFormat::RGBA16Float, Asset::ETextureUsage::ShaderResource | Asset::ETextureUsage::RenderTarget) || !Level->CreateResources(Device.Get())) {
+                return nullptr;
+            }
+        }
+
+        mBloomTargets = std::move(Targets);
+
+        return mBloomTargets.get();
     }
 
 }

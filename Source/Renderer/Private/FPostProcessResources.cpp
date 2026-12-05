@@ -7,8 +7,10 @@
 #include "FPostProcessResources.h"
 #include "FPostProcessConstants.h"
 #include "RenderTarget.h"
+#include "Engine/EViewMode.h"
 #include "Engine/FSceneViewFamily.h"
 #include "Engine/FHeightFogSceneProxy.h"
+#include "RenderCore/FBloomSettings.h"
 #include "Core/Types.h"
 
 #include <algorithm>
@@ -46,7 +48,21 @@ namespace Renderer {
         Rasterizer.CullMode = D3D11_CULL_NONE;
         Rasterizer.DepthClipEnable = true;
 
+        D3D11_BLEND_DESC Additive{};
+        Additive.RenderTarget[0].BlendEnable = true;
+        Additive.RenderTarget[0].SrcBlend = D3D11_BLEND_ONE;
+        Additive.RenderTarget[0].DestBlend = D3D11_BLEND_ONE;
+        Additive.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
+        Additive.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ZERO;
+        Additive.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ONE;
+        Additive.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+        Additive.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+
         Core::FString Error{};
+
+        if (FAILED(Device->CreateBlendState(&Additive, mAdditiveBlend.ReleaseAndGetAddressOf()))) {
+            return false;
+        }
 
         return mConstants.Create(Device, Error) && SUCCEEDED(Device->CreateSamplerState(&Sampler, mSampler.GetAddressOf())) && SUCCEEDED(Device->CreateDepthStencilState(&Depth, mDepthDisabled.GetAddressOf())) && SUCCEEDED(Device->CreateRasterizerState(&Rasterizer, mRasterizer.GetAddressOf()));
     }
@@ -86,14 +102,34 @@ namespace Renderer {
         return true;
     }
 
-    Uint32 Renderer::FPostProcessResources::Render(ID3D11DeviceContext* Context, Renderer::FDXRenderTarget& Target, const Engine::FSceneViewFamily& Family, std::span<const Engine::FHeightFogSceneProxy> Fogs) {
+    bool Renderer::FPostProcessResources::CreateBloomShaders(ID3D11Device* Device, std::span<const Uint8> BrightPassCode, std::span<const Uint8> DownsampleCode, std::span<const Uint8> UpsampleCode) {
+        Microsoft::WRL::ComPtr<ID3D11PixelShader> BrightPass{};
+        Microsoft::WRL::ComPtr<ID3D11PixelShader> Downsample{};
+        Microsoft::WRL::ComPtr<ID3D11PixelShader> Upsample{};
+
+        if (FAILED(Device->CreatePixelShader(BrightPassCode.data(), BrightPassCode.size(), nullptr, BrightPass.GetAddressOf())) ||
+            FAILED(Device->CreatePixelShader(DownsampleCode.data(), DownsampleCode.size(), nullptr, Downsample.GetAddressOf())) ||
+            FAILED(Device->CreatePixelShader(UpsampleCode.data(), UpsampleCode.size(), nullptr, Upsample.GetAddressOf()))) {
+            return false;
+        }
+
+        mBloomBrightPass = std::move(BrightPass);
+        mBloomDownsample = std::move(Downsample);
+        mBloomUpsample = std::move(Upsample);
+
+        return true;
+    }
+
+    Uint32 Renderer::FPostProcessResources::Render(ID3D11DeviceContext* Context, Renderer::FDXRenderTarget& Target, const Engine::FSceneViewFamily& Family, std::span<const Engine::FHeightFogSceneProxy> Fogs, const RenderCore::FBloomSettings& Bloom, Engine::EViewMode RequestedViewMode) {
         Renderer::FPostProcessConstants Constants{};
+        Constants.mBloomParameters = {Bloom.mThreshold, Bloom.mKnee, 0.0f, 0.0f};
 
         if (!Family.mView.mViewProjection.TryInverse(Constants.mInverseViewProjection)) {
-            Context->OMSetRenderTargets(0, nullptr, nullptr);
-            Context->CopyResource(Target.GetOutputColor()->GetTexture(), Target.GetSceneColor()->GetTexture());
+            // 장면 컬러(HDR)와 출력(RGBA8)은 포맷이 달라 CopyResource를 쓸 수 없으므로 복사 패스를 그립니다.
+            mConstants.Update(Context, Constants);
+            Draw(Context, Target.GetSceneColor(), Target.GetOutputColor(), nullptr);
 
-            return 0;
+            return 1;
         }
 
         Constants.mView = Family.mView.mView;
@@ -196,10 +232,73 @@ namespace Renderer {
 
         Constants.mSettings.y = EncodeSRGB ? 1.0f : 0.0f;
 
+        const Asset::UTexture2D* Presented{Source};
+        const Asset::UTexture2D* CompositedBloom{};
+        const bool BlurView{RequestedViewMode == Engine::EViewMode::BloomBlur};
+
+        if (BlurView || RequestedViewMode == Engine::EViewMode::BloomBrightPass) {
+            mConstants.Update(Context, Constants);
+
+            if (const Asset::UTexture2D* Result{RenderBloom(Context, Target, *Source, BlurView, DrawCalls)}) {
+                Presented = Result;
+                // 블러 결과는 모든 레벨의 합이므로 레벨 수로 나눠 추출 결과와 비슷한 밝기로 보여 줍니다.
+                Constants.mSettings.x = BlurView ? 6.0f : 0.0f;
+                Constants.mBloomParameters.z = static_cast<float>(Renderer::FDXRenderTarget::BloomLevelCount);
+            }
+        } else if (EncodeSRGB && Family.mShowFlags.mBloom && Bloom.mIntensity > 0.0f) {
+            // 색을 보여 주는 보기에만 합성합니다. 버퍼·깊이 시각화와 와이어프레임은 EncodeSRGB가 false입니다.
+            mConstants.Update(Context, Constants);
+            CompositedBloom = RenderBloom(Context, Target, *Source, true, DrawCalls);
+
+            if (CompositedBloom != nullptr) {
+                const float Scale{Bloom.mIntensity / static_cast<float>(Renderer::FDXRenderTarget::BloomLevelCount)};
+                Constants.mBloomComposite = {Bloom.mTint.x * Scale, Bloom.mTint.y * Scale, Bloom.mTint.z * Scale, 0.0f};
+            }
+        }
+
         mConstants.Update(Context, Constants);
-        Draw(Context, Source, Target.GetOutputColor(), Target.GetSceneDepth());
+
+        const Core::TStaticArray<ID3D11RenderTargetView*, 1> Output{Target.GetOutputColor()->GetRenderTargetView()};
+        const Core::TStaticArray<ID3D11ShaderResourceView*, 3> FinalInputs{Presented->GetShaderResourceView(), Target.GetSceneDepth()->GetShaderResourceView(), CompositedBloom != nullptr ? CompositedBloom->GetShaderResourceView() : nullptr};
+        Draw(Context, mPixelShader.Get(), Output, FinalInputs);
 
         return DrawCalls + 1;
+    }
+
+    const Asset::UTexture2D* Renderer::FPostProcessResources::RenderBloom(ID3D11DeviceContext* Context, Renderer::FDXRenderTarget& Target, const Asset::UTexture2D& Source, bool Blur, Uint32& DrawCalls) {
+        const FDXRenderTarget::FBloomTargets* Levels{mBloomBrightPass != nullptr ? Target.PrepareBloomTargets() : nullptr};
+
+        if (Levels == nullptr) {
+            return nullptr;
+        }
+
+        const auto Pass{[&](ID3D11PixelShader* Shader, const Asset::UTexture2D& Input, Asset::UTexture2D& Output, ID3D11BlendState* Blend) {
+            const D3D11_VIEWPORT Viewport{0.0f, 0.0f, static_cast<float>(Output.GetSizeX()), static_cast<float>(Output.GetSizeY()), 0.0f, 1.0f};
+            Context->RSSetViewports(1, &Viewport);
+
+            const Core::TStaticArray<ID3D11RenderTargetView*, 1> Outputs{Output.GetRenderTargetView()};
+            const Core::TStaticArray<ID3D11ShaderResourceView*, 1> Inputs{Input.GetShaderResourceView()};
+            Draw(Context, Shader, Outputs, Inputs, Blend);
+            ++DrawCalls;
+        }};
+
+        Pass(mBloomBrightPass.Get(), Source, *Levels->front(), nullptr);
+
+        if (Blur) {
+            for (Index_t Level{1}; Level < Levels->size(); ++Level) {
+                Pass(mBloomDownsample.Get(), *(*Levels)[Level - 1], *(*Levels)[Level], nullptr);
+            }
+
+            // 가장 작은 레벨부터 키워 바로 위 레벨에 더합니다. 끝나면 첫 레벨이 모든 레벨의 합입니다.
+            for (Index_t Level{Levels->size() - 1}; Level > 0; --Level) {
+                Pass(mBloomUpsample.Get(), *(*Levels)[Level], *(*Levels)[Level - 1], mAdditiveBlend.Get());
+            }
+        }
+
+        const D3D11_VIEWPORT FullViewport{0.0f, 0.0f, static_cast<float>(Target.GetWidth()), static_cast<float>(Target.GetHeight()), 0.0f, 1.0f};
+        Context->RSSetViewports(1, &FullViewport);
+
+        return Levels->front().get();
     }
 
     bool Renderer::FPostProcessResources::RenderDepthOfField(ID3D11DeviceContext* Context, Renderer::FDXRenderTarget& Target, Renderer::FPostProcessConstants& Constants, const Asset::UTexture2D& Source, Asset::UTexture2D& Destination) {

@@ -108,6 +108,10 @@ namespace Engine {
 		// 월드 파티션 셀별 색상과 경계선을 시각화하는 모드
 		WorldPartitionCells = 19,
 
+        BloomBrightPass = 20, ///< Lit 장면에서 블룸의 광원으로 추출한 밝은 영역만 표시합니다.
+
+        BloomBlur = 21, ///< 추출한 밝은 영역을 축소·확대 블러한 결과만 표시합니다.
+
         /**
          * @brief 재질과 기본 조명을 사용하여 면을 채웁니다.
          */

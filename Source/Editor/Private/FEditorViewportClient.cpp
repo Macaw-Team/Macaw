@@ -1464,7 +1464,7 @@ namespace Editor {
         if (Mode == Engine::EViewMode::PhysicsBodies) {
             mGizmo.Cancel();
             mViewMode = Mode;
-        } else if (Engine::IsBufferVisualization(Mode)) {
+        } else if (Engine::IsBufferVisualization(Mode) || Mode == Engine::EViewMode::BloomBrightPass || Mode == Engine::EViewMode::BloomBlur) {
             mViewMode = Mode;
         } else if (Mode == Engine::EViewMode::Lit_Phong || Mode == Engine::EViewMode::Lit_Gouraud || Mode == Engine::EViewMode::Lit_Lambert || Mode == Engine::EViewMode::Unlit || Mode == Engine::EViewMode::Wireframe) {
             mViewMode = Mode;

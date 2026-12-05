@@ -17,7 +17,7 @@ namespace Editor::BufferVisualization {
     /**
      * @brief 버퍼 시각화 메뉴에 표시할 렌더 모드 목록입니다.
      */
-    inline constexpr Core::TStaticArray<Engine::EViewMode, 14> Modes{
+    inline constexpr Core::TStaticArray<Engine::EViewMode, 16> Modes{
         Engine::EViewMode::Lit_Phong,
         Engine::EViewMode::BaseColor,
         Engine::EViewMode::WorldNormal,
@@ -31,7 +31,9 @@ namespace Editor::BufferVisualization {
         Engine::EViewMode::SceneDepth,
         Engine::EViewMode::SceneStencil,
         Engine::EViewMode::DepthOfFieldWeights,
-		Engine::EViewMode::WorldPartitionCells
+		Engine::EViewMode::WorldPartitionCells,
+        Engine::EViewMode::BloomBrightPass,
+        Engine::EViewMode::BloomBlur
     };
 
     /**
@@ -51,7 +53,9 @@ namespace Editor::BufferVisualization {
         "Scene Depth",
         "Scene Stencil",
         "Depth of Field Weights",
-		"World Partition Cells"
+		"World Partition Cells",
+        "Bloom Bright Pass",
+        "Bloom Blur"
     };
 
 }

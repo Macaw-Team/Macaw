@@ -5,6 +5,7 @@
  */
 
 #include "Core/Types.h"
+#include "RenderCore/FBloomSettings.h"
 #include "Renderer/Renderer.h"
 #include "Asset/FAssetManager.h"
 #include "RendererStats.h"
@@ -59,6 +60,7 @@
 #include "Core/Math/FVector4.h"
 
 #include <d3dcompiler.h>
+#include <DirectXPackedVector.h>
 #include <dxgi1_5.h>
 #include <algorithm>
 #include <span>
@@ -478,6 +480,13 @@ namespace Renderer {
             Family.mViewMode = Engine::EViewMode::Lit_Phong;
         }
 
+        // 블룸 확인 보기는 장면을 Lit과 똑같이 그리고 후처리의 출력만 바꿉니다.
+        const Engine::EViewMode RequestedViewMode{Family.mViewMode};
+
+        if (RequestedViewMode == Engine::EViewMode::BloomBrightPass || RequestedViewMode == Engine::EViewMode::BloomBlur) {
+            Family.mViewMode = Engine::EViewMode::Lit_Phong;
+        }
+
         if (PhysicsBodies) {
             Family.mShowFlags.mPrimitives = false;
             Family.mShowFlags.mSprites = false;
@@ -488,6 +497,7 @@ namespace Renderer {
             Family.mShowFlags.mFog = false;
             Family.mShowFlags.mDepthOfField = false;
             Family.mShowFlags.mFXAA = false;
+            Family.mShowFlags.mBloom = false;
             Family.mGridSpacing = 0.0f;
             Family.mBackgroundOverlay = nullptr;
             Family.mCheckerboardBackground = false;
@@ -607,7 +617,7 @@ namespace Renderer {
         }
 
         FinishLighting();
-        mStats.mDrawCalls += mPostProcessResources->Render(mContext.Get(), *Target, Family, Scene->GetHeightFogs());
+        mStats.mDrawCalls += mPostProcessResources->Render(mContext.Get(), *Target, Family, Scene->GetHeightFogs(), RenderCore::FBloomSettings{}, RequestedViewMode);
         RenderTarget = Target->GetRenderTargetView();
 
         if (DrawGrid && DepthVisualization) {
@@ -881,6 +891,7 @@ namespace Renderer {
         mShadowSettings = Settings;
     }
 
+
     /**
      * @brief 변경된 셰이더를 다시 컴파일하고 필요한 GPU 셰이더를 갱신합니다.
      */
@@ -1086,6 +1097,20 @@ namespace Renderer {
                 !Compile("DepthOfField.hlsl", "BlurDepthOfField", "ps_5_0", BlurCode) ||
                 !Compile("DepthOfField.hlsl", "CompositeDepthOfField", "ps_5_0", CompositeCode) ||
                 !mPostProcessResources->CreateDepthOfFieldShaders(mDevice.Get(), SeparateCode->GetByteCode(), BlurCode->GetByteCode(), CompositeCode->GetByteCode())) {
+                return false;
+            }
+        }
+
+        // 블룸 셰이더를 갖고 있지 않은 기존 프로젝트도 열 수 있습니다.
+        if (std::filesystem::is_regular_file(mShaderDirectory / "Bloom.hlsl", ShaderFileError)) {
+            CoreUObject::TObjectRef<RenderCore::UShader> BrightPassCode{};
+            CoreUObject::TObjectRef<RenderCore::UShader> DownsampleCode{};
+            CoreUObject::TObjectRef<RenderCore::UShader> UpsampleCode{};
+
+            if (!Compile("Bloom.hlsl", "BrightPassMain", "ps_5_0", BrightPassCode) ||
+                !Compile("Bloom.hlsl", "DownsampleMain", "ps_5_0", DownsampleCode) ||
+                !Compile("Bloom.hlsl", "UpsampleMain", "ps_5_0", UpsampleCode) ||
+                !mPostProcessResources->CreateBloomShaders(mDevice.Get(), BrightPassCode->GetByteCode(), DownsampleCode->GetByteCode(), UpsampleCode->GetByteCode())) {
                 return false;
             }
         }
@@ -1993,47 +2018,66 @@ namespace Renderer {
         const Uint32 Width{Target.GetSizeX()};
         const Uint32 Height{Target.GetSizeY()};
 
-        if (Width == 0 || Height == 0 || Target.GetTexture() == nullptr || Target.GetFormat() != Asset::ETextureFormat::RGBA8) {
+        if (Width == 0 || Height == 0 || Target.GetTexture() == nullptr || (Target.GetFormat() != Asset::ETextureFormat::RGBA8 && Target.GetFormat() != Asset::ETextureFormat::RGBA16Float)) {
             return false;
         }
 
+        // CopyResource는 포맷이 같아야 하므로 대상 포맷(RGBA8 캡처 또는 HDR 장면 컬러)에 맞춰 만듭니다.
+        const bool Float{Target.GetFormat() == Asset::ETextureFormat::RGBA16Float};
+        const DXGI_FORMAT Format{Float ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM};
         D3D11_TEXTURE2D_DESC Cached{};
 
         if (mCheckerboardBackground != nullptr) {
             mCheckerboardBackground->GetDesc(&Cached);
         }
 
-        if (Cached.Width != Width || Cached.Height != Height) {
-            using FPixel = Core::TStaticArray<Uint8, 4>;
-
-            constexpr Uint32 Squares{8};
-            constexpr FPixel Dark{21, 27, 36, 255};
-            constexpr FPixel Light{31, 39, 50, 255};
-            Core::TArray<FPixel> Pixels{static_cast<std::size_t>(Width) * Height};
-
-            for (Uint32 Y{}; Y < Height; ++Y) {
-                const Uint32 Row{Y * Squares / Height};
-
-                for (Uint32 X{}; X < Width; ++X) {
-                    const Uint32 Column{X * Squares / Width};
-                    Pixels[static_cast<std::size_t>(Y) * Width + X] = (Row + Column) % 2 == 0 ? Dark : Light;
-                }
-            }
-
+        if (Cached.Width != Width || Cached.Height != Height || Cached.Format != Format) {
             D3D11_TEXTURE2D_DESC Description{};
             Description.Width = Width;
             Description.Height = Height;
             Description.MipLevels = 1;
             Description.ArraySize = 1;
-            Description.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+            Description.Format = Format;
             Description.SampleDesc.Count = 1;
             Description.Usage = D3D11_USAGE_IMMUTABLE;
             Description.BindFlags = D3D11_BIND_SHADER_RESOURCE;
 
-            const D3D11_SUBRESOURCE_DATA Data{Pixels.data(), static_cast<UINT>(Width * sizeof(FPixel)), 0};
             Microsoft::WRL::ComPtr<ID3D11Texture2D> Background{};
+            const auto Create{[&]<typename FPixel>(const FPixel& Dark, const FPixel& Light) {
+                constexpr Uint32 Squares{8};
+                Core::TArray<FPixel> Pixels{static_cast<std::size_t>(Width) * Height};
 
-            if (FAILED(mDevice->CreateTexture2D(&Description, &Data, Background.GetAddressOf()))) {
+                for (Uint32 Y{}; Y < Height; ++Y) {
+                    const Uint32 Row{Y * Squares / Height};
+
+                    for (Uint32 X{}; X < Width; ++X) {
+                        const Uint32 Column{X * Squares / Width};
+                        Pixels[static_cast<std::size_t>(Y) * Width + X] = (Row + Column) % 2 == 0 ? Dark : Light;
+                    }
+                }
+
+                const D3D11_SUBRESOURCE_DATA Data{Pixels.data(), static_cast<UINT>(Width * sizeof(FPixel)), 0};
+
+                return SUCCEEDED(mDevice->CreateTexture2D(&Description, &Data, Background.GetAddressOf()));
+            }};
+
+            using FBytePixel = Core::TStaticArray<Uint8, 4>;
+
+            constexpr FBytePixel Dark{21, 27, 36, 255};
+            constexpr FBytePixel Light{31, 39, 50, 255};
+            bool Created{};
+
+            if (Float) {
+                const auto ToHalf{[](const FBytePixel& Pixel) {
+                    return DirectX::PackedVector::XMHALF4{Pixel[0] / 255.0f, Pixel[1] / 255.0f, Pixel[2] / 255.0f, Pixel[3] / 255.0f};
+                }};
+
+                Created = Create(ToHalf(Dark), ToHalf(Light));
+            } else {
+                Created = Create(Dark, Light);
+            }
+
+            if (!Created) {
                 return false;
             }
 
