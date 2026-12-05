@@ -36,8 +36,8 @@ namespace Engine {
 		// 용암 표면 텍스처(ambientCG Lava004, CC0). 뒤에 _Color/_Emission/_NormalDX.jpg가 붙는다
 		const Core::FString LavaTexturePrefix{"Lava/Lava004/Lava004"};
 
-		// 발광 텍스처에 곱하는 세기. 1보다 크면 블룸으로 번진다
-		constexpr float LavaEmissiveStrength{4.0f};
+		// 발광 텍스처에 곱하는 세기. 0이면 발광 없이 맵의 조명만 받고, 1보다 크면 블룸으로 번진다
+		constexpr float LavaEmissiveStrength{0.0f};
 
 		// 불똥이 표면 1m²당 1초에 생기는 수
 		constexpr float EmberRate{0.05f};
@@ -349,7 +349,7 @@ namespace Engine {
 		Material->SetBaseColorTexturePath(LavaTexturePrefix + "_Color.jpg");
 		Material->SetEmissiveTexturePath(LavaTexturePrefix + "_Emission.jpg");
 		Material->SetNormalMapTexturePath(LavaTexturePrefix + "_NormalDX.jpg");
-		// 출렁이는 법선에 하이라이트가 반짝이지 않도록 반사광을 끈다. 용암의 밝기는 발광으로만 낸다
+		// 출렁이는 법선에 하이라이트가 반짝이지 않도록 반사광을 끈다
 		Material->SetSpecularStrength(0.0f);
 		Material->SetSpecularColor({0.0f, 0.0f, 0.0f, 1.0f});
 		Material->SetEmissiveColor({LavaEmissiveStrength, LavaEmissiveStrength, LavaEmissiveStrength, 1.0f});
