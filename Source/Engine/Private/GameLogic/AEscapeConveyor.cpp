@@ -40,6 +40,20 @@ namespace Engine {
 		ApplySurfaceUV();
 	}
 
+	void AEscapeConveyor::Tick(float DeltaTime) {
+		Engine::AActor::Tick(DeltaTime);
+
+		if (!mEnabled || mScrollSpeed == 0.0f || !std::isfinite(DeltaTime) || DeltaTime <= 0.0f) {
+			return;
+		}
+
+		// UV = 기본 UV * 배율 + 오프셋 이므로, 무늬를 +U(앞)로 보내려면 오프셋을 줄임. 무늬 한 장 길이로 나눠 UV 단위로 바꿈
+		mScrollOffset -= mScrollSpeed * DeltaTime / mPatternSize;
+		mScrollOffset -= std::floor(mScrollOffset);
+
+		ApplySurfaceUV();
+	}
+
 	void AEscapeConveyor::OnActorTransformChanged(const FTransform& PreviousTransform) {
 		(void)PreviousTransform;
 
@@ -122,6 +136,20 @@ namespace Engine {
 		return true;
 	}
 
+	float AEscapeConveyor::GetScrollSpeed() const {
+		return mScrollSpeed;
+	}
+
+	bool AEscapeConveyor::SetScrollSpeed(float Speed) {
+		if (!std::isfinite(Speed)) {
+			return false;
+		}
+
+		mScrollSpeed = Speed;
+
+		return true;
+	}
+
 	void AEscapeConveyor::ApplySurfaceUV() {
 		Engine::UStaticMeshComponent* Surface{GetSurface()};
 
@@ -133,7 +161,7 @@ namespace Engine {
 		const FVector& Scale{Surface->GetTransform().mScale};
 		const FVector2 UVScale{std::fabs(Scale.x) / mPatternSize, std::fabs(Scale.y) / mPatternSize};
 
-		Surface->SetUVTransform(UVScale, FVector2{}, this);
+		Surface->SetUVTransform(UVScale, FVector2{mScrollOffset, 0.0f}, this);
 	}
 
 	Engine::UStaticMeshComponent* AEscapeConveyor::GetSurface() const {
