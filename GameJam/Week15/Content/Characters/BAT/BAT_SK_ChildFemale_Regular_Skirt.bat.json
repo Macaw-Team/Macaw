@@ -1,0 +1,73 @@
+{
+    "Version": 1,
+    "MeshPath": "Characters/SK_ChildFemale_Regular_Skirt/SK_ChildFemale_Regular_Skirt.masset",
+    "SkeletonPath": "Characters/SK_ChildFemale_Regular_Skirt/SK_ChildFemale_Regular_Skirt_Skeleton.masset",
+    "BoneCount": 18,
+    "Width": 54,
+    "Height": 229,
+    "Clips": [
+        {
+            "Name": "Idle",
+            "AnimationPath": "Characters/SK_ChildFemale_Regular_Skirt/Animations/SK_ChildFemale_Regular_Skirt_Anim_Idle.masset",
+            "StartRow": 0,
+            "FrameCount": 120,
+            "FrameRate": 30.0,
+            "Looping": true,
+            "NativeSpeed": 0.0
+        },
+        {
+            "Name": "Walk",
+            "AnimationPath": "Characters/SK_ChildFemale_Regular_Skirt/Animations/SK_ChildFemale_Regular_Skirt_Anim_Walk.masset",
+            "StartRow": 120,
+            "FrameCount": 26,
+            "FrameRate": 30.0,
+            "Looping": true,
+            "NativeSpeed": 0.0
+        },
+        {
+            "Name": "Run",
+            "AnimationPath": "Characters/SK_ChildFemale_Regular_Skirt/Animations/ChildFemale_Anim_Run_Anim.masset",
+            "StartRow": 146,
+            "FrameCount": 18,
+            "FrameRate": 30.0,
+            "Looping": true,
+            "NativeSpeed": 0.0
+        },
+        {
+            "Name": "Jump_Start",
+            "AnimationPath": "Characters/SK_ChildFemale_Regular_Skirt/Animations/ChildFemale_Anim_Jump_Start_Anim.masset",
+            "StartRow": 164,
+            "FrameCount": 8,
+            "FrameRate": 30.0,
+            "Looping": true,
+            "NativeSpeed": 0.0
+        },
+        {
+            "Name": "Jump_Loop",
+            "AnimationPath": "Characters/SK_ChildFemale_Regular_Skirt/Animations/ChildFemale_Anim_Jump_Loop_Anim.masset",
+            "StartRow": 172,
+            "FrameCount": 24,
+            "FrameRate": 30.0,
+            "Looping": true,
+            "NativeSpeed": 0.0
+        },
+        {
+            "Name": "Jump_End",
+            "AnimationPath": "Characters/SK_ChildFemale_Regular_Skirt/Animations/ChildFemale_Anim_Jump_End_Anim.masset",
+            "StartRow": 196,
+            "FrameCount": 9,
+            "FrameRate": 30.0,
+            "Looping": true,
+            "NativeSpeed": 0.0
+        },
+        {
+            "Name": "Fall",
+            "AnimationPath": "Characters/SK_ChildFemale_Regular_Skirt/Animations/ChildFemale_Anim_Fall_Anim.masset",
+            "StartRow": 205,
+            "FrameCount": 24,
+            "FrameRate": 30.0,
+            "Looping": true,
+            "NativeSpeed": 0.0
+        }
+    ]
+}
