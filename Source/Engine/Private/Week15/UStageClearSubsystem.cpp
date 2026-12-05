@@ -23,6 +23,7 @@
 #include "Engine/Subsystem/UScreenTransitionSubsystem.h"
 #include "Engine/AHUD.h"
 #include "Engine/Week15/AMainMenuGameMode.h"
+#include "Engine/Week15/AStageTimer.h"
 #include "Engine/Week15/ULevelSelectOverlayWidget.h"
 #include "Engine/Week15/UStageClearBannerWidget.h"
 #include "Engine/Week15/Week15Levels.h"
@@ -64,7 +65,7 @@ namespace Engine {
 	void UStageClearSubsystem::Deinitialize() {
 		// 월드가 종료되며 액터를 정리하므로 참조만 비운다
 		mPhase = EPhase::Idle;
-		mCrowdArrivalHandled = false;
+		mClearConditionHandled = false;
 		mOrbitCamera = {};
 		mStageSelect = {};
 		mBanner = {};
@@ -88,8 +89,8 @@ namespace Engine {
 			}
 		}
 
-		if (mPhase == EPhase::Idle && !mCrowdArrivalHandled && HasCrowdArrived()) {
-			mCrowdArrivalHandled = StartStageClear();
+		if (mPhase == EPhase::Idle && !mClearConditionHandled && IsClearConditionMet()) {
+			mClearConditionHandled = StartStageClear();
 		}
 
 		switch (mPhase) {
@@ -159,6 +160,15 @@ namespace Engine {
 
 	bool UStageClearSubsystem::IsAwaitingContinue() const {
 		return mPhase == EPhase::WaitingForInput;
+	}
+
+	bool UStageClearSubsystem::IsClearConditionMet() const {
+		// 타이머가 있는 맵은 군중이 도착해도 끝나지 않고 제한 시간까지 계속한다
+		if (const Engine::AStageTimer* Timer{Engine::AStageTimer::FindInWorld(GetWorld())}) {
+			return Timer->IsExpired();
+		}
+
+		return HasCrowdArrived();
 	}
 
 	bool UStageClearSubsystem::HasCrowdArrived() const {

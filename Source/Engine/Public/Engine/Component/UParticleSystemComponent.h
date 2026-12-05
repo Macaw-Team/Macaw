@@ -61,6 +61,12 @@ namespace Engine {
         bool SetPreviewTemplate(Engine::UParticleSystem* Template);
 
         /**
+         * @brief 에셋 대신 코드에서 만든 템플릿을 씁니다. 템플릿 경로가 비어 있고 등록된 상태에서만 동작하며, 바꾸면 처음부터 다시 시작합니다.
+         * @details 템플릿은 호출자가 소유하며 이 컴포넌트보다 오래 살아야 합니다. 다시 등록되면 경로 기준으로 되돌아가므로 호출자가 다시 지정해야 합니다.
+         */
+        bool SetRuntimeTemplate(Engine::UParticleSystem* Template);
+
+        /**
          * @brief 로드한 템플릿이며 경로가 비었거나 로드에 실패하면 nullptr입니다.
          */
         Engine::UParticleSystem* GetTemplate() const;

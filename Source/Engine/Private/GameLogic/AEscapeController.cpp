@@ -106,22 +106,68 @@ namespace Engine {
 	FTransform AEscapeController::ResolveRespawnTransform() {
 		Engine::AEscapeGrid* Grid{ResolveGrid()};
 
+		if (Grid == nullptr) {
+			return mSpawnTransform;
+		}
+
 		// 최신 칸부터 보고, 그사이 명령이 놓이는 등 안전하지 않게 된 칸은 버림
-		while (Grid != nullptr && !mSafeCells.empty()) {
-			const FSafeCell Safe{mSafeCells.back()};
+		for (size_t Index{mSafeCells.size()}; Index > 0; --Index) {
+			const FSafeCell Safe{mSafeCells[Index - 1]};
 
 			if (!IsSafeCell(*Grid, Safe.mCell)) {
-				mSafeCells.pop_back();
+				mSafeCells.erase(mSafeCells.begin() + (Index - 1));
 				continue;
 			}
 
-			// 발 위치가 아니라 칸 중심. 가장자리에서 미끄러져 떨어졌어도 칸 한가운데로 돌아옴
-			const FVector Floor{Grid->GetCellCenter(Safe.mCell)};
+			const FTransform Candidate{MakeRespawnTransform(*Grid, Safe.mCell, Safe.mHeightAboveFloor, Safe.mYaw)};
 
-			return FTransform{FVector{Floor.x, Floor.y, Floor.z + Safe.mHeightAboveFloor + RespawnLift}, FQuat{FRotator{0.0f, Safe.mYaw, 0.0f}}, FVector{1.0f, 1.0f, 1.0f}};
+			// Respawn Z는 용암처럼 올라올 수 있다. 그보다 낮은 칸에서 부활하면 곧바로 다시 부활하게 된다
+			if (Candidate.mLocation.z > mRespawnZ) {
+				return Candidate;
+			}
 		}
 
-		return mSpawnTransform;
+		if (mSpawnTransform.mLocation.z > mRespawnZ) {
+			return mSpawnTransform;
+		}
+
+		return ResolveHighestRespawnTransform(*Grid);
+	}
+
+	FTransform AEscapeController::MakeRespawnTransform(const Engine::AEscapeGrid& Grid, const Engine::FEscapeCellIndex& Cell, float HeightAboveFloor, float Yaw) const {
+		// 발 위치가 아니라 칸 중심. 가장자리에서 미끄러져 떨어졌어도 칸 한가운데로 돌아옴
+		const FVector Floor{Grid.GetCellCenter(Cell)};
+
+		return FTransform{FVector{Floor.x, Floor.y, Floor.z + HeightAboveFloor + RespawnLift}, FQuat{FRotator{0.0f, Yaw, 0.0f}}, FVector{1.0f, 1.0f, 1.0f}};
+	}
+
+	FTransform AEscapeController::ResolveHighestRespawnTransform(const Engine::AEscapeGrid& Grid) const {
+		const Engine::ACharacter* Character{GetCharacter()};
+		const Engine::UCapsuleComponent* Capsule{Character != nullptr ? Character->GetCapsuleComponent() : nullptr};
+		const float HeightAboveFloor{Capsule != nullptr ? Capsule->GetScaledCapsuleHalfHeight().GetBase() : 0.0f};
+		const float Yaw{FRotator{mSpawnTransform.mRotation}.yaw};
+
+		FTransform Highest{mSpawnTransform};
+
+		for (Int32 Z{}; Z < Grid.GetGridDepth(); ++Z) {
+			for (Int32 Y{}; Y < Grid.GetGridHeight(); ++Y) {
+				for (Int32 X{}; X < Grid.GetGridWidth(); ++X) {
+					const Engine::FEscapeCellIndex Cell{X, Y, Z};
+
+					if (!IsSafeCell(Grid, Cell)) {
+						continue;
+					}
+
+					const FTransform Candidate{MakeRespawnTransform(Grid, Cell, HeightAboveFloor, Yaw)};
+
+					if (Candidate.mLocation.z > Highest.mLocation.z) {
+						Highest = Candidate;
+					}
+				}
+			}
+		}
+
+		return Highest;
 	}
 
 	void AEscapeController::RecordSafeCell() {

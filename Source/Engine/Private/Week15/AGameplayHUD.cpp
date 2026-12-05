@@ -18,6 +18,8 @@
 #include "Engine/Week15/UPauseMenuWidget.h"
 #include "Engine/Week15/UPickupHelpOverlayWidget.h"
 #include "Engine/Week15/UStageClearSubsystem.h"
+#include "Engine/Week15/AStageTimer.h"
+#include "Engine/Week15/UStageTimerWidget.h"
 
 namespace Engine {
 	namespace {
@@ -64,6 +66,12 @@ namespace Engine {
 			mFallDirection = CoreUObject::MakeObjectRef(FallDirection);
 		}
 
+		// 처음에는 숨겨 두고 레벨에 타이머가 있으면 띄운다
+		if (Engine::UStageTimerWidget* StageTimer{CreateAndAddWidget<Engine::UStageTimerWidget>()}) {
+			StageTimer->SetVisibility(Engine::ESlateVisibility::Collapsed);
+			mStageTimerWidget = CoreUObject::MakeObjectRef(StageTimer);
+		}
+
 		// 처음에는 숨겨 두고 루트 아이템을 주우면 띄운다
 		if (Engine::UPickupHelpOverlayWidget* PickupHelp{CreateAndAddWidget<Engine::UPickupHelpOverlayWidget>(PickupHelpZOrder)}) {
 			mPickupHelp = CoreUObject::MakeObjectRef(PickupHelp);
@@ -89,7 +97,39 @@ namespace Engine {
 		UpdateHelpHint();
 		UpdateCommandList();
 		UpdateCrowdCounter();
+		UpdateStageTimer();
 		HandlePauseInput();
+	}
+
+	void AGameplayHUD::UpdateStageTimer() {
+		Engine::UStageTimerWidget* Widget{mStageTimerWidget.Get()};
+
+		if (Widget == nullptr) {
+			return;
+		}
+
+		// 레벨의 액터가 모두 준비된 첫 Tick에 한 번만 찾는다
+		if (!mStageTimerSearched) {
+			mStageTimerSearched = true;
+
+			if (Engine::AStageTimer* Timer{Engine::AStageTimer::FindInWorld(GetWorld())}) {
+				mStageTimer = CoreUObject::MakeObjectRef(Timer);
+			}
+		}
+
+		const Engine::AStageTimer* Timer{mStageTimer.Get()};
+		const Engine::UStageClearSubsystem* StageClear{GetStageClear()};
+		const bool Visible{Timer != nullptr && (StageClear == nullptr || !StageClear->IsStageClearActive())};
+
+		if (Visible) {
+			Widget->SetRemainingSeconds(Timer->GetRemainingSeconds());
+		}
+
+		const Engine::ESlateVisibility Visibility{Visible ? Engine::ESlateVisibility::HitTestInvisible : Engine::ESlateVisibility::Collapsed};
+
+		if (Widget->GetVisibility() != Visibility) {
+			Widget->SetVisibility(Visibility);
+		}
 	}
 
 	void AGameplayHUD::ShowControlsHint(Uint32 KeyMask) {

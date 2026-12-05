@@ -26,6 +26,7 @@ namespace Engine {
 		void EndPlay() override;
 
 		// 현재 폰을 마지막으로 밟은 안전한 칸(없으면 시작 위치)으로 되돌리고 이동 속도를 초기화
+		// 용암처럼 Respawn Z가 올라와 잠긴 칸은 건너뜀. 최근 칸이 모두 잠기면 시작 위치, 시작 위치도 잠기면 가장 높은 안전한 칸으로 되돌림
 		bool RespawnPawn();
 
 		float GetRespawnZ() const;
@@ -43,6 +44,10 @@ namespace Engine {
 	private:
 		void CaptureSpawnIfPawnChanged();
 		FTransform ResolveRespawnTransform();
+		// 칸 중심 위로 HeightAboveFloor 만큼 띄운 부활 위치
+		FTransform MakeRespawnTransform(const Engine::AEscapeGrid& Grid, const Engine::FEscapeCellIndex& Cell, float HeightAboveFloor, float Yaw) const;
+		// 격자 전체에서 가장 높은 안전한 칸. 시작 위치보다 높은 칸이 없으면 시작 위치
+		FTransform ResolveHighestRespawnTransform(const Engine::AEscapeGrid& Grid) const;
 		// 폰이 안전한 칸 위에 서 있으면 그 칸을 기록
 		void RecordSafeCell();
 		bool IsSafeCell(const Engine::AEscapeGrid& Grid, const Engine::FEscapeCellIndex& Cell) const;

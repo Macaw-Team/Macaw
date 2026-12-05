@@ -13,6 +13,7 @@ namespace Engine::Week15 {
 		static const Core::TArray<FLevelInfo> Levels{
 			{"Maps/FlowTest0.masset", "FLOW TEST 0", PlaceholderThumbnail, PlaceholderUVRect},
 			{"Maps/FlowTest1.masset", "FLOW TEST 1", PlaceholderThumbnail, PlaceholderUVRect},
+			{"Maps/FlowTest2.masset", "FLOW TEST 2", PlaceholderThumbnail, PlaceholderUVRect},
 		};
 
 		return Levels;

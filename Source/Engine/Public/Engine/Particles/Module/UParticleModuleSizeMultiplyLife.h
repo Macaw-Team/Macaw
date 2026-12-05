@@ -34,6 +34,8 @@ namespace Engine {
 
         void BakeDistributions() override;
 
+        Engine::FVectorDistribution& GetLifeMultiplier();
+
     private:
         void Apply(Engine::FParticleEmitterInstance& Owner, Engine::FBaseParticle& Particle) const;
 
