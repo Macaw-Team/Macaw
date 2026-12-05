@@ -14,6 +14,7 @@
 #include "Engine/Component/UArrowComponent.h"
 #include "Engine/Crowd/UCrowdSubsystem.h"
 #include "Engine/GameLogic/AEscapeGrid.h"
+#include "Engine/GameLogic/AEscapeSwitch.h"
 #include "Engine/UWorld.h"
 
 #include <algorithm>
@@ -59,10 +60,42 @@ namespace Engine {
     void ACrowdSpawner::BeginPlay() {
         Engine::AActor::BeginPlay();
 
+        mReleasedBySwitch = false;
+
+        // 스위치를 기다리는 스포너는 스위치가 눌릴 때 만듭니다.
+        // 스위치가 이미 눌린 뒤에 이 스포너가 월드에 들어왔으면 바로 만듭니다.
+        if (!mWaitSwitchTag.empty()) {
+            if (Engine::AEscapeSwitch::IsTagPressed(GetWorld(), mWaitSwitchTag)) {
+                HandleSwitchPressed(mWaitSwitchTag);
+            }
+
+            return;
+        }
+
         // 이벤트로 만드는 스포너는 여기서 아무것도 하지 않습니다.
         if (mSpawnOnBeginPlay) {
             SpawnCrowd();
         }
+    }
+
+    bool ACrowdSpawner::HandleSwitchPressed(const Core::FString& SwitchTag) {
+        if (mWaitSwitchTag.empty() || mWaitSwitchTag != SwitchTag || mReleasedBySwitch) {
+            return false;
+        }
+
+        mReleasedBySwitch = true;
+
+        return SpawnCrowd();
+    }
+
+    const Core::FString& ACrowdSpawner::GetWaitSwitchTag() const {
+        return mWaitSwitchTag;
+    }
+
+    bool ACrowdSpawner::SetWaitSwitchTag(const Core::FString& Tag) {
+        mWaitSwitchTag = Tag;
+
+        return true;
     }
 
     bool ACrowdSpawner::SpawnCrowd() {

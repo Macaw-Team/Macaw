@@ -82,6 +82,9 @@ namespace Engine {
         /** @brief 지금 인원입니다. */
         Uint32 GetAgentCount() const;
 
+        /** @brief 격자 칸(X, Y, 층 Z)에 마지막으로 들어선 뒤 아직 그 칸에 있는 인원입니다. 떨어지는 사람과 지울 사람은 뺍니다. (스위치용) */
+        Uint32 CountAgentsInCell(Int32 X, Int32 Y, Int32 Z) const;
+
         /** @brief 통계입니다. */
         const Engine::FCrowdStats& GetStats() const;
 

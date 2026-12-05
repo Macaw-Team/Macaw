@@ -65,6 +65,9 @@ namespace Engine {
         /** @brief 지금 인원입니다. */
         Uint32 GetAgentCount() const;
 
+        /** @brief 격자 칸(X, Y, 층 Z) 위에 서 있는 인원입니다. 바닥 스위치(AEscapeSwitch) 판정에 씁니다. */
+        Uint32 CountAgentsInCell(Int32 CellX, Int32 CellY, Int32 CellZ) const;
+
         /** @brief 출구에 도착한 누적 인원입니다. */
         Uint32 GetArrivedCount() const;
 

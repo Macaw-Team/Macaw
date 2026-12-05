@@ -122,6 +122,10 @@ namespace Engine {
         return mSimulation->IsRunning();
     }
 
+    Uint32 UCrowdSubsystem::CountAgentsInCell(Int32 CellX, Int32 CellY, Int32 CellZ) const {
+        return mSimulation->CountAgentsInCell(CellX, CellY, CellZ);
+    }
+
     Uint32 UCrowdSubsystem::GetAgentCount() const {
         return mSimulation->GetAgentCount();
     }

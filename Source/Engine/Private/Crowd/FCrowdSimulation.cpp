@@ -219,6 +219,19 @@ namespace Engine {
         return mAgents.Num();
     }
 
+    Uint32 FCrowdSimulation::CountAgentsInCell(Int32 X, Int32 Y, Int32 Z) const {
+        Uint32 Count{};
+
+        for (Uint32 Index{}; Index < mAgents.Num(); ++Index) {
+            if (mAgents.mCellX[Index] == X && mAgents.mCellY[Index] == Y && mAgents.mCellZ[Index] == Z
+                && mAgents.mState[Index] != Engine::ECrowdAgentState::Fall && mAgents.mRemove[Index] == Engine::ECrowdRemoveReason::None) {
+                ++Count;
+            }
+        }
+
+        return Count;
+    }
+
     const Engine::FCrowdStats& FCrowdSimulation::GetStats() const {
         return mStats;
     }
