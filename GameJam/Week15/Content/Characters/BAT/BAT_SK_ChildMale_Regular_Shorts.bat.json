@@ -2,8 +2,8 @@
     "Version": 1,
     "MeshPath": "Characters/SK_ChildMale_Regular_Shorts/SK_ChildMale_Regular_Shorts.masset",
     "SkeletonPath": "Characters/SK_ChildMale_Regular_Shorts/SK_ChildMale_Regular_Shorts_Skeleton.masset",
-    "BoneCount": 18,
-    "Width": 54,
+    "BoneCount": 20,
+    "Width": 60,
     "Height": 229,
     "Clips": [
         {
