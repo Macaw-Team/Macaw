@@ -166,8 +166,10 @@ namespace Engine {
 
         const Uint32 BoneCount{static_cast<Uint32>(Skeleton->GetBones().size())};
 
-        if (BoneCount == 0 || Mesh->GetSkinMatrixCount() != BoneCount) {
-            Error = "Mesh skin matrix count (" + std::to_string(Mesh->GetSkinMatrixCount()) + ") does not match skeleton bone count (" + std::to_string(BoneCount) + ")";
+        // 스킨 행렬 수는 메시가 실제로 가리키는 가장 큰 본 번호 + 1이라서, 가중치를 받지 않는 끝 본(손끝·보조 본 등)이 있으면 본 수보다 작을 수 있습니다.
+        // 그건 정상입니다(런타임 UBatRenderSubsystem도 같은 기준). 메시가 스켈레톤에 없는 본을 가리킬 때만 잘못된 짝입니다.
+        if (BoneCount == 0 || Mesh->GetSkinMatrixCount() > BoneCount) {
+            Error = "Mesh uses " + std::to_string(Mesh->GetSkinMatrixCount()) + " skin matrices but the skeleton has only " + std::to_string(BoneCount) + " bones";
 
             return false;
         }
