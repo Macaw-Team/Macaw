@@ -16,6 +16,7 @@ namespace Engine {
 	// 맵 설정: 시퀀스 액터는 AutoPlay 켬 / RestoreOnFinish 끔, 군중 스포너는 SpawnOnBeginPlay를 끈다
 	// 바닥 스위치를 기다리지 않는 스포너를 모두 내보낸다
 	// 컷씬 중에는 조작과 게임 HUD를 막고(Esc 일시정지는 가능), Space·Enter·왼쪽 클릭 한 번으로 건너뛴다
+	// 컷씬이 끝나면(건너뛰어도) 잠시 뒤에 명령 배치 안내 창을 띄운다. 게임 실행당 한 번만 띄운다
 	UCLASS()
 	class AIntroCutsceneDirector final : public Engine::AActor {
 		GENERATED_BODY()
@@ -35,6 +36,8 @@ namespace Engine {
 			Playing,
 			// 플레이어 카메라로 넘어가는 중
 			Returning,
+			// 컷씬이 끝나고 명령 배치 안내를 띄우기를 기다리는 중
+			WaitingForHelp,
 			Finished
 		};
 
@@ -44,6 +47,8 @@ namespace Engine {
 		void PlaySound(const Core::FString& Path, float Volume) const;
 		void ReturnToPlayerCamera();
 		void FinishReturn();
+		// 기다린 시간이 지났으면 명령 배치 안내를 띄운다. 지금 띄울 수 없으면 다음 Tick에 다시 시도한다
+		void UpdatePlacementHelp(float DeltaTime);
 		void BeginCutscene();
 		void EndCutscene();
 		bool IsSkipPressed() const;
@@ -78,7 +83,12 @@ namespace Engine {
 		UPROPERTY(Edit, Serialize, Category = "Intro Cutscene")
 		Core::FString mSlamSoundPath{"Audio/Week15/IntroCutscene/door_slam.wav"};
 
+		// 컷씬이 끝난 뒤 명령 배치 안내를 띄우기까지의 시간(초)
+		UPROPERTY(Edit, Serialize, Category = "Intro Cutscene")
+		float mPlacementHelpDelaySeconds{1.0f};
+
 		CoreUObject::TObjectRef<Engine::ALevelSequenceActor> mSequenceActor{};
+		float mPlacementHelpWaited{};
 		Int32 mThudCount{};
 		EPhase mPhase{EPhase::Playing};
 		bool mCrowdSpawned{};

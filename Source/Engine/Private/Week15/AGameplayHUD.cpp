@@ -119,6 +119,19 @@ namespace Engine {
 		HandlePauseInput();
 	}
 
+	bool AGameplayHUD::OpenCommandPlacementHelp() {
+		const Engine::UPauseMenuWidget* PauseMenu{mPauseMenu.Get()};
+		const Engine::UStageClearSubsystem* StageClear{GetStageClear()};
+		Engine::UPickupHelpOverlayWidget* Help{mPickupHelp.Get()};
+
+		if (Help == nullptr || mCutsceneMode || IsScreenTransitioning() || (PauseMenu != nullptr && PauseMenu->IsOpen()) ||
+			(StageClear != nullptr && StageClear->IsStageClearActive())) {
+			return false;
+		}
+
+		return Help->OpenPlacementHelp();
+	}
+
 	void AGameplayHUD::SetCutsceneMode(bool Active) {
 		if (Active == mCutsceneMode) {
 			return;

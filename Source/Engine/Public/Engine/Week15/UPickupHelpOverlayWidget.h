@@ -5,6 +5,7 @@
 #include "Engine/EPlayerInputMode.h"
 #include "Engine/GameLogic/EEscapeCommand.h"
 #include "Engine/UI/UUserWidget.h"
+#include "Engine/Week15/ControlPrompts.h"
 
 #include <memory>
 
@@ -22,7 +23,8 @@ namespace Engine {
 	class UTextBlock;
 	class UWorld;
 
-	// 명령 루트 아이템을 주웠을 때 게임을 멈추고 띄우는 도움말 창. 제목과 설명은 아직 임시 글자다
+	// 명령 루트 아이템을 주웠을 때나 명령 배치를 안내할 때 게임을 멈추고 띄우는 도움말 창. 아이템 도움말의 제목과 설명은 아직 임시 글자다
+	// 명령 배치 안내는 좌클릭 + WASD 아이콘과 설명 세 줄을 보인다
 	// 데모가 있는 명령은 GIF를 반복 재생한다
 	// Open이 월드를 일시정지하고, 확인 버튼·Esc로 닫기 연출이 끝나면 일시정지를 푼다
 	// 모양과 등장·닫기 연출은 조작법 오버레이와 같다. 닫혀도 HUD에서 빠지지 않고 숨기만 한다
@@ -43,6 +45,9 @@ namespace Engine {
 		// 월드를 일시정지하고 주운 명령의 도움말을 등장 연출부터 보인다. 이미 떠 있으면 아무것도 하지 않는다
 		void Open(Engine::EEscapeCommand Command);
 
+		// 월드를 일시정지하고 명령 배치 안내를 등장 연출부터 보인다. 이미 떠 있거나 열지 못했으면 false
+		bool OpenPlacementHelp();
+
 		// 등장 연출부터 닫기 연출이 끝날 때까지 true
 		bool IsOpen() const;
 
@@ -55,6 +60,12 @@ namespace Engine {
 		};
 
 		void BuildWidgetTree();
+		void BuildPlacementItems();
+		// 월드를 일시정지하고 지금 정한 내용으로 창을 연다. 일시정지하지 못하면 false
+		bool BeginOpen();
+		// 지금 보일 내용(아이템 도움말·명령 배치 안내)에 맞춰 글자와 항목의 표시 여부를 정한다
+		void ApplyContent(Engine::EEscapeCommand Command);
+		float GetPanelHeight() const;
 
 		void UpdateAnimation(float DeltaTime);
 		// 데모 재생 시간을 진행시키고 보일 프레임을 정한다
@@ -92,6 +103,12 @@ namespace Engine {
 		Engine::UTextBlock* mBody{};
 		Engine::UButton* mConfirmButton{};
 		Engine::UTextBlock* mConfirmLabel{};
+
+		// 명령 배치 안내의 아이콘과 설명 줄
+		Engine::FControlPromptWidgets mPlacementIcons{};
+		Core::TArray<Engine::UTextBlock*> mPlacementLines{};
+		// 이번에 연 창이 명령 배치 안내인지
+		bool mPlacementHelp{};
 
 		// 확인 버튼의 호버 목표와 0~1 전환 진행값
 		bool mConfirmHoverTarget{};

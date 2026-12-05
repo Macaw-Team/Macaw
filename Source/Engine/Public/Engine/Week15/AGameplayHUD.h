@@ -42,6 +42,9 @@ namespace Engine {
 		// 이 레벨에서 숨기는 항목은 빠지며, 더해지는 항목이 없으면 아무것도 바꾸지 않는다
 		void ShowControlsHint(Uint32 KeyMask);
 
+		// 게임을 멈추고 명령 배치 안내 창을 띄운다. 일시정지 메뉴·다른 도움말·화면 전환·스테이지 클리어 중이면 false
+		bool OpenCommandPlacementHelp();
+
 		// 컷씬 중에는 지금 있는 위젯을 일시정지 메뉴만 남기고 숨기며 HUD 갱신을 멈춘다. 끄면 숨기기 전 상태로 되돌린다
 		// 켠 뒤에 추가한 위젯은 숨기지 않는다
 		void SetCutsceneMode(bool Active);

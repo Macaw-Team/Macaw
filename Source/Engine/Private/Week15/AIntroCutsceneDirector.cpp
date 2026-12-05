@@ -16,6 +16,7 @@
 #include "Engine/UCameraShakeModifier.h"
 #include "Engine/UWorld.h"
 #include "Engine/Week15/AGameplayHUD.h"
+#include "Engine/Week15/UTutorialRecordSubsystem.h"
 
 #include <limits>
 
@@ -63,6 +64,12 @@ namespace Engine {
 		Engine::AActor::Tick(DeltaTime);
 
 		if (mPhase == EPhase::Finished || GetWorld() == nullptr) {
+			return;
+		}
+
+		if (mPhase == EPhase::WaitingForHelp) {
+			UpdatePlacementHelp(DeltaTime);
+
 			return;
 		}
 
@@ -204,6 +211,43 @@ namespace Engine {
 		mPhase = EPhase::Returning;
 	}
 
+	void AIntroCutsceneDirector::UpdatePlacementHelp(float DeltaTime) {
+		const Engine::UGameInstance* GameInstance{GetWorld()->GetGameInstance()};
+		Engine::UTutorialRecordSubsystem* Record{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UTutorialRecordSubsystem>() : nullptr};
+
+		if (Record != nullptr && Record->IsCommandPlacementHelpShown()) {
+			mPhase = EPhase::Finished;
+
+			return;
+		}
+
+		mPlacementHelpWaited += DeltaTime;
+
+		if (mPlacementHelpWaited < mPlacementHelpDelaySeconds) {
+			return;
+		}
+
+		const Engine::APlayerController* Controller{GetWorld()->GetFirstPlayerController()};
+		auto* Hud{CoreUObject::Cast<Engine::AGameplayHUD>(Controller != nullptr ? Controller->GetHUD() : nullptr)};
+
+		// 게임 HUD가 없는 맵에는 띄울 곳이 없다
+		if (Hud == nullptr) {
+			mPhase = EPhase::Finished;
+
+			return;
+		}
+
+		if (!Hud->OpenCommandPlacementHelp()) {
+			return;
+		}
+
+		if (Record != nullptr) {
+			Record->MarkCommandPlacementHelpShown();
+		}
+
+		mPhase = EPhase::Finished;
+	}
+
 	void AIntroCutsceneDirector::BeginCutscene() {
 		if (mCutsceneActive) {
 			return;
@@ -287,7 +331,8 @@ namespace Engine {
 	}
 
 	void AIntroCutsceneDirector::FinishReturn() {
-		mPhase = EPhase::Finished;
+		mPhase = EPhase::WaitingForHelp;
+		mPlacementHelpWaited = 0.0f;
 		EndCutscene();
 
 		const Engine::APlayerController* Controller{GetWorld()->GetFirstPlayerController()};
