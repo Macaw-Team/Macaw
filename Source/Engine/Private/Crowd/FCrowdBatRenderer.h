@@ -23,11 +23,11 @@ namespace Engine {
         /**
          * @brief 이번 프레임의 사람 상태를 BAT 인스턴스로 올립니다.
          * @param[in] World 인스턴스를 올릴 월드입니다.
-         * @param[in] Agents 군중 데이터입니다.
+         * @param[in,out] Agents 군중 데이터입니다. 시뮬레이션 값은 읽기만 하고, 클립 고르기용 mSmoothSpeed만 갱신합니다.
          * @param[in] Settings 렌더 설정과 걷기 속도 기준입니다.
          * @param[in] DeltaTime 이번 프레임 시간(초)입니다. 멈춰 선 사람의 대기 동작에 씁니다.
          */
-        void Sync(Engine::UWorld& World, const Engine::FCrowdAgents& Agents, const Engine::FCrowdSettings& Settings, float DeltaTime);
+        void Sync(Engine::UWorld& World, Engine::FCrowdAgents& Agents, const Engine::FCrowdSettings& Settings, float DeltaTime);
 
         /**
          * @brief 올린 인스턴스를 모두 내립니다. 박스로 바꾸거나 군중이 끝날 때 부릅니다.

@@ -39,11 +39,24 @@ namespace Engine {
             {"Characters/SK_ChildFemale_Regular_Skirt/SK_ChildFemale_Regular_Skirt.masset", "Characters/BAT/BAT_SK_ChildFemale_Regular_Skirt.masset"},
         };
 
+        /** @brief 사람마다 기억하는 클립 종류입니다. FCrowdAgents::mClipKind에는 이 번호가 들어갑니다. */
+        enum class EClipKind : Uint8 {
+            Idle,
+            Walk,
+            Run,
+            JumpStart,
+            JumpLoop,
+            JumpEnd,
+            Fall
+        };
+
+        constexpr Uint8 NoKind{255};
+
         constexpr Uint32 VariantTableSize{static_cast<Uint32>(std::size(Variants))};
         constexpr float DegreesToRadians{3.14159265358979f / 180.0f};
     }
 
-    void FCrowdBatRenderer::Sync(Engine::UWorld& World, const Engine::FCrowdAgents& Agents, const Engine::FCrowdSettings& Settings, float DeltaTime) {
+    void FCrowdBatRenderer::Sync(Engine::UWorld& World, Engine::FCrowdAgents& Agents, const Engine::FCrowdSettings& Settings, float DeltaTime) {
         auto* Subsystem{World.GetSubsystem<Engine::UBatRenderSubsystem>()};
 
         if (Subsystem == nullptr) {
@@ -102,6 +115,9 @@ namespace Engine {
         const float Gravity{std::max(Settings.mGravity, 0.1f)};
         // 한 번 재생하는 클립은 마지막 키에서 멈추도록 한 프레임(30fps) 모자란 곳까지만 보냅니다.
         constexpr float OneFrame{1.0f / 30.0f};
+        const float BlendTime{std::max(Settings.mBatBlendTime, 0.0f)};
+        const float SmoothTime{std::max(Settings.mBatSpeedSmoothing, 0.0f)};
+        const float SmoothBlend{SmoothTime > 0.0001f ? 1.0f - std::exp(-DeltaTime / SmoothTime) : 1.0f};
 
         for (Uint32 Index{}; Index < Agents.Num(); ++Index) {
             // 표식이 붙은 사람(VIP)은 그 액터가 자기 모델로 그립니다.
@@ -118,43 +134,91 @@ namespace Engine {
 
             const Engine::ECrowdAgentState State{Agents.mState[Index]};
             const float Speed{std::sqrt(Agents.mVelX[Index] * Agents.mVelX[Index] + Agents.mVelY[Index] * Agents.mVelY[Index])};
-            const float Ratio{Speed / std::max(Agents.mWalkSpeed[Index], 0.01f)};
-            Int32 Clip{-1};
-            float Seconds{};
+            // 병목에서는 속도가 프레임마다 요동치므로 속도 비율을 시간으로 부드럽게 한 값으로 클립을 고릅니다(시간 상수 mBatSpeedSmoothing).
+            // 그래도 문턱을 넘나드는 순간만 전환되고, 한 프레임짜리 요동에는 반응하지 않습니다.
+            const float Instant{Speed / std::max(Agents.mWalkSpeed[Index], 0.01f)};
+            Agents.mSmoothSpeed[Index] += (Instant - Agents.mSmoothSpeed[Index]) * SmoothBlend;
+            const float Ratio{Agents.mSmoothSpeed[Index]};
+            // 클립 종류를 먼저 고르고, 종류마다 (클립 번호, 클립 시간)을 계산합니다. 전환 중에는 이전 종류도 같은 방식으로 계속 재생합니다.
+            const float Elapsed{Agents.mJumpTime[Index]};
+            const float Vz{Agents.mVelZ[Index]};
+            const float AirHeight{Agents.mPosZ[Index] - Agents.mJumpLandZ[Index]};
+            const float ToLand{(Vz + std::sqrt(std::max(Vz * Vz + 2.0f * Gravity * AirHeight, 0.0f))) / Gravity};
 
-
-            if (State == Engine::ECrowdAgentState::Jump && Batch.mJumpLoop >= 0) {
-                // 점프: 시작 → 반복 → (착지 직전) 끝. 끝 클립은 땅에 닿는 순간에 끝나도록 남은 시간으로 위치를 맞춥니다.
-                const float Vz{Agents.mVelZ[Index]};
-                const float Height{Agents.mPosZ[Index] - Agents.mJumpLandZ[Index]};
-                const float ToLand{(Vz + std::sqrt(std::max(Vz * Vz + 2.0f * Gravity * Height, 0.0f))) / Gravity};
-                const float Elapsed{Agents.mJumpTime[Index]};
-
-                if (Batch.mJumpEnd >= 0 && ToLand < Batch.mJumpEndDuration) {
-                    Clip = Batch.mJumpEnd;
-                    Seconds = std::min(Batch.mJumpEndDuration - ToLand, Batch.mJumpEndDuration - OneFrame);
-                } else if (Batch.mJumpStart >= 0 && Elapsed < Batch.mJumpStartDuration) {
+            const auto Evaluate{[&](EClipKind Kind, Int32& Clip, float& Seconds) {
+                switch (Kind) {
+                case EClipKind::Idle:
+                    // 서 있는 동안은 애니메이션 시간이 멈추므로 흐르는 시간에 사람별 시작 시점을 더해 박자를 흩뜨립니다.
+                    Clip = Batch.mIdle;
+                    Seconds = static_cast<float>(mTime) + Agents.mAnimTime[Index];
+                    break;
+                case EClipKind::Run:
+                    Clip = Batch.mRun;
+                    Seconds = Agents.mAnimTime[Index] * RunScale;
+                    break;
+                case EClipKind::JumpStart:
                     Clip = Batch.mJumpStart;
                     Seconds = std::min(Elapsed, Batch.mJumpStartDuration - OneFrame);
-                } else {
+                    break;
+                case EClipKind::JumpLoop:
                     Clip = Batch.mJumpLoop;
                     Seconds = Elapsed - (Batch.mJumpStart >= 0 ? Batch.mJumpStartDuration : 0.0f);
+                    break;
+                case EClipKind::JumpEnd:
+                    // 끝 클립은 땅에 닿는 순간에 끝나도록 착지까지 남은 시간으로 위치를 맞춥니다.
+                    Clip = Batch.mJumpEnd;
+                    Seconds = std::min(Batch.mJumpEndDuration - ToLand, Batch.mJumpEndDuration - OneFrame);
+                    break;
+                case EClipKind::Fall:
+                    // 낙하는 반복 클립이라 흐르는 시간에 사람별 시작 시점을 더해 박자를 흩뜨립니다.
+                    Clip = Batch.mFall;
+                    Seconds = static_cast<float>(mTime) + Agents.mAnimTime[Index];
+                    break;
+                default:
+                    Clip = Batch.mWalk;
+                    Seconds = Agents.mAnimTime[Index] * ClipScale;
+                    break;
+                }
+            }};
+
+            EClipKind Kind{EClipKind::Walk};
+
+            if (State == Engine::ECrowdAgentState::Jump && Batch.mJumpLoop >= 0) {
+                // 점프: 시작 → 반복 → (착지 직전) 끝.
+                if (Batch.mJumpEnd >= 0 && ToLand < Batch.mJumpEndDuration) {
+                    Kind = EClipKind::JumpEnd;
+                } else if (Batch.mJumpStart >= 0 && Elapsed < Batch.mJumpStartDuration) {
+                    Kind = EClipKind::JumpStart;
+                } else {
+                    Kind = EClipKind::JumpLoop;
                 }
             } else if (State == Engine::ECrowdAgentState::Fall && Batch.mFall >= 0) {
-                // 낙하는 반복 클립이라 흐르는 시간에 사람별 시작 시점을 더해 박자를 흩뜨립니다.
-                Clip = Batch.mFall;
-                Seconds = static_cast<float>(mTime) + Agents.mAnimTime[Index];
-            } else if ((State == Engine::ECrowdAgentState::Blocked || Ratio < Settings.mBatIdleSpeedRatio) && Batch.mIdle >= 0) {
-                // 서 있는 동안은 애니메이션 시간이 멈추므로 흐르는 시간에 사람별 시작 시점을 더해 박자를 흩뜨립니다.
-                Clip = Batch.mIdle;
-                Seconds = static_cast<float>(mTime) + Agents.mAnimTime[Index];
+                Kind = EClipKind::Fall;
+            } else if (Ratio < Settings.mBatIdleSpeedRatio && Batch.mIdle >= 0) {
+                // 서 있는 동작은 정말 멈췄을 때만 씁니다. 막힘 상태(Blocked)만으로는 쓰지 않아, 병목에서 멈췄다 걷기를 반복하지 않습니다.
+                Kind = EClipKind::Idle;
             } else if (Ratio >= Settings.mBatRunSpeedRatio && Batch.mRun >= 0) {
-                Clip = Batch.mRun;
-                Seconds = Agents.mAnimTime[Index] * RunScale;
-            } else {
-                Clip = Batch.mWalk;
-                Seconds = Agents.mAnimTime[Index] * ClipScale;
+                Kind = EClipKind::Run;
             }
+
+            // 종류가 바뀌면 이전 종류를 기억하고 mBlendTime 동안 섞습니다. 처음 그리는 사람은 섞지 않습니다.
+            const Uint8 KindCode{static_cast<Uint8>(Kind)};
+
+            if (Agents.mClipKind[Index] != KindCode) {
+                Agents.mPrevKind[Index] = (Agents.mClipKind[Index] != NoKind && BlendTime > 0.0f) ? Agents.mClipKind[Index] : NoKind;
+                Agents.mBlend[Index] = 0.0f;
+                Agents.mClipKind[Index] = KindCode;
+            } else if (Agents.mPrevKind[Index] != NoKind) {
+                Agents.mBlend[Index] += DeltaTime / std::max(BlendTime, 0.0001f);
+
+                if (Agents.mBlend[Index] >= 1.0f) {
+                    Agents.mPrevKind[Index] = NoKind;
+                }
+            }
+
+            Int32 Clip{-1};
+            float Seconds{};
+            Evaluate(Kind, Clip, Seconds);
 
             if (Clip < 0) {
                 continue;
@@ -164,9 +228,21 @@ namespace Engine {
             const FMatrix World4{FTransform{Location, FQuat{UpAxis, Agents.mYaw[Index] + YawOffset}, FVector{1.0f, 1.0f, 1.0f}}.ToMatrix()};
             Engine::FBatInstance Instance{};
 
-            if (Subsystem->MakeInstance(Batch.mBatch, World4, Clip, Seconds, Instance)) {
-                Instances[Variant].push_back(Instance);
+            if (!Subsystem->MakeInstance(Batch.mBatch, World4, Clip, Seconds, Instance)) {
+                continue;
             }
+
+            if (Agents.mPrevKind[Index] != NoKind) {
+                Int32 PrevClip{-1};
+                float PrevSeconds{};
+                Evaluate(static_cast<EClipKind>(Agents.mPrevKind[Index]), PrevClip, PrevSeconds);
+
+                // 부드럽게 넘어가도록 가중치를 smoothstep으로 줄입니다(1 → 0).
+                const float T{std::clamp(Agents.mBlend[Index], 0.0f, 1.0f)};
+                Subsystem->SetBlendFrom(Batch.mBatch, PrevClip, PrevSeconds, 1.0f - T * T * (3.0f - 2.0f * T), Instance);
+            }
+
+            Instances[Variant].push_back(Instance);
         }
 
         Uint32 Total{};
