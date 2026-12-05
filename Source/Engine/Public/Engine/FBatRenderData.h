@@ -48,6 +48,26 @@ namespace Engine {
         float mFrac{};
 
         /**
+         * @brief 크로스페이드 중인 이전 클립의 앞쪽 BAT 텍스처 행입니다. mBlend가 0이면 쓰지 않습니다.
+         */
+        Uint32 mPrevRowA{};
+
+        /**
+         * @brief 크로스페이드 중인 이전 클립의 뒤쪽 BAT 텍스처 행입니다.
+         */
+        Uint32 mPrevRowB{};
+
+        /**
+         * @brief 이전 클립의 두 행 사이 보간 비율(0..1)입니다.
+         */
+        float mPrevFrac{};
+
+        /**
+         * @brief 이전 클립이 포즈에 섞이는 비중(0..1)입니다. 0이면 현재 클립만 그리고 셰이더가 이전 클립의 텍셀을 읽지 않습니다.
+         */
+        float mBlend{};
+
+        /**
          * @brief 타들어 간 정도(0..1)입니다. 0이면 원래 색이고, 셰이더가 주황→빨강→검정으로 물들입니다. 용암에 빠진 군중이 씁니다.
          */
         float mBurn{};

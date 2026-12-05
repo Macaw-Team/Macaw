@@ -21,7 +21,7 @@ float3 BurnTint(float Burn) {
 }
 
 FPixelInput VertexMain(FMeshVertexInput Input) {
-    SkinVertexBat(Input.mPosition, Input.mNormal, Input.mTangent, Input.mBoneIndices, Input.mBoneWeights, Input.mBat);
+    SkinVertexBat(Input.mPosition, Input.mNormal, Input.mTangent, Input.mBoneIndices, Input.mBoneWeights, Input.mBat, Input.mBatPrev);
 
     FPixelInput Output = BuildPixelInput(Input);
 

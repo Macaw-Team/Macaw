@@ -51,6 +51,10 @@ namespace Engine {
         Core::TArray<float> mSpeedScale{};  ///< 앞이 막힌 정도에 따른 속도 비율 (1 = 자유, 0 = 막힘)
         Core::TArray<float> mTurnPoint{};   ///< 대기 중인 회전을 실행할 지점 (옛 방향 축 위의 월드 좌표)
         Core::TArray<float> mAnimTime{};    ///< 애니메이션 클립 시간
+        Core::TArray<Uint8> mClipKind{};    ///< 지금 그리는 클립 종류(FCrowdBatRenderer의 EClipKind). 255는 아직 정하지 않음
+        Core::TArray<Uint8> mPrevKind{};    ///< 크로스페이드 중인 이전 클립 종류. 255면 섞지 않음
+        Core::TArray<float> mBlend{};       ///< 이전 클립에서 현재 클립으로 넘어간 진행(0..1). 1이면 끝
+        Core::TArray<float> mSmoothSpeed{}; ///< 걷기 속도 대비 현재 속도 비율을 시간으로 부드럽게 한 값. 클립(Idle/Walk/Run) 고르기에만 씁니다(FCrowdBatRenderer가 갱신)
         Core::TArray<Int32> mCellX{};       ///< 마지막으로 들어선 칸 X
         Core::TArray<Int32> mCellY{};       ///< 마지막으로 들어선 칸 Y
         Core::TArray<Int32> mCellZ{};       ///< 마지막으로 들어선 칸 층
@@ -79,7 +83,7 @@ namespace Engine {
             Function(mVelX); Function(mVelY); Function(mVelZ);
             Function(mForceX); Function(mForceY); Function(mPlayerPushed);
             Function(mKnockX); Function(mKnockY); Function(mKnockTime); Function(mLandTime); Function(mBurnTime);
-            Function(mYaw); Function(mWalkSpeed); Function(mTurnRate); Function(mSpeedScale); Function(mTurnPoint); Function(mAnimTime);
+            Function(mYaw); Function(mWalkSpeed); Function(mTurnRate); Function(mSpeedScale); Function(mTurnPoint); Function(mAnimTime); Function(mSmoothSpeed); Function(mClipKind); Function(mPrevKind); Function(mBlend);
             Function(mCellX); Function(mCellY); Function(mCellZ);
             Function(mHeading); Function(mPendingHeading); Function(mHasPendingTurn);
             Function(mJumpPoint); Function(mJumpLandZ); Function(mJumpIsHigh); Function(mHasPendingJump); Function(mJumpTime);
@@ -111,6 +115,10 @@ namespace Engine {
             mSpeedScale.push_back(1.0f);
             mTurnPoint.push_back(0.0f);
             mAnimTime.push_back(AnimTime);
+            mSmoothSpeed.push_back(1.0f);
+            mClipKind.push_back(255);
+            mPrevKind.push_back(255);
+            mBlend.push_back(1.0f);
             mCellX.push_back(NoCell); mCellY.push_back(NoCell); mCellZ.push_back(NoCell);
             mHeading.push_back(Heading);
             mPendingHeading.push_back(Heading);

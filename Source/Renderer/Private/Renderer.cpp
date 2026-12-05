@@ -2263,7 +2263,7 @@ namespace Renderer {
                     Instances.push_back({{Particle->mWorld, Particle->mWorldInverse}, Particle->mColor});
                 } else if (const Engine::FBatInstance* Bat{Command.mBatInstance}) {
                     // 행 번호는 float로 보내며 2^24 미만에서 정확합니다. 셰이더가 정수로 되돌려 Load합니다. 네 번째 값은 타들어 간 정도입니다.
-                    Instances.push_back({{Bat->mWorld, Bat->mWorldInverse}, {1.0f, 1.0f, 1.0f, 1.0f}, {static_cast<float>(Bat->mRowA), static_cast<float>(Bat->mRowB), Bat->mFrac, Bat->mBurn}});
+                    Instances.push_back({{Bat->mWorld, Bat->mWorldInverse}, {1.0f, 1.0f, 1.0f, 1.0f}, {static_cast<float>(Bat->mRowA), static_cast<float>(Bat->mRowB), Bat->mFrac, Bat->mBurn}, {static_cast<float>(Bat->mPrevRowA), static_cast<float>(Bat->mPrevRowB), Bat->mPrevFrac, Bat->mBlend}});
                 } else {
                     Instances.push_back({Command.mPrimitive->mObjectConstants});
                 }

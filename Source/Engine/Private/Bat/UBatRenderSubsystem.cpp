@@ -206,6 +206,38 @@ namespace Engine {
         return true;
     }
 
+    bool UBatRenderSubsystem::SetBlendFrom(Index_t Batch, Int32 Clip, float Seconds, float Weight, Engine::FBatInstance& Instance) const {
+        if (Batch >= mBatches.size() || Clip < 0 || static_cast<Index_t>(Clip) >= mBatches[Batch]->mClips.size() || Weight <= 0.0f) {
+            return false;
+        }
+
+        const Engine::FBatClip& ClipData{mBatches[Batch]->mClips[Clip]};
+
+        if (ClipData.mFrameCount == 0) {
+            return false;
+        }
+
+        // MakeInstance와 같은 규칙으로 행과 보간 비율을 구합니다.
+        const float Frames{static_cast<float>(ClipData.mFrameCount)};
+        float Position{std::max(Seconds, 0.0f) * ClipData.mFrameRate};
+
+        if (ClipData.mLooping) {
+            Position = std::fmod(Position, Frames);
+        } else {
+            Position = std::min(Position, Frames - 1.0f);
+        }
+
+        const Uint32 Base{static_cast<Uint32>(Position)};
+        const Uint32 Next{ClipData.mLooping ? (Base + 1) % ClipData.mFrameCount : std::min(Base + 1, ClipData.mFrameCount - 1)};
+
+        Instance.mPrevRowA = ClipData.mStartRow + Base;
+        Instance.mPrevRowB = ClipData.mStartRow + Next;
+        Instance.mPrevFrac = Position - static_cast<float>(Base);
+        Instance.mBlend = std::min(Weight, 1.0f);
+
+        return true;
+    }
+
     void UBatRenderSubsystem::SetInstances(Index_t Batch, Core::TArray<Engine::FBatInstance> Instances) {
         Engine::UWorld* World{GetWorld()};
         Engine::FSceneInterface* Scene{World != nullptr ? World->GetScene() : nullptr};

@@ -273,7 +273,15 @@ namespace Engine {
 
         // 사람 자신의 걷기 속도 대비 현재 속도가 이 비율 미만이면 서 있는 동작을 씁니다. 그 사이는 걷기입니다
         UPROPERTY(Edit, Serialize, Category = "Crowd Render")
-        float mBatIdleSpeedRatio{0.15f};
+        float mBatIdleSpeedRatio{0.08f};
+
+        // 클립(서기/걷기/달리기)을 고르는 속도 비율을 이 시간(초)으로 부드럽게 합니다. 0이면 매 프레임 순간 속도를 씁니다. 병목에서 클립이 번갈아 바뀌는 것을 줄입니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Render")
+        float mBatSpeedSmoothing{0.25f};
+
+        // 클립이 바뀔 때 이전 클립에서 새 클립으로 포즈를 섞는 시간(초)입니다. 0이면 섞지 않고 바로 바꿉니다. 전환 중인 사람만 BAT 텍셀을 두 배 읽습니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Render")
+        float mBatBlendTime{0.2f};
 
         // 캐릭터가 바라보는 방향을 진행 방향에 맞추는 보정 각도(도). 메시의 앞쪽 축이 +X가 아니면 맞춥니다
         UPROPERTY(Edit, Serialize, Category = "Crowd Render")
