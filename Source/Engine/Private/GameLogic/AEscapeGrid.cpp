@@ -15,6 +15,7 @@
 #include "Engine/FWorldHit.h"
 #include "Engine/MeshPicking.h"
 #include "Engine/GameLogic/AEscapeConveyor.h"
+#include "Engine/GameLogic/AEscapeRecruit.h"
 #include "Engine/GameLogic/UEscapeGridDebugComponent.h"
 #include "Engine/ULevel.h"
 #include "Engine/UWorld.h"
@@ -245,7 +246,7 @@ namespace Engine {
 			return;
 		}
 
-		// 지형 프리미티브를 모음. 캐릭터(폰), 트리거 셰이프(체크포인트, 레벨 전환 볼륨 등), 격자 자신(화살표 파티클)은 건너뜀
+		// 지형 프리미티브를 모음. 캐릭터(폰), 합류 인원(서 있는 사람 모델), 트리거 셰이프(체크포인트, 레벨 전환 볼륨 등), 격자 자신(화살표 파티클)은 건너뜀
 		Core::TArray<FScanPrimitive> Primitives{};
 
 		for (const Engine::ULevel* Level : World->GetActiveLevels()) {
@@ -254,7 +255,8 @@ namespace Engine {
 			}
 
 			for (const auto& Actor : Level->GetActors()) {
-				if (Actor == nullptr || Actor->IsPendingDestroy() || Actor.get() == this || CoreUObject::Cast<Engine::APawn>(Actor.get()) != nullptr) {
+				if (Actor == nullptr || Actor->IsPendingDestroy() || Actor.get() == this || CoreUObject::Cast<Engine::APawn>(Actor.get()) != nullptr
+					|| CoreUObject::Cast<Engine::AEscapeRecruit>(Actor.get()) != nullptr) {
 					continue;
 				}
 

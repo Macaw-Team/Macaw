@@ -14,12 +14,15 @@
 #include "Engine/Week15/UCommandSelectorWidget.h"
 #include "Engine/Week15/UControlsBarWidget.h"
 #include "Engine/Week15/UCrowdCounterWidget.h"
+#include "Engine/Week15/UFallDirectionWidget.h"
 #include "Engine/Week15/UPauseMenuWidget.h"
 #include "Engine/Week15/UPickupHelpOverlayWidget.h"
 #include "Engine/Week15/UStageClearSubsystem.h"
 
 namespace Engine {
 	namespace {
+		// 추락 방향 표시는 화면 가장자리를 붉게 덮으므로 다른 인게임 위젯 아래에 둔다
+		constexpr Int32 FallDirectionZOrder{-100};
 		// 루트 아이템 도움말 창은 클리어 배너(900) 위, 일시정지 메뉴 아래에 둔다
 		constexpr Int32 PickupHelpZOrder{1050};
 		// 명령 전환 안내를 띄운 뒤 Q나 E를 누르고 나서 내리기까지의 시간(초)
@@ -55,6 +58,10 @@ namespace Engine {
 
 		if (Engine::UCrowdCounterWidget* CrowdCounter{CreateAndAddWidget<Engine::UCrowdCounterWidget>()}) {
 			mCrowdCounter = CoreUObject::MakeObjectRef(CrowdCounter);
+		}
+
+		if (Engine::UFallDirectionWidget* FallDirection{CreateAndAddWidget<Engine::UFallDirectionWidget>(FallDirectionZOrder)}) {
+			mFallDirection = CoreUObject::MakeObjectRef(FallDirection);
 		}
 
 		// 처음에는 숨겨 두고 루트 아이템을 주우면 띄운다
@@ -339,17 +346,21 @@ namespace Engine {
 
 	void AGameplayHUD::UpdateCrowdCounter() {
 		Engine::UCrowdCounterWidget* CrowdCounter{mCrowdCounter.Get()};
+		Engine::UFallDirectionWidget* FallDirection{mFallDirection.Get()};
 		const Engine::UPauseMenuWidget* PauseMenu{mPauseMenu.Get()};
 		const Engine::UStageClearSubsystem* StageClear{GetStageClear()};
 
-		if (CrowdCounter == nullptr) {
-			return;
-		}
-
 		const bool StageClearActive{StageClear != nullptr && StageClear->IsStageClearActive()};
 		const bool LevelSelectOpen{PauseMenu != nullptr && PauseMenu->IsLevelSelectOpen()};
+		const bool ShouldShow{!StageClearActive && !LevelSelectOpen};
 
-		CrowdCounter->SetShouldShow(!StageClearActive && !LevelSelectOpen);
+		if (CrowdCounter != nullptr) {
+			CrowdCounter->SetShouldShow(ShouldShow);
+		}
+
+		if (FallDirection != nullptr) {
+			FallDirection->SetShouldShow(ShouldShow);
+		}
 	}
 
 	void AGameplayHUD::UpdateLevelSelectPrompt() {

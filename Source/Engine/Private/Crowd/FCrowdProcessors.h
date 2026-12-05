@@ -10,6 +10,7 @@
 #include "Crowd/FCrowdNeighborGrid.h"
 #include "Engine/Crowd/FCrowdSettings.h"
 #include "Engine/Crowd/ICrowdGround.h"
+#include "Core/Math/FVector.h"
 
 #include <random>
 
@@ -21,6 +22,7 @@ namespace Engine {
     struct FCrowdStats {
         Uint32 mArrived{};  ///< 출구에 도착한 누적 인원
         Uint32 mFell{};     ///< 떨어진 누적 인원
+        Core::TArray<FVector> mFallStarts{}; ///< 이번 Tick에 떨어지기 시작한 사람의 위치. 매 Tick 처음에 비웁니다 (HUD의 추락 방향 표시용)
     };
 
     /**
@@ -53,6 +55,7 @@ namespace Engine {
         Core::TArray<Engine::FCrowdCell>& mChangedCells;       ///< 지난 Tick 뒤로 칸 정보(명령)가 바뀐 칸. State 단계가 처리하고 비웁니다
         float* mSpawnCarry{};                                  ///< 생성 요청이 지난 프레임에서 넘겨받은 소수점 인원. Spawn 단계만 씁니다 (없으면 nullptr)
         const Core::TArray<Engine::FCrowdObstacle>* mObstacles{}; ///< 플레이어 같은 움직이는 장애물. Avoidance·ApplyMovement가 씁니다 (없으면 nullptr)
+        Uint32 mSpawnTag{};                                    ///< 새로 만든 사람에게 붙일 표식(FCrowdAgents::mTag). Spawn 단계만 씁니다
     };
 
     /**

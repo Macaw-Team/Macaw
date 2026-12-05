@@ -2,6 +2,7 @@
 #include "Asset/UTexture2D.h"
 #include "CoreUObject/Reflection/Cast.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace Engine {
@@ -84,6 +85,48 @@ namespace Engine {
 		return true;
 	}
 
+	float UImage::GetRenderAngle() const {
+		return mRenderAngle;
+	}
+
+	bool UImage::SetRenderAngle(float Degrees) {
+		if (!std::isfinite(Degrees)) {
+			return false;
+		}
+
+		mRenderAngle = Degrees;
+
+		return true;
+	}
+
+	Engine::EWidgetGradientType UImage::GetGradientType() const {
+		return mGradientType;
+	}
+
+	const FVector4& UImage::GetGradientColor() const {
+		return mGradientColor;
+	}
+
+	float UImage::GetGradientStart() const {
+		return mGradientStart;
+	}
+
+	bool UImage::SetGradient(Engine::EWidgetGradientType Type, const FVector4& EndColor, float Start) {
+		if (!EndColor.IsFinite() || !std::isfinite(Start)) {
+			return false;
+		}
+
+		mGradientType = Type;
+		mGradientColor = EndColor;
+		mGradientStart = std::clamp(Start, 0.0f, 1.0f);
+
+		return true;
+	}
+
+	void UImage::ClearGradient() {
+		mGradientType = Engine::EWidgetGradientType::None;
+	}
+
 	void UImage::CollectDrawCommands(const Engine::FWidgetRect& AllocatedRect, float EffectiveOpacity, Int32 BaseZOrder, Engine::FWidgetDrawList& OutDrawList) const {
 		if (!IsRendered()) {
 			return;
@@ -96,8 +139,12 @@ namespace Engine {
 		Style.mCornerRadius = mCornerRadius;
 		Style.mOutlineThickness = mOutlineThickness;
 		Style.mOutlineColor = {mOutlineColor.x, mOutlineColor.y, mOutlineColor.z, mOutlineColor.w * Opacity};
+		Style.mRotation = mRenderAngle * 0.017453292f;
+		Style.mGradientType = mGradientType;
+		Style.mGradientColor = {mGradientColor.x, mGradientColor.y, mGradientColor.z, mGradientColor.w * Opacity};
+		Style.mGradientStart = mGradientStart;
 
-		if (FinalAlpha <= 0.0001f && !Style.HasVisibleOutline()) {
+		if (FinalAlpha <= 0.0001f && !Style.HasVisibleOutline() && !Style.HasVisibleGradient()) {
 			return;
 		}
 

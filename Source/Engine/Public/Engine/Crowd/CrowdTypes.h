@@ -85,6 +85,18 @@ namespace Engine {
     };
 
     /**
+     * @brief 표식이 붙은 사람(VIP 합류 인원) 한 명의 지금 모습입니다. 그 사람을 따로 그리는 액터가 매 프레임 읽습니다.
+     */
+    struct FCrowdAgentSnapshot {
+        float mX{};                                                  ///< 발 위치 X
+        float mY{};                                                  ///< 발 위치 Y
+        float mZ{};                                                  ///< 발 위치 Z
+        float mYaw{};                                                ///< 바라보는 방향(라디안). +X에서 +Y로 도는 방향이 양수
+        float mSpeed{};                                              ///< 지금 수평 속도(m/s)
+        Engine::ECrowdAgentState mState{Engine::ECrowdAgentState::Walk}; ///< 상태
+    };
+
+    /**
      * @brief 진행 방향 계산을 묶습니다.
      */
     namespace CrowdHeading {

@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <string>
 #include <utility>
@@ -30,7 +31,7 @@ namespace Engine {
 
     FCrowdSimulation::~FCrowdSimulation() = default;
 
-    bool FCrowdSimulation::AddSpawn(const FVector& SpawnLocation, float SpawnRadius, Uint32 Count, Engine::ECrowdHeading Heading, Core::FString& Message) {
+    bool FCrowdSimulation::AddSpawn(const FVector& SpawnLocation, float SpawnRadius, Uint32 Count, Engine::ECrowdHeading Heading, Core::FString& Message, Uint32 Tag) {
         // 군중이 없으면 만듭니다. 생성 위치는 요청마다 따로 들고 있으므로 칸 창구에는 넘기지 않습니다.
         if (mGround == nullptr) {
             mGround = std::make_unique<Engine::FCrowdEscapeGround>(FVector{}, 0.0f);
@@ -41,6 +42,7 @@ namespace Engine {
         Request.mRadius = SpawnRadius;
         Request.mPending = std::min(Count, mSettings.mMaxAgents);
         Request.mHeading = Heading;
+        Request.mTag = Tag;
 
         // 격자가 이미 준비됐으면(게임 중 이벤트로 부른 경우) 바로 칸을 고르고, 아니면 BindEscapeGrid()가 처음 준비될 때 고릅니다.
         bool Accepted{true};
@@ -134,6 +136,9 @@ namespace Engine {
     }
 
     void FCrowdSimulation::Tick(Engine::UWorld& World, float DeltaTime) {
+        // 떨어지기 시작한 위치는 이번 Tick 것만 남깁니다.
+        mStats.mFallStarts.clear();
+
         // 격자 액터가 아직 칸을 만들지 않았거나 사라졌으면 기다립니다.
         if (!IsRunning() || !mGround->IsReady()) {
             return;
@@ -156,6 +161,7 @@ namespace Engine {
                 }
 
                 Engine::FCrowdContext SpawnContext{mAgents, *mGround, mSettings, mNeighbors, mStats, mRandom, Request.mCells, Request.mPending, Request.mHeading, StepTime, mChangedCells, &Request.mSpawnCarry};
+                SpawnContext.mSpawnTag = Request.mTag;
                 mProcessors[0]->Execute(SpawnContext);
             }
 
@@ -236,6 +242,54 @@ namespace Engine {
         }
 
         return Count;
+    }
+
+    bool FCrowdSimulation::FindHeadingInCell(Int32 X, Int32 Y, Int32 Z, Engine::ECrowdHeading& OutHeading) const {
+        for (Uint32 Index{}; Index < mAgents.Num(); ++Index) {
+            if (mAgents.mCellX[Index] == X && mAgents.mCellY[Index] == Y && mAgents.mCellZ[Index] == Z
+                && mAgents.mState[Index] != Engine::ECrowdAgentState::Fall && mAgents.mRemove[Index] == Engine::ECrowdRemoveReason::None) {
+                OutHeading = mAgents.mHeading[Index];
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    bool FCrowdSimulation::FindTaggedAgent(Uint32 Tag, Engine::FCrowdAgentSnapshot& OutAgent) const {
+        if (Tag == 0) {
+            return false;
+        }
+
+        for (Uint32 Index{}; Index < mAgents.Num(); ++Index) {
+            if (mAgents.mTag[Index] != Tag || mAgents.mRemove[Index] != Engine::ECrowdRemoveReason::None) {
+                continue;
+            }
+
+            OutAgent.mX = mAgents.mPosX[Index];
+            OutAgent.mY = mAgents.mPosY[Index];
+            OutAgent.mZ = mAgents.mPosZ[Index];
+            OutAgent.mYaw = mAgents.mYaw[Index];
+            OutAgent.mSpeed = std::sqrt(mAgents.mVelX[Index] * mAgents.mVelX[Index] + mAgents.mVelY[Index] * mAgents.mVelY[Index]);
+            OutAgent.mState = mAgents.mState[Index];
+            return true;
+        }
+
+        return false;
+    }
+
+    bool FCrowdSimulation::IsTagPending(Uint32 Tag) const {
+        if (Tag == 0) {
+            return false;
+        }
+
+        for (const FSpawnRequest& Request : mSpawnRequests) {
+            if (Request.mTag == Tag && Request.mPending > 0) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     const Engine::FCrowdStats& FCrowdSimulation::GetStats() const {

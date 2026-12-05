@@ -257,18 +257,29 @@ namespace Renderer {
 				UseTexture = TextureSRV != nullptr;
 			}
 
-			const float LeftNDC{2.0f * Command.mRect.mX / ViewportSize.x - 1.0f};
-			const float RightNDC{2.0f * (Command.mRect.mX + Command.mRect.mWidth) / ViewportSize.x - 1.0f};
-			const float TopNDC{1.0f - 2.0f * Command.mRect.mY / ViewportSize.y};
-			const float BottomNDC{1.0f - 2.0f * (Command.mRect.mY + Command.mRect.mHeight) / ViewportSize.y};
+			const Engine::FWidgetRectStyle& Style{Command.mRectStyle};
+			// 배경 흐림은 화면을 사각형 그대로 옮겨 그리므로 돌리지 않는다
+			const bool CanRotate{Command.mType != Engine::EWidgetDrawCommandType::BackgroundBlur && std::isfinite(Style.mRotation)};
+			const float Rotation{CanRotate ? Style.mRotation : 0.0f};
+
+			float GradientType{};
+
+			if (Style.mGradientType == Engine::EWidgetGradientType::Radial) {
+				GradientType = 1.0f;
+			} else if (Style.mGradientType == Engine::EWidgetGradientType::Linear) {
+				GradientType = 2.0f;
+			}
+
+			const float GradientStart{std::isfinite(Style.mGradientStart) ? std::clamp(Style.mGradientStart, 0.0f, 0.999f) : 0.0f};
 
 			FGameUIConstants Constants{};
-			Constants.mRectNDC = {LeftNDC, TopNDC, RightNDC, BottomNDC};
+			Constants.mRectTransform = {Command.mRect.mX + Command.mRect.mWidth * 0.5f, Command.mRect.mY + Command.mRect.mHeight * 0.5f, std::cos(Rotation), std::sin(Rotation)};
+			Constants.mViewportSize = {ViewportSize.x, ViewportSize.y, 0.0f, 0.0f};
 			Constants.mUVRect = UVRect;
 			Constants.mColor = Command.mColor;
-			Constants.mOptions = {UseTexture ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f};
+			Constants.mOptions = {UseTexture ? 1.0f : 0.0f, GradientType, GradientStart, 0.0f};
+			Constants.mGradientColor = Style.mGradientColor;
 
-			const Engine::FWidgetRectStyle& Style{Command.mRectStyle};
 			const float MaxRadius{0.5f * std::min(Command.mRect.mWidth, Command.mRect.mHeight)};
 			const float CornerRadius{std::isfinite(Style.mCornerRadius) ? std::clamp(Style.mCornerRadius, 0.0f, MaxRadius) : 0.0f};
 			const float OutlineThickness{Style.HasVisibleOutline() && std::isfinite(Style.mOutlineThickness) ? Style.mOutlineThickness : 0.0f};
