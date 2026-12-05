@@ -75,6 +75,19 @@ namespace Engine {
         return true;
     }
 
+    bool Engine::UParticleSystemComponent::SetRuntimeTemplate(Engine::UParticleSystem* Template) {
+        if (GetWorld() == nullptr || !IsRegistered() || !mTemplatePath.empty()) {
+            return false;
+        }
+
+        mTemplate = Template;
+        mMaterials.clear();
+        mMeshes.clear();
+        RestartForTemplate();
+
+        return true;
+    }
+
     Engine::UParticleSystem* Engine::UParticleSystemComponent::GetTemplate() const {
         return mTemplate.Get();
     }

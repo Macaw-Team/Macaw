@@ -34,6 +34,10 @@ namespace Engine {
 
         void BakeDistributions() override;
 
+        Engine::FVectorDistribution& GetColorOverLife();
+
+        Engine::FFloatDistribution& GetAlphaOverLife();
+
     private:
         FVector4 Evaluate(Engine::FParticleEmitterInstance& Owner, float RelativeTime) const;
 
