@@ -18,9 +18,10 @@ namespace Engine {
 	class UPauseMenuWidget;
 	class UPickupHelpOverlayWidget;
 	class UStageClearSubsystem;
-	class UStageTimerWidget;
+	class ULavaGaugeWidget;
 	class UUserWidget;
-	class AStageTimer;
+	class ALava;
+	class AEscapeGoalVolume;
 	enum class EControlsPromptSet : Uint8;
 	enum class EEscapeCommand : Uint8;
 
@@ -87,8 +88,8 @@ namespace Engine {
 		// KeyMask는 조작법 묶음에서 보일 항목이며 다른 묶음에는 영향이 없다
 		bool ShowControlsBar(Engine::EControlsPromptSet Set, Uint32 KeyMask);
 		const Engine::UStageClearSubsystem* GetStageClear() const;
-		// 레벨에 AStageTimer가 있으면 남은 시간을 띄운다. 타이머가 없거나 스테이지 클리어 중이면 숨긴다
-		void UpdateStageTimer();
+		// 레벨에 ALava와 골이 있으면 용암 바를 띄운다. 둘 중 하나가 없거나 스테이지 클리어 중이면 숨긴다
+		void UpdateLavaGauge();
 		// 배속(UFastForwardSubsystem) 중이면 빨리감기 아이콘을 띄운다
 		void UpdateFastForwardIndicator();
 
@@ -140,11 +141,12 @@ namespace Engine {
 		bool mHiddenForLevelSelect{};
 		// 일시정지 메뉴(HUD가 소유)
 		CoreUObject::TObjectRef<Engine::UPauseMenuWidget> mPauseMenu{};
-		// 우측 상단 남은 시간(HUD가 소유)
-		CoreUObject::TObjectRef<Engine::UStageTimerWidget> mStageTimerWidget{};
-		// 첫 Tick에 찾은 스테이지 타이머(레벨이 소유)
-		CoreUObject::TObjectRef<Engine::AStageTimer> mStageTimer{};
-		bool mStageTimerSearched{};
+		// 화면 오른쪽 용암 바(HUD가 소유)
+		CoreUObject::TObjectRef<Engine::ULavaGaugeWidget> mLavaGauge{};
+		// 첫 Tick에 찾은 용암과 골(레벨이 소유)
+		CoreUObject::TObjectRef<Engine::ALava> mLava{};
+		CoreUObject::TObjectRef<Engine::AEscapeGoalVolume> mGoal{};
+		bool mLavaGaugeSearched{};
 		// 조작법 띠 위 빨리감기 아이콘(HUD가 소유)
 		CoreUObject::TObjectRef<Engine::UFastForwardIndicatorWidget> mFastForwardIndicator{};
 	};

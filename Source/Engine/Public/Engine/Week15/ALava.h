@@ -48,6 +48,8 @@ namespace Engine {
 		float GetStartDelaySeconds() const;
 		bool SetStartDelaySeconds(float Seconds);
 
+		// 플레이 시작 때 배치된 표면의 월드 Z
+		float GetStartZ() const;
 		// 현재 용암 표면의 월드 Z
 		float GetSurfaceZ() const;
 		// 0(시작 높이) ~ 1(끝 높이)

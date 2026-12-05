@@ -452,6 +452,10 @@ namespace Engine {
 		return true;
 	}
 
+	float ALava::GetStartZ() const {
+		return mStartZ;
+	}
+
 	float ALava::GetSurfaceZ() const {
 		return GetActorLocation().z;
 	}

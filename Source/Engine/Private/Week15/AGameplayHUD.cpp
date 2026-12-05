@@ -2,10 +2,12 @@
 
 #include "Core/Input.h"
 #include "CoreUObject/Reflection/Cast.h"
+#include "Engine/APawn.h"
 #include "Engine/APlayerController.h"
 #include "Engine/FWorldContext.h"
 #include "Engine/GameLogic/AEscapeCharacter.h"
 #include "Engine/GameLogic/AEscapeCommandPickup.h"
+#include "Engine/GameLogic/AEscapeGoalVolume.h"
 #include "Engine/Subsystem/UScreenTransitionSubsystem.h"
 #include "Engine/UGameInstance.h"
 #include "Engine/ULevel.h"
@@ -20,8 +22,8 @@
 #include "Engine/Week15/UPauseMenuWidget.h"
 #include "Engine/Week15/UPickupHelpOverlayWidget.h"
 #include "Engine/Week15/UStageClearSubsystem.h"
-#include "Engine/Week15/AStageTimer.h"
-#include "Engine/Week15/UStageTimerWidget.h"
+#include "Engine/Week15/ALava.h"
+#include "Engine/Week15/ULavaGaugeWidget.h"
 #include "Engine/Week15/UVipStatusWidget.h"
 
 namespace Engine {
@@ -39,6 +41,26 @@ namespace Engine {
 		constexpr float CommandListIntroDelaySeconds{0.3f};
 		// 명령 목록이 출발한 뒤 조작법 띠가 출발하기까지의 간격(초)
 		constexpr float ControlsBarIntroGapSeconds{0.25f};
+
+		// 활성 레벨에서 처음 만나는 T 액터. 없으면 nullptr
+		template <typename T>
+		T* FindFirstActor(const Engine::UWorld& World) {
+			for (const Engine::ULevel* Level : World.GetActiveLevels()) {
+				if (Level == nullptr) {
+					continue;
+				}
+
+				for (const auto& Actor : Level->GetActors()) {
+					T* Found{CoreUObject::Cast<T>(Actor.get())};
+
+					if (Found != nullptr && !Found->IsPendingDestroy()) {
+						return Found;
+					}
+				}
+			}
+
+			return nullptr;
+		}
 	}
 
 	AGameplayHUD::AGameplayHUD() {
@@ -73,10 +95,10 @@ namespace Engine {
 			mVipStatus = CoreUObject::MakeObjectRef(VipStatus);
 		}
 
-		// 처음에는 숨겨 두고 레벨에 타이머가 있으면 띄운다
-		if (Engine::UStageTimerWidget* StageTimer{CreateAndAddWidget<Engine::UStageTimerWidget>()}) {
-			StageTimer->SetVisibility(Engine::ESlateVisibility::Collapsed);
-			mStageTimerWidget = CoreUObject::MakeObjectRef(StageTimer);
+		// 처음에는 숨겨 두고 레벨에 용암과 골이 있으면 띄운다
+		if (Engine::ULavaGaugeWidget* LavaGauge{CreateAndAddWidget<Engine::ULavaGaugeWidget>()}) {
+			LavaGauge->SetVisibility(Engine::ESlateVisibility::Collapsed);
+			mLavaGauge = CoreUObject::MakeObjectRef(LavaGauge);
 		}
 
 		if (Engine::UFastForwardIndicatorWidget* FastForward{CreateAndAddWidget<Engine::UFastForwardIndicatorWidget>()}) {
@@ -114,7 +136,7 @@ namespace Engine {
 		UpdateHelpHint();
 		UpdateCommandList();
 		UpdateCrowdCounter();
-		UpdateStageTimer();
+		UpdateLavaGauge();
 		UpdateFastForwardIndicator();
 		HandlePauseInput();
 	}
@@ -179,28 +201,47 @@ namespace Engine {
 		Widget->SetActive(FastForward != nullptr && FastForward->IsFastForwarding());
 	}
 
-	void AGameplayHUD::UpdateStageTimer() {
-		Engine::UStageTimerWidget* Widget{mStageTimerWidget.Get()};
+	void AGameplayHUD::UpdateLavaGauge() {
+		Engine::ULavaGaugeWidget* Widget{mLavaGauge.Get()};
+		const Engine::UWorld* World{GetWorld()};
 
-		if (Widget == nullptr) {
+		if (Widget == nullptr || World == nullptr) {
 			return;
 		}
 
 		// 레벨의 액터가 모두 준비된 첫 Tick에 한 번만 찾는다
-		if (!mStageTimerSearched) {
-			mStageTimerSearched = true;
+		if (!mLavaGaugeSearched) {
+			mLavaGaugeSearched = true;
 
-			if (Engine::AStageTimer* Timer{Engine::AStageTimer::FindInWorld(GetWorld())}) {
-				mStageTimer = CoreUObject::MakeObjectRef(Timer);
+			if (Engine::ALava* Lava{FindFirstActor<Engine::ALava>(*World)}) {
+				mLava = CoreUObject::MakeObjectRef(Lava);
+			}
+
+			if (Engine::AEscapeGoalVolume* Goal{FindFirstActor<Engine::AEscapeGoalVolume>(*World)}) {
+				mGoal = CoreUObject::MakeObjectRef(Goal);
 			}
 		}
 
-		const Engine::AStageTimer* Timer{mStageTimer.Get()};
+		const Engine::ALava* Lava{mLava.Get()};
+		const Engine::AEscapeGoalVolume* Goal{mGoal.Get()};
 		const Engine::UStageClearSubsystem* StageClear{GetStageClear()};
-		const bool Visible{Timer != nullptr && (StageClear == nullptr || !StageClear->IsStageClearActive())};
+		const bool Visible{Lava != nullptr && Goal != nullptr && (StageClear == nullptr || !StageClear->IsStageClearActive())};
 
 		if (Visible) {
-			Widget->SetRemainingSeconds(Timer->GetRemainingSeconds());
+			// 골이 가장 높은 곳이 아닐 수 있으므로 용암이 멈추는 높이와 골 중 높은 쪽이 바의 위 끝이다
+			const float GoalZ{Goal->GetActorLocation().z};
+			const float TopZ{std::max(Lava->GetStartZ() + Lava->GetRiseHeight(), GoalZ)};
+			Widget->SetHeights(Lava->GetStartZ(), TopZ, GoalZ, Lava->GetSurfaceZ());
+
+			const Engine::APlayerController* Controller{World->GetFirstPlayerController()};
+			const Engine::APawn* Pawn{Controller != nullptr ? Controller->GetPawn() : nullptr};
+
+			// AEscapeController는 폰 위치(캡슐 중심)가 용암 표면보다 낮아지면 부활시킨다
+			if (Pawn != nullptr) {
+				Widget->SetPlayerDeathZ(Pawn->GetActorTransform().mLocation.z);
+			} else {
+				Widget->ClearPlayer();
+			}
 		}
 
 		const Engine::ESlateVisibility Visibility{Visible ? Engine::ESlateVisibility::HitTestInvisible : Engine::ESlateVisibility::Collapsed};
