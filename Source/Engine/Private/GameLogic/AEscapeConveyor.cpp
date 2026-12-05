@@ -4,6 +4,7 @@
 #include "Core/Math/FTransform.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "CoreUObject/Reflection/NewObject.h"
+#include "Engine/Component/UMeshComponent.h"
 #include "Engine/Component/UStaticMeshComponent.h"
 #include "Engine/EPrimitiveType.h"
 
@@ -22,13 +23,15 @@ namespace Engine {
 		}
 
 		// 한 칸(4 m) 크기의 얇은 판. 지형 위에 살짝 띄워 흐르는 무늬만 보여 줌
+		// 맵에 배치해 둔 컨베이어와 같게: 화살표 무늬 머티리얼, 두께 0.04 m, 넓이는 칸보다 0.06 m 작게(이웃 칸 판과 겹쳐 깜빡이지 않게)
 		std::unique_ptr<Engine::UStaticMeshComponent> Surface{CoreUObject::NewObject<Engine::UStaticMeshComponent>()};
 		Surface->SetName("Surface");
 		Surface->SetPrimitiveType(Engine::EPrimitiveType::Cube);
 		Surface->SetCollisionEnabled(false);
+		Surface->SetMaterialPath("Materials/Material_1.masset");
 
 		FTransform Transform{Surface->GetTransform()};
-		Transform.mScale = FVector{4.0f, 4.0f, 0.04f};
+		Transform.mScale = FVector{3.94f, 3.94f, 0.04f};
 		Surface->SetTransform(Transform);
 
 		return AddComponent(std::move(Surface));

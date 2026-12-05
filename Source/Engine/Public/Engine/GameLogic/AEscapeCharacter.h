@@ -41,6 +41,8 @@ namespace Engine {
 		bool HasCommand(Engine::EEscapeCommand Command) const;
 		// 명령을 얻고 그 명령을 바로 선택. 복사본과 게임 인스턴스 원본을 함께 갱신. 새로 얻었으면 true
 		bool UnlockCommand(Engine::EEscapeCommand Command);
+		// 디버그용(U 키): 모든 명령을 한 번에 얻음. 고르고 있던 명령은 그대로 둠. 새로 얻은 명령 수
+		Int32 UnlockAllCommands();
 
 		// 줍기 범위에 들어온/나간 루트 아이템. 루트 아이템의 트리거가 부름
 		void SetNearbyPickup(Engine::AEscapeCommandPickup* Pickup);
