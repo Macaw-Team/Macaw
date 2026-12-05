@@ -13,6 +13,7 @@
 #include "Engine/Week15/AHelpTriggerVolume.h"
 #include "Engine/Week15/UCommandSelectorWidget.h"
 #include "Engine/Week15/UControlsBarWidget.h"
+#include "Engine/Week15/UCrowdCounterWidget.h"
 #include "Engine/Week15/UPauseMenuWidget.h"
 #include "Engine/Week15/UPickupHelpOverlayWidget.h"
 #include "Engine/Week15/UStageClearSubsystem.h"
@@ -52,6 +53,10 @@ namespace Engine {
 			mCommandList = CoreUObject::MakeObjectRef(CommandList);
 		}
 
+		if (Engine::UCrowdCounterWidget* CrowdCounter{CreateAndAddWidget<Engine::UCrowdCounterWidget>()}) {
+			mCrowdCounter = CoreUObject::MakeObjectRef(CrowdCounter);
+		}
+
 		// 처음에는 숨겨 두고 루트 아이템을 주우면 띄운다
 		if (Engine::UPickupHelpOverlayWidget* PickupHelp{CreateAndAddWidget<Engine::UPickupHelpOverlayWidget>(PickupHelpZOrder)}) {
 			mPickupHelp = CoreUObject::MakeObjectRef(PickupHelp);
@@ -76,6 +81,7 @@ namespace Engine {
 		UpdateControlsHelp();
 		UpdateHelpHint();
 		UpdateCommandList();
+		UpdateCrowdCounter();
 		HandlePauseInput();
 	}
 
@@ -329,6 +335,21 @@ namespace Engine {
 		// 새로 얻은 명령은 루트 아이템 도움말 창이 닫힌 뒤에 나타나게 한다
 		CommandList->SetTransitionHeld(IsPickupHelpOpen());
 		CommandList->SetShouldShow(!StageClearActive && !LevelSelectOpen);
+	}
+
+	void AGameplayHUD::UpdateCrowdCounter() {
+		Engine::UCrowdCounterWidget* CrowdCounter{mCrowdCounter.Get()};
+		const Engine::UPauseMenuWidget* PauseMenu{mPauseMenu.Get()};
+		const Engine::UStageClearSubsystem* StageClear{GetStageClear()};
+
+		if (CrowdCounter == nullptr) {
+			return;
+		}
+
+		const bool StageClearActive{StageClear != nullptr && StageClear->IsStageClearActive()};
+		const bool LevelSelectOpen{PauseMenu != nullptr && PauseMenu->IsLevelSelectOpen()};
+
+		CrowdCounter->SetShouldShow(!StageClearActive && !LevelSelectOpen);
 	}
 
 	void AGameplayHUD::UpdateLevelSelectPrompt() {

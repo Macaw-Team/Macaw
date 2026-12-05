@@ -13,7 +13,9 @@ namespace Engine {
 	class UBoxComponent;
 	class UArrowComponent;
 
-	// 플레이어가 지나가면 활성화되어, 맵 밖으로 떨어졌을 때 부활할 위치와 방향이 되는 트리거 액터
+	// 더 이상 쓰지 않음: 부활은 AEscapeController 가 마지막으로 밟은 안전한 칸으로 함.
+	// 이미 이 액터가 저장된 맵(Escape, Escape02, FlowTest0, FlowTest1)이 열리도록 클래스만 남겨 둠.
+	// 맵에서 모두 지운 뒤 클래스를 삭제해도 됨
 	UCLASS()
 	class AEscapeCheckpoint : public Engine::AActor {
 		GENERATED_BODY()
@@ -43,9 +45,6 @@ namespace Engine {
 		Engine::UArrowComponent* GetArrowComponent() const;
 
 	private:
-		void HandleBeginOverlap(Engine::UPrimitiveComponent* OverlappedComponent, Engine::AActor* OtherActor, Engine::UPrimitiveComponent* OtherComponent);
-
-	private:
 		// 진행 순서. 이미 더 큰 순서의 체크포인트를 밟았다면 작은 순서의 체크포인트로는 되돌아가지 않음
 		UPROPERTY(Edit, Serialize, Category = "Checkpoint", Getter = GetOrder, Setter = SetOrder)
 		Int32 mOrder{};
@@ -60,7 +59,6 @@ namespace Engine {
 		UPROPERTY(ReadOnly, Serialize, Category = "Components")
 		CoreUObject::TObjectRef<Engine::UArrowComponent> mArrowComponent{};
 
-		CoreUObject::FDelegateHandle mOverlapHandle{};
 	};
 
 }

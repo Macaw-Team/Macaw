@@ -9,6 +9,7 @@
 namespace Engine {
 	class AEscapeCommandPickup;
 	class UCommandSelectorWidget;
+	class UCrowdCounterWidget;
 	class UControlsBarWidget;
 	class UPauseMenuWidget;
 	class UPickupHelpOverlayWidget;
@@ -61,6 +62,8 @@ namespace Engine {
 		void HandlePauseInput();
 		// 스테이지 클리어 중과 레벨 선택 창이 떠 있는 동안에는 명령 목록을 올린다
 		void UpdateCommandList();
+		// 스테이지 클리어 중과 레벨 선택 창이 떠 있는 동안에는 구출/추락 카운터를 숨긴다
+		void UpdateCrowdCounter();
 		// 스테이지 클리어 중에는 조작법 띠를 내리고, 계속 진행 입력을 받게 되면 다음 안내로 바꿔 올린다
 		void UpdateStageClearPrompt();
 		// 일시정지 메뉴의 레벨 선택 창이 떠 있는 동안에는 조작법 띠를 내린다(창이 자기 띠를 올린다)
@@ -75,6 +78,8 @@ namespace Engine {
 		CoreUObject::TObjectRef<Engine::UControlsBarWidget> mControlsBar{};
 		// 화면 위 명령 목록(HUD가 소유)
 		CoreUObject::TObjectRef<Engine::UCommandSelectorWidget> mCommandList{};
+		// 화면 왼쪽 위 구출/추락 카운터(HUD가 소유)
+		CoreUObject::TObjectRef<Engine::UCrowdCounterWidget> mCrowdCounter{};
 		// 켜 둘 조작법 항목(ControlsKey 비트). 0이면 도움말이 꺼진 상태
 		Uint32 mHelpKeys{};
 		// 이 레벨의 조작법 띠에서 숨기는 항목(ControlsKey 비트)
