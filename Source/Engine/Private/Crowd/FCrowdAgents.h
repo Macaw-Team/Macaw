@@ -57,6 +57,7 @@ namespace Engine {
         Core::TArray<float> mJumpPoint{};                       ///< 대기 중인 점프를 뛸 지점 (진행 방향 축 위의 월드 좌표)
         Core::TArray<float> mJumpLandZ{};                       ///< 점프 중 내려앉을 바닥 높이
         Core::TArray<Uint8> mJumpIsHigh{};                      ///< 대기 중인 점프가 높이 점프면 1
+        Core::TArray<float> mJumpTime{};                        ///< 점프를 시작한 뒤 흐른 시간(초). 점프 시작·반복·착지 클립 고르기에 씁니다
         Core::TArray<Uint8> mHasPendingJump{};                  ///< 대기 중인 점프가 있으면 1
         Core::TArray<Engine::ECrowdAgentState> mState{};        ///< 상태
         Core::TArray<Engine::ECrowdRemoveReason> mRemove{};     ///< 이번 프레임 끝에 지울 이유
@@ -78,7 +79,7 @@ namespace Engine {
             Function(mYaw); Function(mWalkSpeed); Function(mTurnRate); Function(mSpeedScale); Function(mTurnPoint); Function(mAnimTime);
             Function(mCellX); Function(mCellY); Function(mCellZ);
             Function(mHeading); Function(mPendingHeading); Function(mHasPendingTurn);
-            Function(mJumpPoint); Function(mJumpLandZ); Function(mJumpIsHigh); Function(mHasPendingJump);
+            Function(mJumpPoint); Function(mJumpLandZ); Function(mJumpIsHigh); Function(mHasPendingJump); Function(mJumpTime);
             Function(mState); Function(mRemove); Function(mVariant); Function(mTag);
         }
 
@@ -115,6 +116,7 @@ namespace Engine {
             mJumpLandZ.push_back(Z);
             mJumpIsHigh.push_back(0);
             mHasPendingJump.push_back(0);
+            mJumpTime.push_back(0.0f);
             mState.push_back(Engine::ECrowdAgentState::Walk);
             mRemove.push_back(Engine::ECrowdRemoveReason::None);
             mVariant.push_back(Variant);

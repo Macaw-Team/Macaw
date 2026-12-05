@@ -34,6 +34,9 @@ namespace Engine {
 
         constexpr FVariantSource Variants[]{
             {"Characters/SK_AdultMale_Regular_Pants/SK_AdultMale_Regular_Pants.masset", "Characters/BAT/BAT_SK_AdultMale_Regular_Pants.masset"},
+            {"Characters/SK_AdultFemale_Regular_Skirt/SK_AdultFemale_Regular_Skirt.masset", "Characters/BAT/BAT_SK_AdultFemale_Regular_Skirt.masset"},
+            {"Characters/SK_ChildMale_Regular_Shorts/SK_ChildMale_Regular_Shorts.masset", "Characters/BAT/BAT_SK_ChildMale_Regular_Shorts.masset"},
+            {"Characters/SK_ChildFemale_Regular_Skirt/SK_ChildFemale_Regular_Skirt.masset", "Characters/BAT/BAT_SK_ChildFemale_Regular_Skirt.masset"},
         };
 
         constexpr Uint32 VariantTableSize{static_cast<Uint32>(std::size(Variants))};
@@ -73,8 +76,16 @@ namespace Engine {
                 continue;
             }
 
-            Batch.mWalk = Subsystem->FindClip(Batch.mBatch, "Walk");
             Batch.mIdle = Subsystem->FindClip(Batch.mBatch, "Idle");
+            Batch.mWalk = Subsystem->FindClip(Batch.mBatch, "Walk");
+            Batch.mRun = Subsystem->FindClip(Batch.mBatch, "Run");
+            Batch.mJumpStart = Subsystem->FindClip(Batch.mBatch, "Jump_Start");
+            Batch.mJumpLoop = Subsystem->FindClip(Batch.mBatch, "Jump_Loop");
+            Batch.mJumpEnd = Subsystem->FindClip(Batch.mBatch, "Jump_End");
+            Batch.mFall = Subsystem->FindClip(Batch.mBatch, "Fall");
+            Batch.mJumpStartDuration = Subsystem->GetClipDuration(Batch.mBatch, Batch.mJumpStart);
+            Batch.mJumpEndDuration = Subsystem->GetClipDuration(Batch.mBatch, Batch.mJumpEnd);
+
         }
 
         Core::TArray<Core::TArray<Engine::FBatInstance>> Instances(VariantCount);
@@ -87,6 +98,10 @@ namespace Engine {
         const float YawOffset{Settings.mBatYawOffsetDegrees * DegreesToRadians};
         // 애니메이션 시간은 설정의 걷기 속도 기준으로 흐르므로 클립이 한 걸음 걷는 속도로 환산합니다.
         const float ClipScale{Settings.mWalkSpeed / std::max(Settings.mBatWalkNativeSpeed, 0.01f)};
+        const float RunScale{Settings.mWalkSpeed / std::max(Settings.mBatRunNativeSpeed, 0.01f)};
+        const float Gravity{std::max(Settings.mGravity, 0.1f)};
+        // 한 번 재생하는 클립은 마지막 키에서 멈추도록 한 프레임(30fps) 모자란 곳까지만 보냅니다.
+        constexpr float OneFrame{1.0f / 30.0f};
 
         for (Uint32 Index{}; Index < Agents.Num(); ++Index) {
             // 표식이 붙은 사람(VIP)은 그 액터가 자기 모델로 그립니다.
@@ -101,17 +116,50 @@ namespace Engine {
                 continue;
             }
 
-            // 막혀서 멈춘 사람은 서 있는 동작을, 나머지는 걷는 동작을 씁니다.
-            // 점프와 낙하 클립은 아직 없어 걷는 동작으로 대신합니다.
-            const bool Standing{Agents.mState[Index] == Engine::ECrowdAgentState::Blocked && Batch.mIdle >= 0};
-            const Int32 Clip{Standing ? Batch.mIdle : Batch.mWalk};
+            const Engine::ECrowdAgentState State{Agents.mState[Index]};
+            const float Speed{std::sqrt(Agents.mVelX[Index] * Agents.mVelX[Index] + Agents.mVelY[Index] * Agents.mVelY[Index])};
+            const float Ratio{Speed / std::max(Agents.mWalkSpeed[Index], 0.01f)};
+            Int32 Clip{-1};
+            float Seconds{};
+
+
+            if (State == Engine::ECrowdAgentState::Jump && Batch.mJumpLoop >= 0) {
+                // 점프: 시작 → 반복 → (착지 직전) 끝. 끝 클립은 땅에 닿는 순간에 끝나도록 남은 시간으로 위치를 맞춥니다.
+                const float Vz{Agents.mVelZ[Index]};
+                const float Height{Agents.mPosZ[Index] - Agents.mJumpLandZ[Index]};
+                const float ToLand{(Vz + std::sqrt(std::max(Vz * Vz + 2.0f * Gravity * Height, 0.0f))) / Gravity};
+                const float Elapsed{Agents.mJumpTime[Index]};
+
+                if (Batch.mJumpEnd >= 0 && ToLand < Batch.mJumpEndDuration) {
+                    Clip = Batch.mJumpEnd;
+                    Seconds = std::min(Batch.mJumpEndDuration - ToLand, Batch.mJumpEndDuration - OneFrame);
+                } else if (Batch.mJumpStart >= 0 && Elapsed < Batch.mJumpStartDuration) {
+                    Clip = Batch.mJumpStart;
+                    Seconds = std::min(Elapsed, Batch.mJumpStartDuration - OneFrame);
+                } else {
+                    Clip = Batch.mJumpLoop;
+                    Seconds = Elapsed - (Batch.mJumpStart >= 0 ? Batch.mJumpStartDuration : 0.0f);
+                }
+            } else if (State == Engine::ECrowdAgentState::Fall && Batch.mFall >= 0) {
+                // 낙하는 반복 클립이라 흐르는 시간에 사람별 시작 시점을 더해 박자를 흩뜨립니다.
+                Clip = Batch.mFall;
+                Seconds = static_cast<float>(mTime) + Agents.mAnimTime[Index];
+            } else if ((State == Engine::ECrowdAgentState::Blocked || Ratio < Settings.mBatIdleSpeedRatio) && Batch.mIdle >= 0) {
+                // 서 있는 동안은 애니메이션 시간이 멈추므로 흐르는 시간에 사람별 시작 시점을 더해 박자를 흩뜨립니다.
+                Clip = Batch.mIdle;
+                Seconds = static_cast<float>(mTime) + Agents.mAnimTime[Index];
+            } else if (Ratio >= Settings.mBatRunSpeedRatio && Batch.mRun >= 0) {
+                Clip = Batch.mRun;
+                Seconds = Agents.mAnimTime[Index] * RunScale;
+            } else {
+                Clip = Batch.mWalk;
+                Seconds = Agents.mAnimTime[Index] * ClipScale;
+            }
 
             if (Clip < 0) {
                 continue;
             }
 
-            // 서 있는 동안은 애니메이션 시간이 멈추므로 흐르는 시간에 사람별 시작 시점을 더해 박자를 흩뜨립니다.
-            const float Seconds{Standing ? static_cast<float>(mTime) + Agents.mAnimTime[Index] : Agents.mAnimTime[Index] * ClipScale};
             const FVector Location{Agents.mPosX[Index], Agents.mPosY[Index], Agents.mPosZ[Index]};
             const FMatrix World4{FTransform{Location, FQuat{UpAxis, Agents.mYaw[Index] + YawOffset}, FVector{1.0f, 1.0f, 1.0f}}.ToMatrix()};
             Engine::FBatInstance Instance{};

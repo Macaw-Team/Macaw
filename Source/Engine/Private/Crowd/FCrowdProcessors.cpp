@@ -162,6 +162,7 @@ namespace Engine {
 
             Agents.mState[Index] = Engine::ECrowdAgentState::Jump;
             Agents.mHasPendingJump[Index] = 0;
+            Agents.mJumpTime[Index] = 0.0f;
             Agents.mHasPendingTurn[Index] = 0;
             Agents.mJumpLandZ[Index] = LandZ;
             Agents.mYaw[Index] = CrowdHeading::Yaw(Heading);
@@ -740,6 +741,7 @@ namespace Engine {
 
             if (Agents.mState[Index] == Engine::ECrowdAgentState::Jump) {
                 // 점프: 낙하와 같은 포물선입니다. 내려오다가 착지 높이에 닿으면 그 자리 바닥에 서서 걷기로 돌아갑니다.
+                Agents.mJumpTime[Index] += DeltaTime;
                 Agents.mVelZ[Index] -= Settings.mGravity * DeltaTime;
                 Agents.mPosX[Index] += Agents.mVelX[Index] * DeltaTime;
                 Agents.mPosY[Index] += Agents.mVelY[Index] * DeltaTime;

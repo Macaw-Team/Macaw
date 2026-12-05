@@ -189,11 +189,23 @@ namespace Engine {
 
         // 생성할 때 고르는 캐릭터 종류 수. 종류 목록은 FCrowdBatRenderer가 가진 표의 앞에서부터 쓰며 표보다 크면 표 크기로 줄입니다
         UPROPERTY(Edit, Serialize, Category = "Crowd Render")
-        Uint32 mVariantCount{1};
+        Uint32 mVariantCount{4};
 
         // 걷기 클립이 한 걸음씩 자연스럽게 보이는 이동 속도(m/s). 애니메이션 시간을 이 값으로 나눠 발이 미끄러지지 않게 합니다
         UPROPERTY(Edit, Serialize, Category = "Crowd Render")
         float mBatWalkNativeSpeed{1.4f};
+
+        // 달리기 클립이 한 걸음씩 자연스럽게 보이는 이동 속도(m/s)입니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Render")
+        float mBatRunNativeSpeed{4.0f};
+
+        // 사람 자신의 걷기 속도 대비 현재 속도가 이 비율 이상이면 달리기 동작을 씁니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Render")
+        float mBatRunSpeedRatio{0.6f};
+
+        // 사람 자신의 걷기 속도 대비 현재 속도가 이 비율 미만이면 서 있는 동작을 씁니다. 그 사이는 걷기입니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Render")
+        float mBatIdleSpeedRatio{0.15f};
 
         // 캐릭터가 바라보는 방향을 진행 방향에 맞추는 보정 각도(도). 메시의 앞쪽 축이 +X가 아니면 맞춥니다
         UPROPERTY(Edit, Serialize, Category = "Crowd Render")
