@@ -461,7 +461,7 @@ namespace Engine {
 
             if (Agents.mLandTime[Index] > 0.0f) {
                 Agents.mLandTime[Index] = std::max(Agents.mLandTime[Index] - Context.mDeltaTime, 0.0f);
-                LandSpeedScale = 0.0f;
+                LandSpeedScale = Agents.mLandSpeedScale[Index];
             }
 
             const float Speed{Agents.mWalkSpeed[Index] * TurnSpeedScale * StairsSpeedScale * LandSpeedScale};
@@ -801,6 +801,7 @@ namespace Engine {
                     Agents.mVelY[Index] = 0.0f;
                     Agents.mState[Index] = Engine::ECrowdAgentState::Walk;
                     Agents.mLandTime[Index] = std::max(Settings.mLandPauseDuration, 0.0f);
+                    Agents.mLandSpeedScale[Index] = 0.0f;
                     continue;
                 }
 
@@ -814,6 +815,12 @@ namespace Engine {
             if (Agents.mState[Index] == Engine::ECrowdAgentState::Jump) {
                 // 점프: 낙하와 같은 포물선입니다. 내려오다가 착지 높이에 닿으면 그 자리 바닥에 서서 걷기로 돌아갑니다.
                 Agents.mJumpTime[Index] += DeltaTime;
+
+                // 도약 준비: mJumpTakeoffDelay 동안은 제자리에서 Jump_Start 모션만 재생하고, 지나면 발이 땅에서 떨어지며 포물선이 시작됩니다.
+                if (Agents.mJumpTime[Index] < Settings.mJumpTakeoffDelay) {
+                    continue;
+                }
+
                 Agents.mVelZ[Index] -= Settings.mGravity * DeltaTime;
                 Agents.mPosX[Index] += Agents.mVelX[Index] * DeltaTime;
                 Agents.mPosY[Index] += Agents.mVelY[Index] * DeltaTime;
@@ -826,13 +833,12 @@ namespace Engine {
 
                     if (Ground.IsWalkable(Agents.mPosX[Index], Agents.mPosY[Index], ProbeZ)) {
                         // 착지. 다음 프레임 State가 새 칸 들어섬을 처리하고, 걷기 속도는 Steering이 다시 채웁니다.
-                        // 낙하 착지와 같이 mLandPauseDuration 동안 제자리에 멈춥니다(착지 애니메이션 자리).
+                        // 점프는 JumpEnd 클립의 착지 후 구간(mJumpEndTailDuration) 동안 mJumpLandSpeedScale배 속도로 움직입니다. 낙하 착지처럼 서지는 않습니다.
                         Agents.mPosZ[Index] = Ground.GetGroundHeight(Agents.mPosX[Index], Agents.mPosY[Index], ProbeZ);
                         Agents.mVelZ[Index] = 0.0f;
-                        Agents.mVelX[Index] = 0.0f;
-                        Agents.mVelY[Index] = 0.0f;
                         Agents.mState[Index] = Engine::ECrowdAgentState::Walk;
-                        Agents.mLandTime[Index] = std::max(Settings.mLandPauseDuration, 0.0f);
+                        Agents.mLandTime[Index] = std::max(Settings.mJumpEndTailDuration, 0.0f);
+                        Agents.mLandSpeedScale[Index] = std::clamp(Settings.mJumpLandSpeedScale, 0.0f, 1.0f);
                     } else {
                         // 내려앉을 바닥이 없으면 그대로 떨어집니다.
                         Agents.mState[Index] = Engine::ECrowdAgentState::Fall;

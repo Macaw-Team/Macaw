@@ -47,7 +47,8 @@ namespace Engine {
             JumpStart,
             JumpLoop,
             JumpEnd,
-            Fall
+            Fall,
+            LandEnd
         };
 
         constexpr Uint8 NoKind{255};
@@ -96,6 +97,13 @@ namespace Engine {
             Batch.mJumpLoop = Subsystem->FindClip(Batch.mBatch, "Jump_Loop");
             Batch.mJumpEnd = Subsystem->FindClip(Batch.mBatch, "Jump_End");
             Batch.mFall = Subsystem->FindClip(Batch.mBatch, "Fall");
+            Batch.mFallEnd = Subsystem->FindClip(Batch.mBatch, "Fall_End");
+
+            if (Batch.mFallEnd < 0) {
+                Batch.mFallEnd = Batch.mJumpEnd;
+            }
+
+            Batch.mFallEndDuration = Subsystem->GetClipDuration(Batch.mBatch, Batch.mFallEnd);
             Batch.mJumpStartDuration = Subsystem->GetClipDuration(Batch.mBatch, Batch.mJumpStart);
             Batch.mJumpEndDuration = Subsystem->GetClipDuration(Batch.mBatch, Batch.mJumpEnd);
 
@@ -167,13 +175,31 @@ namespace Engine {
                 case EClipKind::JumpEnd:
                     // 끝 클립은 땅에 닿는 순간에 끝나도록 착지까지 남은 시간으로 위치를 맞춥니다.
                     Clip = Batch.mJumpEnd;
-                    Seconds = std::min(Batch.mJumpEndDuration - ToLand, Batch.mJumpEndDuration - OneFrame);
+
+                    if (State == Engine::ECrowdAgentState::Jump) {
+                        // 공중: 착지 mJumpEndLeadTime 전에 시작해 발이 닿는 순간 클립의 접촉 프레임이 되도록 맞춥니다.
+                        Seconds = std::max(Settings.mJumpEndLeadTime - ToLand, 0.0f);
+                    } else {
+                        // 착지 후: 접촉 프레임 이후 나머지를 mLandTime이 줄어드는 만큼 재생합니다.
+                        const float Tail{std::max(Settings.mJumpEndTailDuration, 0.01f)};
+                        Seconds = Settings.mJumpEndLeadTime + std::clamp(1.0f - Agents.mLandTime[Index] / Tail, 0.0f, 1.0f) * Tail;
+                    }
+
+                    Seconds = std::min(Seconds, Batch.mJumpEndDuration - OneFrame);
                     break;
                 case EClipKind::Fall:
                     // 낙하는 반복 클립이라 흐르는 시간에 사람별 시작 시점을 더해 박자를 흩뜨립니다.
                     Clip = Batch.mFall;
                     Seconds = static_cast<float>(mTime) + Agents.mAnimTime[Index];
                     break;
+                case EClipKind::LandEnd: {
+                    // 낙하 착지: 착지 후 멈춰 있는 시간(mLandPauseDuration) 동안 클립이 한 번 재생되도록 길이를 맞춥니다.
+                    const float Pause{std::max(Settings.mLandPauseDuration, 0.01f)};
+                    const float Progress{std::clamp(1.0f - Agents.mLandTime[Index] / Pause, 0.0f, 1.0f)};
+                    Clip = Batch.mFallEnd;
+                    Seconds = std::min(Progress * Batch.mFallEndDuration, Batch.mFallEndDuration - OneFrame);
+                    break;
+                }
                 default:
                     Clip = Batch.mWalk;
                     Seconds = Agents.mAnimTime[Index] * ClipScale;
@@ -185,7 +211,7 @@ namespace Engine {
 
             if (State == Engine::ECrowdAgentState::Jump && Batch.mJumpLoop >= 0) {
                 // 점프: 시작 → 반복 → (착지 직전) 끝.
-                if (Batch.mJumpEnd >= 0 && ToLand < Batch.mJumpEndDuration) {
+                if (Batch.mJumpEnd >= 0 && ToLand < Settings.mJumpEndLeadTime) {
                     Kind = EClipKind::JumpEnd;
                 } else if (Batch.mJumpStart >= 0 && Elapsed < Batch.mJumpStartDuration) {
                     Kind = EClipKind::JumpStart;
@@ -194,6 +220,14 @@ namespace Engine {
                 }
             } else if (State == Engine::ECrowdAgentState::Fall && Batch.mFall >= 0) {
                 Kind = EClipKind::Fall;
+            } else if (State == Engine::ECrowdAgentState::Walk && Agents.mLandTime[Index] > 0.0f && Batch.mJumpEnd >= 0 &&
+                       Agents.mClipKind[Index] == static_cast<Uint8>(EClipKind::JumpEnd)) {
+                // 점프 착지 직후: JumpEnd의 접촉 이후 구간을 이어서 재생합니다(속도는 mJumpLandSpeedScale배).
+                Kind = EClipKind::JumpEnd;
+            } else if (State == Engine::ECrowdAgentState::Walk && Agents.mLandTime[Index] > 0.0f && Batch.mFallEnd >= 0 &&
+                       (Agents.mClipKind[Index] == static_cast<Uint8>(EClipKind::Fall) || Agents.mClipKind[Index] == static_cast<Uint8>(EClipKind::LandEnd))) {
+                // 직전에 Fall을 그렸던 사람만 착지 클립을 씁니다. Jump 착지는 JumpEnd가 이미 땅에 닿는 순간에 끝나므로 여기로 오지 않습니다.
+                Kind = EClipKind::LandEnd;
             } else if (Ratio < Settings.mBatIdleSpeedRatio && Batch.mIdle >= 0) {
                 // 서 있는 동작은 정말 멈췄을 때만 씁니다. 막힘 상태(Blocked)만으로는 쓰지 않아, 병목에서 멈췄다 걷기를 반복하지 않습니다.
                 Kind = EClipKind::Idle;

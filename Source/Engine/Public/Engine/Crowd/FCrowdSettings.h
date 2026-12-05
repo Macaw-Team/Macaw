@@ -231,6 +231,22 @@ namespace Engine {
         UPROPERTY(Edit, Serialize, Category = "Crowd Lava")
         Uint32 mBurnRisingPuff{9};
 
+        // 점프를 시작하고 발이 땅에서 떨어질 때까지 제자리에서 Jump_Start를 재생하는 시간(초). Jump_Start에서 발이 떨어지는 시점에 맞춥니다. 0이면 바로 뜁니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Jump")
+        float mJumpTakeoffDelay{0.3f};
+
+        // Jump_End 클립에서 발이 땅에 닿는 시각(초). 착지 이만큼 전에 Jump_End를 시작합니다. 클립 안 접촉 프레임 / 30fps입니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Jump")
+        float mJumpEndLeadTime{0.167f};
+
+        // Jump_End 클립에서 발이 닿은 뒤 남은 길이(초). 착지 후 이 시간 동안 Jump_End 나머지를 재생하며 속도를 줄입니다. 클립 길이 - mJumpEndLeadTime입니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Jump")
+        float mJumpEndTailDuration{0.33f};
+
+        // 점프 착지 후 Jump_End 나머지를 재생하는 동안의 이동 속도 배율(0~1). 0이면 멈추고, 1이면 줄이지 않습니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Jump")
+        float mJumpLandSpeedScale{0.4f};
+
         // 점프 수평 거리(칸). 점프 칸 중심에서 뛰어 이만큼 앞 칸 중심에 내려앉습니다. 2면 1칸짜리 구멍이나 1×1 블록을 넘습니다
         UPROPERTY(Edit, Serialize, Category = "Crowd Jump")
         float mJumpDistanceCells{2.0f};
