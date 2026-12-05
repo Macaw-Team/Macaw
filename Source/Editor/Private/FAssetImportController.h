@@ -37,6 +37,9 @@ namespace Editor {
             std::filesystem::path mDirectory{};
             Core::TArray<FImportFile> mFiles{};
             Core::FString mFailures{};
+
+            /// 비어 있지 않으면 새로 가져오지 않고 이 스켈레탈 메시 에셋(Content 상대 경로)의 정점·스킨 가중치만 교체하는 ReImport(Only Mesh)입니다.
+            std::filesystem::path mReimportTarget{};
         };
 
     public:
@@ -74,6 +77,13 @@ namespace Editor {
          * @brief 파일 선택 대화상자를 열어 에셋 가져오기를 요청합니다.
          */
         void ImportAsset(bool Folder = false);
+
+        /**
+         * @brief ReImport(Only Mesh): 기존 스켈레탈 메시 에셋의 정점·인덱스·스킨 가중치만 원본 파일에서 다시 읽어 교체합니다.
+         * @details 원본 파일 선택 → 변환 옵션 창 → 교체 순서입니다. 머티리얼·스켈레톤·애니메이션은 의도적으로 다루지 않습니다(FAssetManager::ReImportSkeletalMesh 참고).
+         * @param[in] MeshPath 교체할 스켈레탈 메시 에셋의 Content 상대 경로입니다.
+         */
+        void RequestReimportMesh(const std::filesystem::path& MeshPath);
 
         /**
          * @brief 원본 파일과 대상 폴더를 보관하고 가져오기 옵션 표시를 요청합니다.

@@ -2530,6 +2530,142 @@ namespace Asset {
     }
 
     /**
+     * @brief 기존 스켈레탈 메시 에셋의 정점·인덱스·스킨 가중치만 원본으로 다시 읽어 같은 파일에 저장합니다.
+     * @note 범위와 이유는 헤더의 선언 주석에 있습니다. 머티리얼·스켈레톤·애니메이션을 다루지 않는 것은 의도입니다.
+     */
+    bool Asset::FAssetManager::ReImportSkeletalMesh(const std::filesystem::path& Source, const std::filesystem::path& MeshPath, const Asset::FAssetImportOption& Option, Core::FString& Error, const std::filesystem::path& SkeletonPathOverride) {
+        Error.clear();
+
+        Asset::USkeletalMesh* Existing{LoadSkeletalMesh(MeshPath, Error)};
+
+        if (Existing == nullptr) {
+            return false;
+        }
+
+        // 메시와 본 가중치만 필요합니다. 나머지는 읽지도 저장하지도 않습니다.
+        Asset::FAssetImportOption MeshOption{Option};
+        MeshOption.mImportMesh = true;
+        MeshOption.mImportSkeleton = true;
+        MeshOption.mImportMaterials = false;
+        MeshOption.mImportTextures = false;
+        MeshOption.mImportAnimations = false;
+
+        Asset::FMeshImportResult Imported{};
+
+        {
+            auto Importer{Asset::IMeshImporter::CreateForSource(Source, MeshOption)};
+
+            if (!Importer->Import(Imported, Error)) {
+                Error = "Cannot read mesh source '" + Core::FilePath::ToUtf8(Source) + "': " + Error;
+
+                return false;
+            }
+        }
+
+        if (Imported.GetBones().empty()) {
+            Error = "The source has no skeleton, so skin weights cannot be read";
+
+            return false;
+        }
+
+        if (Imported.GetMeshes().size() != 1) {
+            Error = "The source produced " + std::to_string(Imported.GetMeshes().size()) + " meshes; ReImport needs exactly one (enable Combine Meshes)";
+
+            return false;
+        }
+
+        // 스킨 가중치는 본 인덱스라 본 순서가 다르면 틀어집니다. 같은 폴더의 `<이름>_Skeleton`이 있으면 비교합니다.
+        {
+            const auto SkeletonPath{SkeletonPathOverride.empty() ? MeshPath.parent_path() / (MeshPath.stem().wstring() + L"_Skeleton.masset") : SkeletonPathOverride};
+            Core::FString SkeletonError{};
+            Asset::USkeleton* Skeleton{LoadSkeleton(SkeletonPath, SkeletonError)};
+
+            if (Skeleton == nullptr) {
+                Core::ErrorHandler::Report("Asset", "ReImport could not find '" + Core::FilePath::ToGenericUtf8(SkeletonPath) + "' to compare bones; make sure the bone order is unchanged", Core::ErrorHandler::EErrorLevel::Warning);
+            } else {
+                const auto& Old{Skeleton->GetBones()};
+                const auto& New{Imported.GetBones()};
+                bool Same{Old.size() == New.size()};
+
+                for (Index_t Index{}; Same && Index < Old.size(); ++Index) {
+                    Same = Old[Index].GetName() == New[Index].GetName() && Old[Index].GetParentIndex() == New[Index].GetParentIndex();
+                }
+
+                if (!Same) {
+                    Error = "The source skeleton (" + std::to_string(New.size()) + " bones) does not match the existing skeleton (" + std::to_string(Old.size()) + " bones) in names, order or hierarchy";
+
+                    return false;
+                }
+            }
+        }
+
+        Asset::FMeshImportMesh& ImportedMesh{Imported.GetMeshes().front()};
+        Asset::FMeshData& Data{ImportedMesh.GetMeshData()};
+        const auto& MaterialIndices{ImportedMesh.GetMaterialIndices()};
+        const auto& Materials{Imported.GetMaterials()};
+        const auto& OldSlots{Existing->GetMeshData().GetMaterialSlots()};
+
+        if (MaterialIndices.size() != Data.GetMaterialSlots().size()) {
+            Error = "Imported materials do not match the mesh material slots";
+
+            return false;
+        }
+
+        // 머티리얼은 새로 만들지 않고 기존 슬롯 것을 이름으로 이어 받습니다.
+        for (Index_t Slot{}; Slot < MaterialIndices.size(); ++Slot) {
+            const Index_t MaterialIndex{static_cast<Index_t>(MaterialIndices[Slot])};
+
+            if (MaterialIndex >= Materials.size()) {
+                Error = "An imported mesh slot references an invalid material";
+
+                return false;
+            }
+
+            const Core::FString& SlotName{Materials[MaterialIndex].GetName()};
+            Core::FString MaterialPath{};
+            bool Found{};
+
+            for (const Asset::FMeshMaterialSlot& Old : OldSlots) {
+                if (Old.GetName() == SlotName) {
+                    MaterialPath = Old.GetMaterialPath();
+                    Found = true;
+
+                    break;
+                }
+            }
+
+            if (!Found && OldSlots.size() == MaterialIndices.size()) {
+                MaterialPath = OldSlots[Slot].GetMaterialPath();
+                Found = true;
+                Core::ErrorHandler::Report("Asset", "ReImport: slot '" + SlotName + "' matched by index to '" + OldSlots[Slot].GetName() + "'", Core::ErrorHandler::EErrorLevel::Warning);
+            }
+
+            if (!Found) {
+                Core::ErrorHandler::Report("Asset", "ReImport: new material slot '" + SlotName + "' has no material; assign one manually", Core::ErrorHandler::EErrorLevel::Warning);
+            }
+
+            Data.GetMaterialSlots()[Slot] = Asset::FMeshMaterialSlot{SlotName, std::move(MaterialPath)};
+        }
+
+        Core::TArray<Asset::FMeshImportSkinWeight> SkinWeights{ImportedMesh.GetSkinWeights()};
+
+        if (SkinWeights.empty()) {
+            Error = "The source mesh has no skin weights";
+
+            return false;
+        }
+
+        // 캐시에 있는 객체를 그 자리에서 고칩니다. 새 객체를 만들면 GUID가 달라져 참조가 끊깁니다.
+        if (!Existing->SetMeshData(std::move(Data), std::move(SkinWeights))) {
+            Error = "Invalid reimported skeletal mesh data";
+
+            return false;
+        }
+
+        return SaveSkeletalMesh(MeshPath, *Existing, Error);
+    }
+
+    /**
      * @brief 외부 이미지를 읽어 프로젝트의 텍스처 에셋 파일로 저장합니다.
      */
     bool Asset::FAssetManager::ImportTexture(const std::filesystem::path& Source, const std::filesystem::path& Target, Core::FString& Error) {
