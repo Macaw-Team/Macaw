@@ -293,10 +293,20 @@ namespace Editor {
             }
 
             if (Imported.GetMeshes().size() == 1) {
-                const FBox Fresh{Imported.GetMeshes().front().GetMeshData().GetBounds()};
+                // 임포트 결과의 경계 상자는 아직 계산되지 않아 있으므로(메시 에셋이 되어야 계산됨) 정점에서 직접 높이를 구합니다.
                 const FBox Previous{Old->GetBounds()};
                 const float OldHeight{Previous.mMaximum.z - Previous.mMinimum.z};
-                const float NewHeight{Fresh.mMaximum.z - Fresh.mMinimum.z};
+                float Lowest{};
+                float Highest{};
+                bool First{true};
+
+                for (const FVector& Position : Imported.GetMeshes().front().GetMeshData().GetPositions()) {
+                    Lowest = First ? Position.z : std::min(Lowest, Position.z);
+                    Highest = First ? Position.z : std::max(Highest, Position.z);
+                    First = false;
+                }
+
+                const float NewHeight{Highest - Lowest};
 
                 Say(Stem + ": height " + std::to_string(OldHeight) + " -> " + std::to_string(NewHeight) + ", bones ok=" + (Mismatch.empty() ? "yes" : "NO"));
 
