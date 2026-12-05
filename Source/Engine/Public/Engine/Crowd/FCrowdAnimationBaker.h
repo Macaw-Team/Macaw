@@ -104,6 +104,16 @@ namespace Engine {
         Uint32 mRootLockedClips{};
 
         /**
+         * @brief 어느 본과도 이름이 맞지 않은 트랙 수의 합입니다. 0이 아니면 그 본은 기준 포즈로 굳은 채 구워집니다.
+         */
+        Uint32 mUnmatchedTracks{};
+
+        /**
+         * @brief 어떤 트랙도 받지 못한 본 수의 합입니다. 클립마다 센 값을 더합니다. 0이 아니면 그 본이 움직이지 않습니다.
+         */
+        Uint32 mBonesWithoutTrack{};
+
+        /**
          * @brief 사람이 읽을 요약과 경고입니다.
          */
         Core::FString mLog{};

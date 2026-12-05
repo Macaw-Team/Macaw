@@ -4,7 +4,7 @@
     "SkeletonPath": "Characters/SK_AdultMale_Regular_Pants/SK_AdultMale_Regular_Pants_Skeleton.masset",
     "BoneCount": 18,
     "Width": 54,
-    "Height": 150,
+    "Height": 233,
     "Clips": [
         {
             "Name": "Idle",
@@ -20,6 +20,51 @@
             "AnimationPath": "Characters/SK_AdultMale_Regular_Pants/Animations/SK_AdultMale_Regular_Pants_Anim_Walk.masset",
             "StartRow": 120,
             "FrameCount": 30,
+            "FrameRate": 30.0,
+            "Looping": true,
+            "NativeSpeed": 0.0
+        },
+        {
+            "Name": "Run",
+            "AnimationPath": "Characters/SK_AdultMale_Regular_Pants/Animations/AdultMale_Anim_Run.masset",
+            "StartRow": 150,
+            "FrameCount": 18,
+            "FrameRate": 30.0,
+            "Looping": true,
+            "NativeSpeed": 0.0
+        },
+        {
+            "Name": "Jump_Start",
+            "AnimationPath": "Characters/SK_AdultMale_Regular_Pants/Animations/AdultMale_Anim_Jump_Start.masset",
+            "StartRow": 168,
+            "FrameCount": 8,
+            "FrameRate": 30.0,
+            "Looping": true,
+            "NativeSpeed": 0.0
+        },
+        {
+            "Name": "Jump_Loop",
+            "AnimationPath": "Characters/SK_AdultMale_Regular_Pants/Animations/AdultMale_Anim_Jump_Loop.masset",
+            "StartRow": 176,
+            "FrameCount": 24,
+            "FrameRate": 30.0,
+            "Looping": true,
+            "NativeSpeed": 0.0
+        },
+        {
+            "Name": "Jump_End",
+            "AnimationPath": "Characters/SK_AdultMale_Regular_Pants/Animations/AdultMale_Anim_Jump_End.masset",
+            "StartRow": 200,
+            "FrameCount": 9,
+            "FrameRate": 30.0,
+            "Looping": true,
+            "NativeSpeed": 0.0
+        },
+        {
+            "Name": "Fall",
+            "AnimationPath": "Characters/SK_AdultMale_Regular_Pants/Animations/AdultMale_Anim_Fall.masset",
+            "StartRow": 209,
+            "FrameCount": 24,
             "FrameRate": 30.0,
             "Looping": true,
             "NativeSpeed": 0.0
