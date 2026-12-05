@@ -5,7 +5,7 @@
 #include "MeshVertex.hlsli"
 
 FPixelInput VertexMain(FMeshVertexInput Input) {
-    SkinVertexBat(Input.mPosition, Input.mNormal, Input.mTangent, Input.mBoneIndices, Input.mBoneWeights, Input.mBat);
+    SkinVertexBat(Input.mPosition, Input.mNormal, Input.mTangent, Input.mBoneIndices, Input.mBoneWeights, Input.mBat, Input.mBatPrev);
 
     return BuildPixelInput(Input);
 }

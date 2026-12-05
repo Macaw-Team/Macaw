@@ -102,9 +102,11 @@ Texture2D<float4> BatTexture : register(t14);
  * @param BoneIndices 본 번호입니다.
  * @param Weights 본 영향입니다.
  * @param Bat 인스턴스의 (앞쪽 행, 뒤쪽 행, 보간 비율, 예약)입니다.
+ * @param BatPrev 클립이 바뀌는 중일 때 이전 클립의 (앞쪽 행, 뒤쪽 행, 보간 비율, 이전 클립 가중치)입니다. 가중치가 0이면 읽지 않습니다.
+ * @details 크로스페이드: 이전·현재 클립의 행렬 열을 가중치로 섞습니다. 가중치는 인스턴스 단위로 같아서 분기가 갈라지지 않고, 전환 중인 인스턴스만 텍셀을 두 배 읽습니다.
  * @details 스킨 행렬은 이동과 회전뿐이라 법선과 접선은 같은 열의 3x3 부분으로 변환합니다. 굽기 단계가 직교성을 검증합니다.
  */
-void SkinVertexBat(inout float3 Position, inout float3 Normal, inout float4 Tangent, uint4 BoneIndices, float4 Weights, float4 Bat) {
+void SkinVertexBat(inout float3 Position, inout float3 Normal, inout float4 Tangent, uint4 BoneIndices, float4 Weights, float4 Bat, float4 BatPrev) {
     const float Total = {dot(Weights, float4(1.0f, 1.0f, 1.0f, 1.0f))};
 
     if (Total <= 0.0f) {
@@ -127,9 +129,22 @@ void SkinVertexBat(inout float3 Position, inout float3 Normal, inout float4 Tang
 
         const int X = {(int)BoneIndices[Slot] * 3};
 
-        Column0 += lerp(BatTexture.Load(int3(X, RowA, 0)), BatTexture.Load(int3(X, RowB, 0)), Bat.z) * Weight;
-        Column1 += lerp(BatTexture.Load(int3(X + 1, RowA, 0)), BatTexture.Load(int3(X + 1, RowB, 0)), Bat.z) * Weight;
-        Column2 += lerp(BatTexture.Load(int3(X + 2, RowA, 0)), BatTexture.Load(int3(X + 2, RowB, 0)), Bat.z) * Weight;
+        const float4 Current0 = {lerp(BatTexture.Load(int3(X, RowA, 0)), BatTexture.Load(int3(X, RowB, 0)), Bat.z)};
+        const float4 Current1 = {lerp(BatTexture.Load(int3(X + 1, RowA, 0)), BatTexture.Load(int3(X + 1, RowB, 0)), Bat.z)};
+        const float4 Current2 = {lerp(BatTexture.Load(int3(X + 2, RowA, 0)), BatTexture.Load(int3(X + 2, RowB, 0)), Bat.z)};
+
+        if (BatPrev.w > 0.0f) {
+            const int PrevA = {(int)(BatPrev.x + 0.5f)};
+            const int PrevB = {(int)(BatPrev.y + 0.5f)};
+
+            Column0 += lerp(Current0, lerp(BatTexture.Load(int3(X, PrevA, 0)), BatTexture.Load(int3(X, PrevB, 0)), BatPrev.z), BatPrev.w) * Weight;
+            Column1 += lerp(Current1, lerp(BatTexture.Load(int3(X + 1, PrevA, 0)), BatTexture.Load(int3(X + 1, PrevB, 0)), BatPrev.z), BatPrev.w) * Weight;
+            Column2 += lerp(Current2, lerp(BatTexture.Load(int3(X + 2, PrevA, 0)), BatTexture.Load(int3(X + 2, PrevB, 0)), BatPrev.z), BatPrev.w) * Weight;
+        } else {
+            Column0 += Current0 * Weight;
+            Column1 += Current1 * Weight;
+            Column2 += Current2 * Weight;
+        }
     }
 
     const float4 Point = {float4(Position, 1.0f)};

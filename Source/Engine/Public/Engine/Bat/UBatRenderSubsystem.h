@@ -71,6 +71,17 @@ namespace Engine {
         bool MakeInstance(Index_t Batch, const FMatrix& World, Int32 Clip, float Seconds, Engine::FBatInstance& Instance) const;
 
         /**
+         * @brief 클립이 바뀌는 중인 인스턴스에 이전 클립의 포즈를 섞도록 지정합니다(크로스페이드).
+         * @param[in] Batch 배치 번호입니다.
+         * @param[in] Clip 이전 클립 번호입니다.
+         * @param[in] Seconds 이전 클립의 시간(초)입니다. 계속 재생 중인 것처럼 갱신해서 넘기세요.
+         * @param[in] Weight 이전 클립이 섞이는 비중(0..1)입니다.
+         * @param[in,out] Instance MakeInstance로 만든 인스턴스입니다. 월드와 현재 클립은 바꾸지 않습니다.
+         * @return 지정했으면 true입니다. 실패하면 인스턴스는 그대로(크로스페이드 없음)입니다.
+         */
+        bool SetBlendFrom(Index_t Batch, Int32 Clip, float Seconds, float Weight, Engine::FBatInstance& Instance) const;
+
+        /**
          * @brief 배치가 이번 프레임에 그릴 인스턴스 전체를 교체합니다.
          * @param[in] Batch 배치 번호입니다.
          * @param[in] Instances 새 목록입니다. 이동됩니다.

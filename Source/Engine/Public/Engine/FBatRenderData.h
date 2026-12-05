@@ -46,6 +46,26 @@ namespace Engine {
          * @brief 두 행 사이의 보간 비율(0..1)입니다.
          */
         float mFrac{};
+
+        /**
+         * @brief 크로스페이드 중인 이전 클립의 앞쪽 BAT 텍스처 행입니다. mBlend가 0이면 쓰지 않습니다.
+         */
+        Uint32 mPrevRowA{};
+
+        /**
+         * @brief 크로스페이드 중인 이전 클립의 뒤쪽 BAT 텍스처 행입니다.
+         */
+        Uint32 mPrevRowB{};
+
+        /**
+         * @brief 이전 클립의 두 행 사이 보간 비율(0..1)입니다.
+         */
+        float mPrevFrac{};
+
+        /**
+         * @brief 이전 클립이 포즈에 섞이는 비중(0..1)입니다. 0이면 현재 클립만 그리고 셰이더가 이전 클립의 텍셀을 읽지 않습니다.
+         */
+        float mBlend{};
     };
 
     /**
