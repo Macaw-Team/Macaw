@@ -1,0 +1,4 @@
+door_slam.wav, door_thud.wav
+Mixed for this project from wood_slam sounds of "100 CC0 metal and wood SFX" by rubberduck (CC0)
+https://opengameart.org/content/100-cc0-metal-and-wood-sfx
+with synthesized low tones, noise and reverb.

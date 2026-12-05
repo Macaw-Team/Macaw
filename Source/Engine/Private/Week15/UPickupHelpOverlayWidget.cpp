@@ -77,6 +77,21 @@ namespace Engine {
 		constexpr const char* BodyText{"한 칸 점프합니다."};
 		constexpr const char* ConfirmText{"확인"};
 
+		// 명령 배치 안내: 패널 높이, 아이콘과 설명 줄의 세로 중심(화면 가운데 기준, px)
+		constexpr float PlacementPanelHeight{560.0f};
+		constexpr float PlacementIconCenterY{-70.0f};
+		constexpr float PlacementIconSize{150.0f};
+		constexpr float PlacementFirstLineY{55.0f};
+		constexpr float PlacementLineGap{44.0f};
+		// 마지막 줄(지우는 방법) 앞에 더 두는 간격(px)
+		constexpr float PlacementLastLineExtraGap{12.0f};
+		constexpr float PlacementTextWidth{700.0f};
+		constexpr const char* PlacementTitleText{"명령 배치"};
+		constexpr const char* PlacementLineTexts[]{
+			"좌클릭을 누른 채 WASD로 방향을 정하고,",
+			"떼면 배치됩니다.",
+		};
+
 		const FVector4 TextColor{1.0f, 1.0f, 1.0f, 1.0f};
 		const FVector4 TransparentColor{0.0f, 0.0f, 0.0f, 0.0f};
 
@@ -173,11 +188,28 @@ namespace Engine {
 			return;
 		}
 
+		mPlacementHelp = false;
+		ApplyContent(Command);
+		BeginOpen();
+	}
+
+	bool UPickupHelpOverlayWidget::OpenPlacementHelp() {
+		if (mState != EState::Closed || mRootCanvas == nullptr) {
+			return false;
+		}
+
+		mPlacementHelp = true;
+		ApplyContent(Engine::EEscapeCommand::None);
+
+		return BeginOpen();
+	}
+
+	bool UPickupHelpOverlayWidget::BeginOpen() {
 		Engine::UWorld* World{GetOwningWorld()};
 
 		if (World == nullptr || !World->SetPaused(true)) {
 			MACAW_LOG(LogPickupHelp, Warning, "[PickupHelp] Cannot pause the world");
-			return;
+			return false;
 		}
 
 		TakeController();
@@ -187,18 +219,52 @@ namespace Engine {
 		mInputReady = false;
 		mConfirmHoverTarget = false;
 		mConfirmHoverProgress = 0.0f;
-		mDemoShown = mDemoAnimation != nullptr && Command == DemoCommand;
 		mDemoElapsed = 0.0f;
-
-		if (mDemo != nullptr) {
-			mDemo->SetVisibility(mDemoShown ? Engine::ESlateVisibility::HitTestInvisible : Engine::ESlateVisibility::Collapsed);
-		}
 
 		UpdateDemo(0.0f);
 		ApplyLayout();
 		UpdateHover(0.0f);
 		UpdateHitTest();
 		SetVisibility(Engine::ESlateVisibility::Visible);
+
+		return true;
+	}
+
+	void UPickupHelpOverlayWidget::ApplyContent(Engine::EEscapeCommand Command) {
+		mDemoShown = !mPlacementHelp && mDemoAnimation != nullptr && Command == DemoCommand;
+
+		const auto Show{[](Engine::UWidget* Widget, bool Shown) {
+			if (Widget != nullptr) {
+				Widget->SetVisibility(Shown ? Engine::ESlateVisibility::HitTestInvisible : Engine::ESlateVisibility::Collapsed);
+			}
+		}};
+
+		if (mTitle != nullptr) {
+			mTitle->SetText(mPlacementHelp ? PlacementTitleText : TitleText);
+		}
+
+		Show(mDemo, mDemoShown);
+		Show(mBody, !mPlacementHelp);
+
+		for (const Engine::FControlIconClusterWidgets& Cluster : mPlacementIcons.mClusters) {
+			for (const Core::TArray<Engine::UImage*>& Row : Cluster.mRows) {
+				for (Engine::UImage* Icon : Row) {
+					Show(Icon, mPlacementHelp);
+				}
+			}
+		}
+
+		for (Engine::UTextBlock* Joiner : mPlacementIcons.mJoiners) {
+			Show(Joiner, mPlacementHelp);
+		}
+
+		for (Engine::UTextBlock* Line : mPlacementLines) {
+			Show(Line, mPlacementHelp);
+		}
+	}
+
+	float UPickupHelpOverlayWidget::GetPanelHeight() const {
+		return mPlacementHelp ? PlacementPanelHeight : PanelHeight;
 	}
 
 	bool UPickupHelpOverlayWidget::IsOpen() const {
@@ -291,6 +357,25 @@ namespace Engine {
 		BindMenuButtonSounds(*ConfirmButton, *this);
 		mConfirmButton = ConfirmButton.get();
 		mContent->AddChild(std::move(ConfirmButton));
+
+		BuildPlacementItems();
+	}
+
+	void UPickupHelpOverlayWidget::BuildPlacementItems() {
+		const Engine::UWorld* World{GetOwningWorld()};
+		// 아이콘은 조작법 띠의 것을 쓴다. 설명은 아래 줄들로 따로 보이므로 항목의 설명 글자는 비운다
+		const Engine::FControlPromptDesc Desc{"", {{{"mouse_left"}}, {{"keyboard_w"}, {"keyboard_a", "keyboard_s", "keyboard_d"}}}};
+		mPlacementIcons = Engine::BuildControlPromptWidgets(*mContent, World != nullptr ? World->GetAssets() : nullptr, Desc, PanelItemZOrder);
+
+		if (mPlacementIcons.mLabel != nullptr) {
+			mPlacementIcons.mLabel->SetVisibility(Engine::ESlateVisibility::Collapsed);
+		}
+
+		for (const char* Text : PlacementLineTexts) {
+			std::unique_ptr<Engine::UTextBlock> Line{MakeText("PickupHelpPlacementLine", Text)};
+			mPlacementLines.push_back(Line.get());
+			mContent->AddChild(std::move(Line));
+		}
 	}
 
 	void UPickupHelpOverlayWidget::UpdateAnimation(float DeltaTime) {
@@ -354,12 +439,14 @@ namespace Engine {
 			mContent->SetRenderOpacity(ContentAlpha);
 		}
 
+		const float CurrentPanelHeight{GetPanelHeight()};
+
 		if (mPanel != nullptr) {
-			PlaceCentered(mPanel, 0.0f, 0.0f, PanelWidth, PanelHeight, Scale);
+			PlaceCentered(mPanel, 0.0f, 0.0f, PanelWidth, CurrentPanelHeight, Scale);
 			mPanel->SetCornerRadius(PanelCornerRadius * Scale);
 		}
 
-		PlaceCentered(mTitle, 0.0f, -PanelHeight * 0.5f + TitleInset, TextWidth, TitleFontSize * TextHeightPerFontSize, Scale);
+		PlaceCentered(mTitle, 0.0f, -CurrentPanelHeight * 0.5f + TitleInset, TextWidth, TitleFontSize * TextHeightPerFontSize, Scale);
 		PlaceCentered(mBody, 0.0f, mDemoShown ? DemoBodyCenterY : 0.0f, TextWidth, BodyFontSize * TextHeightPerFontSize, Scale);
 
 		if (mDemo != nullptr) {
@@ -368,7 +455,7 @@ namespace Engine {
 			PlaceCentered(mDemo, 0.0f, DemoCenterY, DemoWidth, DemoHeight, Scale);
 			mDemo->SetCornerRadius(DemoCornerRadius * Scale);
 		}
-		PlaceCentered(mConfirmButton, 0.0f, PanelHeight * 0.5f - ConfirmInset, ConfirmWidth, ConfirmHeight, Scale);
+		PlaceCentered(mConfirmButton, 0.0f, CurrentPanelHeight * 0.5f - ConfirmInset, ConfirmWidth, ConfirmHeight, Scale);
 
 		if (mTitle != nullptr) {
 			mTitle->SetFontSize(TitleFontSize * Scale);
@@ -376,6 +463,21 @@ namespace Engine {
 
 		if (mBody != nullptr) {
 			mBody->SetFontSize(BodyFontSize * Scale);
+		}
+
+		if (!mPlacementHelp) {
+			return;
+		}
+
+		const Engine::FControlPromptMetrics Metrics{PlacementIconSize, BodyFontSize};
+		const float IconsWidth{Engine::MeasureControlIconsWidth(mPlacementIcons, Metrics)};
+		Engine::PlaceControlIcons(mPlacementIcons, {0.5f, 0.5f}, -IconsWidth * 0.5f, PlacementIconCenterY, Metrics, Scale);
+
+		for (std::size_t Index{}; Index < mPlacementLines.size(); ++Index) {
+			const float ExtraGap{Index + 1 == mPlacementLines.size() ? PlacementLastLineExtraGap : 0.0f};
+			const float CenterY{PlacementFirstLineY + PlacementLineGap * static_cast<float>(Index) + ExtraGap};
+			PlaceCentered(mPlacementLines[Index], 0.0f, CenterY, PlacementTextWidth, BodyFontSize * TextHeightPerFontSize, Scale);
+			mPlacementLines[Index]->SetFontSize(BodyFontSize * Scale);
 		}
 	}
 

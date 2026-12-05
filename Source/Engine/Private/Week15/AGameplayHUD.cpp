@@ -97,6 +97,12 @@ namespace Engine {
 	void AGameplayHUD::Tick(float DeltaTime) {
 		Engine::AGameHUD::Tick(DeltaTime);
 
+		// 컷씬 중에는 일시정지만 받는다
+		if (mCutsceneMode) {
+			HandlePauseInput();
+			return;
+		}
+
 		InitializeControlsHelp();
 		UpdatePickupPrompt();
 		ShowKeysAfterPickupHelp();
@@ -111,6 +117,53 @@ namespace Engine {
 		UpdateStageTimer();
 		UpdateFastForwardIndicator();
 		HandlePauseInput();
+	}
+
+	bool AGameplayHUD::OpenCommandPlacementHelp() {
+		const Engine::UPauseMenuWidget* PauseMenu{mPauseMenu.Get()};
+		const Engine::UStageClearSubsystem* StageClear{GetStageClear()};
+		Engine::UPickupHelpOverlayWidget* Help{mPickupHelp.Get()};
+
+		if (Help == nullptr || mCutsceneMode || IsScreenTransitioning() || (PauseMenu != nullptr && PauseMenu->IsOpen()) ||
+			(StageClear != nullptr && StageClear->IsStageClearActive())) {
+			return false;
+		}
+
+		return Help->OpenPlacementHelp();
+	}
+
+	void AGameplayHUD::SetCutsceneMode(bool Active) {
+		if (Active == mCutsceneMode) {
+			return;
+		}
+
+		mCutsceneMode = Active;
+
+		if (Active) {
+			// 숨긴 위젯은 Tick이 돌지 않으므로 등장 연출은 컷씬이 끝난 뒤에 이어진다
+			for (const auto& Widget : GetWidgets()) {
+				if (Widget == nullptr || Widget.get() == mPauseMenu.Get()) {
+					continue;
+				}
+
+				mCutsceneHidden.push_back({CoreUObject::MakeObjectRef(Widget.get()), Widget->GetVisibility()});
+				Widget->SetVisibility(Engine::ESlateVisibility::Collapsed);
+			}
+
+			return;
+		}
+
+		for (const FHiddenWidget& Hidden : mCutsceneHidden) {
+			if (Engine::UUserWidget* Widget{Hidden.mWidget.Get()}) {
+				Widget->SetVisibility(Hidden.mVisibility);
+			}
+		}
+
+		mCutsceneHidden.clear();
+	}
+
+	bool AGameplayHUD::IsCutsceneMode() const {
+		return mCutsceneMode;
 	}
 
 	void AGameplayHUD::UpdateFastForwardIndicator() {

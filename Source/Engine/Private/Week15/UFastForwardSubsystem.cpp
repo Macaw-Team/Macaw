@@ -2,10 +2,12 @@
 
 #include "Core/Input.h"
 #include "CoreUObject/Reflection/Cast.h"
+#include "Engine/APlayerController.h"
 #include "Engine/Subsystem/UScreenTransitionSubsystem.h"
 #include "Engine/UGameInstance.h"
 #include "Engine/UWorld.h"
 #include "Engine/UWorldSettings.h"
+#include "Engine/Week15/AGameplayHUD.h"
 #include "Engine/Week15/AMainMenuGameMode.h"
 #include "Engine/Week15/UStageClearSubsystem.h"
 
@@ -52,6 +54,14 @@ namespace Engine {
 
 		// 메인 메뉴는 스테이지가 아니다
 		if (CoreUObject::Cast<Engine::AMainMenuGameMode>(World->GetAuthGameMode()) != nullptr) {
+			return true;
+		}
+
+		// 컷씬 중에는 배속하지 않는다
+		const Engine::APlayerController* Controller{World->GetFirstPlayerController()};
+		const auto* Hud{Controller != nullptr ? CoreUObject::Cast<Engine::AGameplayHUD>(Controller->GetHUD()) : nullptr};
+
+		if (Hud != nullptr && Hud->IsCutsceneMode()) {
 			return true;
 		}
 

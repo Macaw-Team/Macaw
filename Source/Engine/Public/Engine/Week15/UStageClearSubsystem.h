@@ -11,13 +11,14 @@
 namespace Engine {
 
 	class ACameraActor;
+	class AStageClearCameraArea;
 	class ULevelSelectOverlayWidget;
 	class UStageClearBannerWidget;
 
 	// 스테이지 클리어 연출을 진행하는 월드 서브시스템
 	// 맵에 AStageTimer가 있으면 제한 시간이 끝날 때 시작한다
 	// 타이머가 없는 맵은 군중(UCrowdSubsystem)이 한 명이라도 골에 도착하면 시작한다
-	// 카메라가 맵 전체를 비추는 궤도로 블렌드한 뒤 맵 중심을 보며 공전하고,
+	// 카메라가 맵 전체를 비추는 궤도로 블렌드한 뒤 맵 중심을 보며 공전하고(AStageClearCameraArea가 있는 맵은 그 영역 안에서 돈다),
 	// 좌클릭·스페이스·엔터를 누르면 스테이지 선택 오버레이를 띄운다.
 	// 스테이지 선택과 전환은 오버레이(ULevelSelectOverlayWidget)가 맡는다. 메인 메뉴에서는 클리어 연출을 하지 않는다.
 	// 다음 스테이지는 WorldSettings의 DefaultTargetMap이며, 오버레이를 띄우지 못하면 곧바로 그곳으로 간다
@@ -90,6 +91,8 @@ namespace Engine {
 		CoreUObject::TObjectRef<Engine::ULevelSelectOverlayWidget> mStageSelect{};
 		// HUD가 소유하는 클리어 배너
 		CoreUObject::TObjectRef<Engine::UStageClearBannerWidget> mBanner{};
+		// 맵에 지정한 공전 영역(레벨이 소유). 없으면 맵 전체 크기에 맞춰 돈다
+		CoreUObject::TObjectRef<Engine::AStageClearCameraArea> mCameraArea{};
 		FVector mOrbitCenter{};
 		// 바운딩 구가 시야에 들어오는 카메라 거리(여유 배율 적용 전)
 		float mFitDistance{};
