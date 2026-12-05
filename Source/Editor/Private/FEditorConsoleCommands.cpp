@@ -11,6 +11,7 @@
 #include "Core/Stats.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "Editor/FEditorViewport.h"
+#include "FHumanityReimport.h"
 #include "Engine/ACharacter.h"
 #include "Engine/APawn.h"
 #include "Engine/APlayerController.h"
@@ -350,6 +351,31 @@ namespace Editor {
 
             const bool Same{Loaded.mTexels == Result.mTexels && Loaded.mClips.size() == Result.mClips.size() && Loaded.mWidth == Result.mWidth && Loaded.mHeight == Result.mHeight};
             AddLog(Core::FString{"batbake: saved '"} + Out + "' and reloaded, texels " + (Same ? "identical." : "DIFFER."));
+        }});
+        // Humanity FBX(군중 10종, VIP 4종, 애니메이션)로 이미 임포트된 에셋을 제자리에서 갱신하고 BAT를 다시 굽습니다. apply를 빼면 검사만 하고 아무것도 쓰지 않습니다.
+        mConsoleCommands.Register({"humanity.reimport", "<FBX folder> [apply]", {"apply"}, [this](const Editor::FConsoleInvocation& Invocation) {
+            Asset::FAssetManager* Assets{GetProject() != nullptr ? GetProject()->GetAssets() : nullptr};
+            Core::FString Arguments{Invocation.mArguments};
+            bool Apply{};
+
+            if (Arguments.size() >= 5 && Arguments.substr(Arguments.size() - 5) == "apply") {
+                Apply = true;
+                Arguments.erase(Arguments.size() - 5);
+            }
+
+            while (!Arguments.empty() && std::isspace(static_cast<unsigned char>(Arguments.back()))) {
+                Arguments.pop_back();
+            }
+
+            if (Assets == nullptr || Arguments.empty()) {
+                AddLog("humanity: " + MakeUsage(Invocation));
+
+                return;
+            }
+
+            Editor::ReimportHumanity(*Assets, Core::FilePath::FromUtf8(Arguments), Apply, [this](const Core::FString& Line) {
+                AddLog(Line);
+            });
         }});
         // fps와 군중 통계를 프레임마다 CSV로 저장해 최적화 전후를 비교합니다.
         mConsoleCommands.Register({"statlog", "start [name] [frames] [warmup] [note...] | cancel | status", {"start", "cancel", "status"}, [this](const Editor::FConsoleInvocation& Invocation) {

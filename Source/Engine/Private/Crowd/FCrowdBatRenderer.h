@@ -47,8 +47,15 @@ namespace Engine {
     private:
         struct FVariantBatch {
             Index_t mBatch{InvalidIndex};
-            Int32 mWalk{-1};
             Int32 mIdle{-1};
+            Int32 mWalk{-1};
+            Int32 mRun{-1};
+            Int32 mJumpStart{-1};
+            Int32 mJumpLoop{-1};
+            Int32 mJumpEnd{-1};
+            Int32 mFall{-1};
+            float mJumpStartDuration{};
+            float mJumpEndDuration{};
             bool mFailed{};
         };
 

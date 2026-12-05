@@ -2,8 +2,8 @@
     "Version": 1,
     "MeshPath": "Characters/SK_AdultFemale_Regular_Skirt/SK_AdultFemale_Regular_Skirt.masset",
     "SkeletonPath": "Characters/SK_AdultFemale_Regular_Skirt/SK_AdultFemale_Regular_Skirt_Skeleton.masset",
-    "BoneCount": 18,
-    "Width": 54,
+    "BoneCount": 20,
+    "Width": 60,
     "Height": 233,
     "Clips": [
         {
@@ -39,7 +39,7 @@
             "StartRow": 168,
             "FrameCount": 8,
             "FrameRate": 30.0,
-            "Looping": true,
+            "Looping": false,
             "NativeSpeed": 0.0
         },
         {
@@ -57,7 +57,7 @@
             "StartRow": 200,
             "FrameCount": 9,
             "FrameRate": 30.0,
-            "Looping": true,
+            "Looping": false,
             "NativeSpeed": 0.0
         },
         {

@@ -1230,6 +1230,13 @@ void FContentBrowserWidget::DrawContentContextMenu(const std::filesystem::path& 
         if (ImGui::MenuItem("Physics Asset Editor")) {
             mAssetEditors.OpenContentAsset(mSelectedContentPath, Asset::EAssetType::PhysicsAsset);
         }
+
+        // 정점·인덱스·스킨 가중치만 교체합니다. 머티리얼·스켈레톤·애니메이션을 다루지 않는 이유는 FAssetManager::ReImportSkeletalMesh 주석에 있습니다.
+        if (ImGui::MenuItem("ReImport (Only Mesh)...", nullptr, false, CanEdit)) {
+            mImports.RequestReimportMesh(mSelectedContentPath);
+        }
+
+        ImGui::SetItemTooltip("Replaces only the vertices, indices and skin weights of this skeletal mesh from a source file (FBX).\nMaterials, skeleton and animations are NOT reimported yet: the existing ones are kept as they are.\nThe bone order must match the existing skeleton.");
     }
 
     if (!mSelectedContentPath.empty()) {

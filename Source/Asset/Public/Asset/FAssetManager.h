@@ -514,6 +514,28 @@ namespace Asset {
         bool ImportAsset(const std::filesystem::path& Source, const std::filesystem::path& Directory, const Asset::FAssetImportOption& Option, std::filesystem::path& ImportedPath, Core::FString& Error);
 
         /**
+         * @brief 기존 스켈레탈 메시 에셋의 정점·인덱스·스킨 가중치만 원본 파일(FBX 등)로 다시 읽어 같은 파일과 같은 GUID로 교체합니다.
+         * @details ReImport(Only Mesh)의 구현입니다. 의도적으로 범위를 좁혀 둔 기능이며, 다음은 하지 않습니다.
+         *          - 머티리얼·텍스처·애니메이션을 새로 만들거나 갱신하지 않습니다. 슬롯의 머티리얼 경로는 슬롯 이름이 같은 기존 슬롯 것을 그대로 가져옵니다.
+         *            (이름이 맞는 슬롯이 없고 슬롯 수가 같으면 같은 순서의 기존 슬롯 것을 씁니다. 그래도 없으면 비워 두고 로그를 남깁니다.)
+         *          - 스켈레톤을 만들거나 바꾸지 않습니다. 메시 에셋은 스켈레톤을 참조하지 않고 스킨 가중치를 본 '인덱스'로만 저장하므로,
+         *            새 원본의 본 순서가 기존 스켈레톤과 다르면 BAT·애니메이션이 조용히 틀어집니다. 그래서 같은 폴더의 `<메시이름>_Skeleton.masset`이
+         *            있으면 본 개수·이름·순서가 같은지 검사해 다르면 거부합니다. 그 파일이 없으면 검사하지 못했다는 경고만 남기고 진행합니다.
+         *          - 기존에 있던 에셋을 지우지 않습니다(언리얼 리임포트처럼 사라진 슬롯의 머티리얼도 방치).
+         *          - 천(Clothing) 연결은 형상이 바뀌므로 USkeletalMesh::SetMeshData가 버립니다. 물리 에셋 경로는 유지합니다.
+         *          메시 객체는 캐시에 있는 것을 그 자리에서 고쳐 쓰므로 GUID와 이 메시를 참조하는 레벨·에셋 연결이 그대로 유지됩니다.
+         *          이미 GPU에 올라간 사본과 BAT 배치는 갱신되지 않으니 월드나 BAT 창은 다시 열어야 합니다.
+         * @param[in] Source 다시 읽을 원본 파일입니다. 처음 임포트할 때와 같은 축·단위·변환 옵션을 써야 BAT·애니메이션과 크기가 맞습니다.
+         * @param[in] MeshPath 교체할 스켈레탈 메시 에셋의 Content 상대 경로입니다.
+         * @param[in] Option 좌표축·변환·노멀 옵션입니다. 메시·스켈레톤 읽기는 켜고 머티리얼·텍스처·애니메이션은 이 함수가 끕니다.
+         * @param[out] Error 실패 원인을 받을 문자열입니다.
+         * @param[in] SkeletonPath 본 순서를 비교할 스켈레톤 에셋 경로입니다. 비우면 같은 폴더의 `<메시이름>_Skeleton.masset`을 씁니다.
+         *            스켈레톤을 따로 갖지 않는 메시(다른 체형 메시나 VIP)는 그 체형의 스켈레톤을 직접 지정하세요.
+         * @return 교체하고 저장했으면 true입니다.
+         */
+        bool ReImportSkeletalMesh(const std::filesystem::path& Source, const std::filesystem::path& MeshPath, const Asset::FAssetImportOption& Option, Core::FString& Error, const std::filesystem::path& SkeletonPath = {});
+
+        /**
          * @brief 외부 이미지를 읽어 프로젝트의 텍스처 에셋 파일로 저장합니다.
          * @param[in] Source 프로젝트에 가져올 외부 파일 경로입니다.
          * @param[in] Target 프로젝트 콘텐츠 폴더 안에 저장할 대상 에셋 경로입니다.
