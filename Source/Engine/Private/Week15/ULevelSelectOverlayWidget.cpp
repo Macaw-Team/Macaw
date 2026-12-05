@@ -448,6 +448,16 @@ namespace Engine {
 		}
 	}
 
+	void ULevelSelectOverlayWidget::SetSelectedLevelIndex(Int32 Index) {
+		mSelectedIndex = std::clamp(Index, 0, GetLastSelectableIndex());
+		mSelectionTweening = false;
+		mVisualIndex = static_cast<float>(mSelectedIndex);
+
+		if (mRootCanvas != nullptr) {
+			ApplyLayout();
+		}
+	}
+
 	bool ULevelSelectOverlayWidget::MoveSelection(Int32 Delta) {
 		const Int32 Target{std::clamp(mSelectedIndex + Delta, 0, GetLastSelectableIndex())};
 

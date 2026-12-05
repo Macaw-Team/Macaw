@@ -24,8 +24,6 @@ namespace Engine {
 	namespace {
 		constexpr float EscapeJogSpeed{8.0f};
 		constexpr float EscapeSprintSpeed{13.0f};
-		// 달리기 구분 없이 항상 쓰는 이동 속도(m/s). 맵에 저장된 Jog/Sprint 속도와 Shift 입력은 무시한다
-		constexpr float EscapeRunSpeed{13.0f};
 		constexpr float EscapeCrouchSpeed{3.0f};
 		constexpr float JumpZVelocity{ 6.0f };
 
@@ -451,7 +449,7 @@ namespace Engine {
 
 	float AEscapeCharacter::ResolveMaxWalkSpeed(bool Crouching, bool) const {
 		// 달리기 구분이 없다. Shift는 이동 속도에 쓰지 않는다
-		return Crouching ? GetCrouchSpeed() : EscapeRunSpeed;
+		return Crouching ? GetCrouchSpeed() : mRunSpeed;
 	}
 
 	void AEscapeCharacter::ApplyEscapeMovementSettings() {
@@ -462,7 +460,7 @@ namespace Engine {
 		}
 
 		// 입력에 즉각 반응하도록 가속/감속과 회전 속도를 크게 설정
-		Movement->SetMaxWalkSpeed(EscapeRunSpeed);
+		Movement->SetMaxWalkSpeed(mRunSpeed);
 		Movement->SetMaxAcceleration(60.0f);
 		Movement->SetBrakingDecelerationWalking(60.0f);
 		Movement->SetRotationRateYaw(900.0f);
@@ -472,7 +470,7 @@ namespace Engine {
 	void AEscapeCharacter::ApplyEscapeCameraSettings() {
 		if (Engine::USpringArmComponent* Boom{GetCameraBoom()}) {
 			// 맵 전체 흐름이 보이도록 멀리 떨어진 카메라 거리(m)
-			Boom->SetTargetArmLength(14.0f);
+			Boom->SetTargetArmLength(mDefaultZoomDistance);
 			Boom->SetTargetOffset({0.0f, 0.0f, 0.5f});
 			// 멀리 있는 카메라가 지형에 막혀 끌려오지 않도록 충돌 검사를 끄고, 빠른 이동에 맞춰 부드럽게 따라가게 함
 			Boom->SetDoCollisionTest(false);

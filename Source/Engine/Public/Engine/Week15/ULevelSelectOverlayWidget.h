@@ -40,6 +40,9 @@ namespace Engine {
 		// 다음 스테이지 목록 위치를 정하고 그 노드를 선택한다. 목록에 없으면(-1) 마지막 스테이지를 선택한다
 		void SetNextLevelIndex(Int32 NextIndex);
 
+		// 연출 없이 Index 노드를 바로 선택한다. 고를 수 있는 범위로 맞춘다. SetNextLevelIndex 뒤에 부른다
+		void SetSelectedLevelIndex(Int32 Index);
+
 		// 선택을 Delta만큼 옮긴다. 잠긴 스테이지로는 가지 않는다. 옮겼으면 true
 		bool MoveSelection(Int32 Delta);
 

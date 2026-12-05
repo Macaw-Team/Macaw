@@ -289,6 +289,38 @@ namespace Engine {
         return Data != nullptr && Data->mWalkable;
     }
 
+    bool FCrowdEscapeGround::IsInsideTerrain(float X, float Y, float Z) const {
+        if (!IsReady()) {
+            return false;
+        }
+
+        // 바닥 윗면보다 이만큼 아래여야 옆면에 박힌 것으로 봅니다. 계단 위로 뛰거나 바닥에 막 내려앉는 사람은 막지 않습니다.
+        constexpr float SideTolerance{0.3f};
+        const Engine::FEscapeCellIndex Index{ToCellIndex(X, Y, Z)};
+
+        // 맵 밖은 둘레 벽으로 봅니다. 공중에서 맵 밖으로 나가지 않고 가장자리를 따라 떨어집니다.
+        if (Index.mX < 0 || Index.mY < 0 || Index.mX >= mWidth || Index.mY >= mHeight) {
+            return true;
+        }
+
+        // 격자 위아래는 막을 지형이 없습니다.
+        if (Index.mZ < 0 || Index.mZ >= mDepth) {
+            return false;
+        }
+
+        const FCellData* Data{GetCellData(Index)};
+
+        if (Data == nullptr) {
+            return false;
+        }
+
+        if (Data->mSolid) {
+            return true;
+        }
+
+        return Data->mWalkable && Z < GetFloorHeight(Index, X, Y) - SideTolerance;
+    }
+
     float FCrowdEscapeGround::GetGroundHeight(float X, float Y, float Z) const {
         if (!IsReady()) {
             return Z;

@@ -84,6 +84,15 @@ namespace Engine {
 		UPROPERTY(Edit, Serialize, Category = "Escape Command", Getter = GetMaxArrowPlaceDistance, Setter = SetMaxArrowPlaceDistance)
 		float mMaxArrowPlaceDistance{3.0f};
 
+		// 달리기 구분 없이 항상 쓰는 이동 속도(m/s). 맵에 저장된 Jog/Sprint 속도와 Shift 입력은 무시한다.
+		// 칸을 크게 만든 맵은 같은 시간에 지나가도록 칸 크기 비율만큼 올린다
+		UPROPERTY(Edit, Serialize, Category = "Escape Movement")
+		float mRunSpeed{13.0f};
+
+		// 시작할 때 카메라 거리(m). 맵 전체 흐름이 보이도록 멀리 둔다
+		UPROPERTY(Edit, Serialize, Category = "Escape Camera")
+		float mDefaultZoomDistance{14.0f};
+
 		// 줌인했을 때 가장 가까운 카메라 거리(m)
 		UPROPERTY(Edit, Serialize, Category = "Escape Camera")
 		float mMinZoomDistance{6.0f};
