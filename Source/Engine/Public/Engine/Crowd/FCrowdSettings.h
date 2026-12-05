@@ -107,13 +107,9 @@ namespace Engine {
         UPROPERTY(Edit, Serialize, Category = "Crowd Spacing")
         float mMinSpeedScale{0.15f};
 
-        // 이웃에게 밀려서도 가장자리 밖으로 떨어질 수 있는지. 끄면 스스로 걸어 나갈 때만 떨어집니다
+        // 이웃에게 밀려서도 가장자리 밖으로 떨어질 수 있는지. 벽 앞에 멈춘 무리에서 가장자리 사람이 밀려 떨어지게 합니다. 끄면 스스로 걸어 나갈 때만 떨어집니다
         UPROPERTY(Edit, Serialize, Category = "Crowd Spacing")
-        bool mAllowPushOffEdges{false};
-
-        // 앞이 막힌(막힘 대기) 사람이 덜 붐비는 옆으로 비켜서는 속도(m/s). 넓은 곳에서 벽 앞에 부채꼴로 쌓이게 합니다. 0이면 비키지 않습니다
-        UPROPERTY(Edit, Serialize, Category = "Crowd Spacing")
-        float mSidestepSpeed{1.5f};
+        bool mAllowPushOffEdges{true};
 
         // 플레이어 캡슐과 겹친 거리 1m당 사람을 밀어내는 속도(1/s)
         UPROPERTY(Edit, Serialize, Category = "Crowd Player")
@@ -162,6 +158,10 @@ namespace Engine {
         // 가장 낮은 바닥보다 이만큼 떨어지면 지웁니다(m)
         UPROPERTY(Edit, Serialize, Category = "Crowd Fall")
         float mFallRemoveDepth{20.0f};
+
+        // 떨어지다 아래 바닥에 착지한 뒤 제자리에 멈춰 있는 시간(초). 착지 애니메이션 길이에 맞춥니다. 0이면 바로 걷습니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Fall")
+        float mLandPauseDuration{0.3f};
 
         // 점프 수평 거리(칸). 점프 칸 중심에서 뛰어 이만큼 앞 칸 중심에 내려앉습니다. 2면 1칸짜리 구멍이나 1×1 블록을 넘습니다
         UPROPERTY(Edit, Serialize, Category = "Crowd Jump")

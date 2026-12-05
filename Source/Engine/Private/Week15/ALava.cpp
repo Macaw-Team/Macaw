@@ -6,6 +6,7 @@
 #include "CoreUObject/Reflection/Cast.h"
 #include "CoreUObject/Reflection/NewObject.h"
 #include "Engine/Component/UParticleSystemComponent.h"
+#include "Engine/Crowd/UCrowdSubsystem.h"
 #include "Engine/Curves/FFloatCurveKey.h"
 #include "Engine/GameLogic/AEscapeController.h"
 #include "Engine/Particles/Module/UParticleModuleAcceleration.h"
@@ -26,6 +27,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <utility>
 
 namespace Engine {
@@ -211,6 +213,13 @@ namespace Engine {
 			Embers->ResetParticles();
 		}
 
+		// 용암이 사라지면 군중이 더는 빠지지 않게 끈다
+		Engine::UWorld* World{GetWorld()};
+
+		if (Engine::UCrowdSubsystem* Crowd{World != nullptr ? World->GetSubsystem<Engine::UCrowdSubsystem>() : nullptr}) {
+			Crowd->SetKillHeight(-std::numeric_limits<float>::infinity());
+		}
+
 		Engine::AActor::EndPlay();
 	}
 
@@ -219,6 +228,7 @@ namespace Engine {
 
 		UpdateSurfaceZ();
 		UpdatePlayerRespawnZ();
+		UpdateCrowdKillHeight();
 		UpdateSurfaceMaterial();
 		UpdateEmbers();
 	}
@@ -382,6 +392,14 @@ namespace Engine {
 		}
 
 		Controller->SetRespawnZ(std::max(mOriginalRespawnZ, GetSurfaceZ()));
+	}
+
+	void ALava::UpdateCrowdKillHeight() {
+		Engine::UWorld* World{GetWorld()};
+
+		if (Engine::UCrowdSubsystem* Crowd{World != nullptr ? World->GetSubsystem<Engine::UCrowdSubsystem>() : nullptr}) {
+			Crowd->SetKillHeight(GetSurfaceZ());
+		}
 	}
 
 	void ALava::UpdateSurfaceZ() {

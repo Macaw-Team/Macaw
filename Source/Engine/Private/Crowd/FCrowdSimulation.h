@@ -14,6 +14,7 @@
 #include "Crowd/FCrowdProcessors.h"
 #include "Engine/Crowd/FCrowdSettings.h"
 
+#include <limits>
 #include <memory>
 #include <random>
 
@@ -85,6 +86,12 @@ namespace Engine {
          */
         void SetObstacles(Core::TArray<Engine::FCrowdObstacle> Obstacles);
 
+        /**
+         * @brief 용암 표면 높이를 받아 둡니다. 발이 이보다 낮은 사람은 다음 Tick의 Despawn 단계에서 용암에 빠진 것으로 지웁니다.
+         * @param[in] Height 용암 표면의 월드 Z입니다. 용암이 없으면 -무한대(처음 값)를 넘깁니다.
+         */
+        void SetKillHeight(float Height);
+
         /** @brief 지금 인원입니다. */
         Uint32 GetAgentCount() const;
 
@@ -142,6 +149,7 @@ namespace Engine {
         double mTotalMilliseconds{};                                           ///< 처리 단계 전체 시간(평균)
         Core::TArray<Engine::FCrowdCell> mChangedCells{};                      ///< 다음 State 단계에서 다시 읽게 할 바뀐 칸
         Core::TArray<Engine::FCrowdObstacle> mObstacles{};                     ///< 이번 프레임의 움직이는 장애물(플레이어)
+        float mKillHeight{-std::numeric_limits<float>::infinity()};            ///< 용암 표면 높이(월드 Z). 용암이 없으면 -무한대
         std::mt19937 mRandom{20261204u};                                       ///< 생성 위치·속도용 난수
     };
 

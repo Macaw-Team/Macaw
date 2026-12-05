@@ -202,7 +202,8 @@ namespace Engine {
 		const Engine::UCrowdSubsystem* Crowd{World != nullptr ? World->GetSubsystem<Engine::UCrowdSubsystem>() : nullptr};
 
 		const Uint32 Saved{Crowd != nullptr ? Crowd->GetArrivedCount() : 0u};
-		const Uint32 Fell{Crowd != nullptr ? Crowd->GetFellCount() : 0u};
+		// 용암에 빠진 사람도 잃은 사람으로 함께 센다
+		const Uint32 Fell{Crowd != nullptr ? Crowd->GetFellCount() + Crowd->GetBurnedCount() : 0u};
 
 		if (mSavedText != nullptr && Saved != mShownSaved) {
 			mSavedText->SetText(Core::FString{std::to_string(Saved)});

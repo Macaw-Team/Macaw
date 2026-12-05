@@ -116,6 +116,10 @@ namespace Engine {
         mObstacles = std::move(Obstacles);
     }
 
+    void FCrowdSimulation::SetKillHeight(float Height) {
+        mKillHeight = Height;
+    }
+
     void FCrowdSimulation::Stop(Engine::UWorld& World) {
         mBoxes.Clear(World);
         mBat.Clear(World);
@@ -178,6 +182,7 @@ namespace Engine {
         const Core::TArray<Engine::FCrowdCell> NoSpawnCells{};
         Uint32 NoPendingSpawn{};
         Engine::FCrowdContext Context{mAgents, *mGround, mSettings, mNeighbors, mStats, mRandom, NoSpawnCells, NoPendingSpawn, Engine::ECrowdHeading::North, StepTime, mChangedCells, nullptr, &mObstacles};
+        Context.mKillHeight = mKillHeight;
 
         for (std::size_t Index{1}; Index < mProcessors.size(); ++Index) {
             const auto StepStart{FClock::now()};
@@ -308,7 +313,7 @@ namespace Engine {
         char Buffer[96]{};
         std::snprintf(Buffer, sizeof(Buffer), "%.3f ms", mTotalMilliseconds);
 
-        Core::FString Text{"crowd: " + std::to_string(mAgents.Num()) + " agents (" + std::to_string(GetPendingSpawn()) + " pending), arrived " + std::to_string(mStats.mArrived) + ", fell " + std::to_string(mStats.mFell) + ", boxes " + std::to_string(mBoxes.Num()) + ", bat " + std::to_string(mBat.Num()) + ", update " + Buffer + " ["};
+        Core::FString Text{"crowd: " + std::to_string(mAgents.Num()) + " agents (" + std::to_string(GetPendingSpawn()) + " pending), arrived " + std::to_string(mStats.mArrived) + ", fell " + std::to_string(mStats.mFell) + ", burned " + std::to_string(mStats.mBurned) + ", boxes " + std::to_string(mBoxes.Num()) + ", bat " + std::to_string(mBat.Num()) + ", update " + Buffer + " ["};
 
 
         for (std::size_t Index{}; Index < mProcessors.size(); ++Index) {

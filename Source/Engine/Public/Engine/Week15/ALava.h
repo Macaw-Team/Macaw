@@ -27,6 +27,7 @@ namespace Engine {
 	// 표면 머티리얼은 플레이 중에 Content/Lava의 텍스처로 만든다. 에디터에서는 Surface의 Material 설정이 보인다
 	// 플레이 중에는 표면 전체에서 불똥 파티클이 솟아오른다
 	// 플레이어가 표면 아래로 내려가면 부활하도록 AEscapeController의 Respawn Z를 표면 높이까지 올린다
+	// 군중은 발이 표면 아래로 내려가면 용암에 빠져 사라진다(UCrowdSubsystem::SetKillHeight)
 	UCLASS()
 	class ALava final : public Engine::AActor {
 		GENERATED_BODY()
@@ -66,6 +67,8 @@ namespace Engine {
 		std::unique_ptr<Engine::UParticleSystem> BuildEmberSystem() const;
 		// 컨트롤러의 원래 Respawn Z와 용암 표면 중 높은 쪽을 부활 높이로 넣는다
 		void UpdatePlayerRespawnZ();
+		// 군중에 용암 표면 높이를 넘긴다. 발이 표면 아래로 내려간 사람은 용암에 빠져 사라진다
+		void UpdateCrowdKillHeight();
 
 	private:
 		// 제한 시간 동안 올라갈 높이(m)
