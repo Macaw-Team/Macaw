@@ -69,11 +69,34 @@ namespace Engine {
 		// 땅에 서 있을 때 발밑 칸의 흐름(컨베이어)만큼 밀림. 막히면 벽을 따라 미끄러짐
 		void ApplyGroundFlow(float DeltaTime);
 		void ApplyEscapeCameraSettings();
+		// 마우스 휠: 위로 굴리면 줌인(카메라가 가까워짐), 아래로 굴리면 줌아웃
+		void HandleZoomInput(const Core::FInput& Input);
+		// 카메라 거리를 목표 거리로 부드럽게 옮김
+		void UpdateCameraZoom(float DeltaTime);
 
 	private:
 		// 화살표를 놓을 칸을 찾을 때 발에서 칸 중심까지 허용하는 최대 수평 거리(m)
 		UPROPERTY(Edit, Serialize, Category = "Escape Command", Getter = GetMaxArrowPlaceDistance, Setter = SetMaxArrowPlaceDistance)
 		float mMaxArrowPlaceDistance{3.0f};
+
+		// 줌인했을 때 가장 가까운 카메라 거리(m)
+		UPROPERTY(Edit, Serialize, Category = "Escape Camera")
+		float mMinZoomDistance{6.0f};
+
+		// 줌아웃했을 때 가장 먼 카메라 거리(m)
+		UPROPERTY(Edit, Serialize, Category = "Escape Camera")
+		float mMaxZoomDistance{24.0f};
+
+		// 휠 한 칸에 바뀌는 카메라 거리(m)
+		UPROPERTY(Edit, Serialize, Category = "Escape Camera")
+		float mZoomStep{2.0f};
+
+		// 목표 거리로 따라가는 빠르기. 클수록 빨리 도착하고, 0이면 바로 바뀜
+		UPROPERTY(Edit, Serialize, Category = "Escape Camera")
+		float mZoomSmoothSpeed{10.0f};
+
+		// 휠로 정한 목표 카메라 거리(m). BeginPlay 에서 처음 거리로 맞춤
+		float mZoomTargetDistance{14.0f};
 
 		CoreUObject::TObjectRef<Engine::AEscapeGrid> mGrid{};
 		Engine::EEscapeCommand mSelectedCommand{Engine::EEscapeCommand::Turn};

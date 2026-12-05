@@ -59,9 +59,17 @@ namespace Engine {
 		if (!HasCommand(mSelectedCommand)) {
 			mSelectedCommand = Engine::EEscapeCommand::Turn;
 		}
+
+		// 줌은 처음 카메라 거리에서 시작
+		if (const Engine::USpringArmComponent* Boom{GetCameraBoom()}) {
+			mZoomTargetDistance = std::clamp(Boom->GetTargetArmLength(), std::min(mMinZoomDistance, mMaxZoomDistance), std::max(mMinZoomDistance, mMaxZoomDistance));
+		}
 	}
 
 	void AEscapeCharacter::Input(const Core::FInput& Input, float DeltaTime) {
+		// 휠 줌은 화살표 미리보기 중에도 받음
+		HandleZoomInput(Input);
+
 		// 좌클릭을 누르면 미리보기 시작(명령이 있는 칸이면 해제)
 		if (Input.WasPressed(Core::EKey::MouseLeft, Core::EInputRoute::Game)) {
 			HandleArrowPress();
@@ -311,6 +319,48 @@ namespace Engine {
 		}
 
 		ApplyGroundFlow(DeltaTime);
+		UpdateCameraZoom(DeltaTime);
+	}
+
+	void AEscapeCharacter::HandleZoomInput(const Core::FInput& Input) {
+		const float Wheel{Input.GetMouseWheel(Core::EInputRoute::Game)};
+
+		if (Wheel == 0.0f) {
+			return;
+		}
+
+		// 휠 값은 한 칸에 1. 위(+)로 굴리면 거리를 줄여 줌인
+		const float MinDistance{std::min(mMinZoomDistance, mMaxZoomDistance)};
+		const float MaxDistance{std::max(mMinZoomDistance, mMaxZoomDistance)};
+		mZoomTargetDistance = std::clamp(mZoomTargetDistance - Wheel * mZoomStep, MinDistance, MaxDistance);
+	}
+
+	void AEscapeCharacter::UpdateCameraZoom(float DeltaTime) {
+		Engine::USpringArmComponent* Boom{GetCameraBoom()};
+
+		if (Boom == nullptr) {
+			return;
+		}
+
+		const float Current{Boom->GetTargetArmLength()};
+
+		if (Current == mZoomTargetDistance) {
+			return;
+		}
+
+		// 프레임 속도와 상관없이 같은 느낌으로 다가가게 지수 감쇠. 거의 닿으면 딱 맞춤
+		float Next{mZoomTargetDistance};
+
+		if (mZoomSmoothSpeed > 0.0f && DeltaTime > 0.0f) {
+			const float Alpha{1.0f - std::exp(-mZoomSmoothSpeed * DeltaTime)};
+			Next = Current + (mZoomTargetDistance - Current) * Alpha;
+
+			if (std::abs(mZoomTargetDistance - Next) < 0.01f) {
+				Next = mZoomTargetDistance;
+			}
+		}
+
+		Boom->SetTargetArmLength(Next);
 	}
 
 	void AEscapeCharacter::ApplyGroundFlow(float DeltaTime) {
