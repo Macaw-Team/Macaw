@@ -12,9 +12,14 @@ namespace Engine {
 	class UControlsBarWidget;
 	class UImage;
 	class UTextBlock;
+	class UWorld;
+	enum class EVipStatus : Uint8;
 
 	// 화면을 흐리고 스테이지 노드를 가로로 늘어놓아 플레이할 스테이지를 고르는 오버레이
 	// 노드 상태: 다음 스테이지보다 앞은 클리어, 다음 스테이지는 현재, 그 뒤는 잠김
+	// 노드 아래에는 그 스테이지의 VIP를 한 줄로 늘어놓는다(UVipRecordSubsystem의 기록: 구출, 추락, 구조 대기. 잠긴 스테이지는 "?")
+	// 열린 스테이지를 선택하면 VIP 칸 사이가 벌어지며 아래에 이름(Week15Levels의 VIP 이름)이 나타나, 들어가기 전에 누가 있는지 보인다
+	// 선택한 스테이지에 아직 구하지 못한 VIP가 있으면 옆에 "살려주세요..!" 말풍선을 띄운다
 	// 화면 아래에는 조작 안내 띠가 올라온다
 	// 입력: ←→/A·D로 고르고 Enter·Space로 그 스테이지로 넘어간다. 열린 노드를 좌클릭하면 그 노드를 고르고, 고른 노드를 좌클릭하면 넘어간다. 닫을 수 있으면 Esc로 닫기를 요청한다
 	// 닫을 때는 등장 연출을 거꾸로 재생한 뒤 숨는다
@@ -61,7 +66,29 @@ namespace Engine {
 			Engine::UImage* mImage{};
 		};
 
+		// VIP 칸 하나의 위젯이며 포인터는 mRootCanvas 트리가 소유한다
+		struct FVipWidgets {
+			// 구출일 때 뒤에 까는 빛 번짐
+			Engine::UImage* mGlow{};
+			Engine::UImage* mCircle{};
+			// 사람 모양(머리, 몸)
+			Engine::UImage* mHead{};
+			Engine::UImage* mBody{};
+			// 추락일 때 겹치는 X의 두 획
+			Engine::UImage* mCrossA{};
+			Engine::UImage* mCrossB{};
+			// 잠긴 스테이지의 "?"
+			Engine::UTextBlock* mMark{};
+			// 칸 아래 VIP 이름. 열린 스테이지를 선택했을 때만 보인다
+			Engine::UTextBlock* mName{};
+			Engine::EVipStatus mStatus{};
+		};
+
 		void BuildWidgetTree();
+		// 스테이지마다 VIP 칸 위젯과 말풍선을 만든다. 결과는 VIP 기록에서 이때 한 번 읽는다
+		void BuildVipWidgets(const Engine::UWorld* World);
+		// 노드 아래 VIP 줄과 말풍선의 위치와 모양을 정한다
+		void ApplyVipLayout();
 		// 선택·진행 상태에 맞게 노드, 선, 글자의 위치와 모양을 정한다
 		void ApplyLayout();
 		// 선택할 수 있는 마지막 목록 위치
@@ -94,6 +121,12 @@ namespace Engine {
 		Core::TArray<FNodeWidgets> mNodes{};
 		// mLines[i]는 노드 i와 i+1 사이 선
 		Core::TArray<Engine::UImage*> mLines{};
+		// 모든 스테이지의 VIP 칸을 스테이지 순서, 그 안에서 순번 순서로 담는다. mVipCounts[i]는 i번째 스테이지의 칸 수
+		Core::TArray<FVipWidgets> mVips{};
+		Core::TArray<Int32> mVipCounts{};
+		Engine::UImage* mBubble{};
+		Engine::UImage* mBubbleTail{};
+		Engine::UTextBlock* mBubbleText{};
 		Engine::UTextBlock* mStageLabel{};
 		Engine::UTextBlock* mNameLabel{};
 		Engine::UControlsBarWidget* mControlsBar{};

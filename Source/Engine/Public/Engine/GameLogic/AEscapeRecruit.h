@@ -7,6 +7,7 @@
 #include "Engine/AActor.h"
 #include "Engine/Crowd/CrowdTypes.h"
 #include "Engine/GameLogic/AEscapeGrid.h"
+#include "Engine/Week15/UVipRecordSubsystem.h"
 #include "AEscapeRecruit.generated.h"
 
 namespace Engine {
@@ -19,6 +20,7 @@ namespace Engine {
 	// 그래서 군중 안에서도 VIP 모델로 보이고, 그 사람이 출구에 도착하거나 떨어져 사라지면 이 액터도 사라짐
 	// 에디터에서 옮기면 수평 위치가 격자 칸 중심으로 맞춰짐. 높이는 놓은 그대로(바닥 위에 둠). 기다리는 동안 바라볼 방향은 액터 회전
 	// 격자는 이 액터를 지형으로 읽지 않음(사람 모델의 머리가 바닥으로 잡히지 않게)
+	// VipSlot을 0 이상으로 매기면 이 스테이지의 그 순번 VIP로 기록됨(구출/추락). 스테이지 선택 메뉴가 그 기록을 보여 줌
 	UCLASS()
 	class AEscapeRecruit : public Engine::AActor {
 		GENERATED_BODY()
@@ -43,6 +45,12 @@ namespace Engine {
 
 		// 군중에서 이 VIP 를 찾는 표식 번호. 합류 전에는 0
 		Uint32 GetAgentTag() const;
+
+		// 군중에서 사라진 결과(출구 도착/추락). 아직 사라지지 않았으면 None
+		Engine::ECrowdTagOutcome GetOutcome() const;
+
+		Int32 GetVipSlot() const;
+		bool SetVipSlot(Int32 Slot);
 
 		FRecruitDelegate& GetOnRecruitJoined();
 		FRecruitDelegate& GetOnRecruitLeft();
@@ -83,6 +91,8 @@ namespace Engine {
 		bool FollowAgent();
 		// 걷기/서기 동작으로 바꿈. 같은 동작이면 그대로 둠(처음부터 다시 재생하지 않게)
 		void PlayMotion(bool Walking);
+		// 순번이 있으면 이번 판 상태(구출/추락)를 VIP 기록(UVipRecordSubsystem)에 알림
+		void ReportVipStatus(Engine::EVipStatus Status) const;
 
 	private:
 		UPROPERTY(Edit, Serialize, Category = "Recruit", Getter = IsSnapToGrid, Setter = SetSnapToGrid)
@@ -90,6 +100,10 @@ namespace Engine {
 
 		UPROPERTY(Edit, Serialize, Category = "Recruit", Getter = IsRecruitEnabled, Setter = SetRecruitEnabled)
 		bool mEnabled{true};
+
+		// 이 스테이지의 몇 번째 VIP 인지(0부터). 스테이지 목록(Week15Levels)의 VIP 이름 순서와 맞춤. -1이면 기록하지 않음
+		UPROPERTY(Edit, Serialize, Category = "Recruit", Getter = GetVipSlot, Setter = SetVipSlot)
+		Int32 mVipSlot{-1};
 
 		// 기다리는 동안의 모습. 군중과 같은 사람 메시를 써서 합류할 때 어색하지 않게 함
 		UPROPERTY(Edit, Serialize, Category = "Look", Meta = (AssetType = "SkeletalMesh"), Getter = GetMeshPath, Setter = SetMeshPath)
@@ -116,6 +130,7 @@ namespace Engine {
 		FRecruitDelegate mOnRecruitLeft{};
 		Engine::FEscapeCellIndex mCell{};
 		Uint32 mAgentTag{};
+		Engine::ECrowdTagOutcome mOutcome{Engine::ECrowdTagOutcome::None};
 		bool mHasCell{};
 		bool mJoined{};
 		// 합류한 사람을 한 번이라도 찾았는지. 생성 대기 중과 사라진 뒤를 가름

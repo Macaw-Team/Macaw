@@ -26,6 +26,7 @@
 #include "Engine/Week15/AStageTimer.h"
 #include "Engine/Week15/ULevelSelectOverlayWidget.h"
 #include "Engine/Week15/UStageClearBannerWidget.h"
+#include "Engine/Week15/UVipRecordSubsystem.h"
 #include "Engine/Week15/Week15Levels.h"
 #include "CoreUObject/Reflection/NewObject.h"
 
@@ -150,6 +151,13 @@ namespace Engine {
 		}
 
 		mPhase = EPhase::Requested;
+
+		// 클리어한 이번 판의 VIP 결과를 스테이지 선택 메뉴가 볼 기록에 남긴다
+		const Engine::UGameInstance* GameInstance{World->GetGameInstance()};
+
+		if (Engine::UVipRecordSubsystem* Records{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UVipRecordSubsystem>() : nullptr}) {
+			Records->CommitRun(World);
+		}
 
 		return true;
 	}

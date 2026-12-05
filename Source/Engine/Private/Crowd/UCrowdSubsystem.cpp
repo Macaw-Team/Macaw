@@ -213,6 +213,20 @@ namespace Engine {
         return mFallEventSerial;
     }
 
+    Engine::ECrowdTagOutcome UCrowdSubsystem::FindTagOutcome(Uint32 Tag) const {
+        if (Tag == 0) {
+            return Engine::ECrowdTagOutcome::None;
+        }
+
+        for (const Engine::FCrowdStats::FTagOutcome& Entry : mSimulation->GetStats().mTagOutcomes) {
+            if (Entry.mTag == Tag) {
+                return Entry.mOutcome;
+            }
+        }
+
+        return Engine::ECrowdTagOutcome::None;
+    }
+
     void UCrowdSubsystem::BindCellInfoChanged(Engine::AEscapeGrid* Grid) {
         if (mBoundGrid.Get() == Grid) {
             return;
