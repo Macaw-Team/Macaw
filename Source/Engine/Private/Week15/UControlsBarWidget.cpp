@@ -3,7 +3,6 @@
 #include "Asset/FAssetManager.h"
 #include "Asset/UTexture2D.h"
 #include "Core/FilePath.h"
-#include "Core/Knob.h"
 #include "Core/Log/Log.h"
 #include "CoreUObject/Reflection/NewObject.h"
 #include "Engine/AHUD.h"
@@ -51,8 +50,8 @@ namespace Engine {
 		// 글자 크기와 아이콘-글자 간격은 아이콘 크기에 비례한다
 		constexpr float HintFontPerIconSize{0.4f};
 		constexpr float HintGapPerIconSize{0.02f};
-		Core::TKnob<float> HintIconSize{"HelpHint.IconSize", 48.0f, 24.0f, 80.0f}; // KNOB:
-		Core::TKnob<float> HintOpacity{"HelpHint.Opacity", 0.5f, 0.0f, 1.0f}; // KNOB:
+		constexpr float HintIconSize{48.0f};
+		constexpr float HintOpacity{0.5f};
 
 		const FVector4 BarColor{0.0f, 0.0f, 0.0f, 1.0f};
 		const FVector4 IconColor{1.0f, 1.0f, 1.0f, 1.0f};
@@ -186,9 +185,9 @@ namespace Engine {
 		}
 
 		// 시작 연출을 기다리는 동안에는 곧 띠가 올라오므로 보이지 않는다
-		const float Alpha{mHintAllowed && !mIntroPending ? HintOpacity.Get() * (1.0f - mShownAmount) : 0.0f};
+		const float Alpha{mHintAllowed && !mIntroPending ? HintOpacity * (1.0f - mShownAmount) : 0.0f};
 		const Engine::ESlateVisibility Visibility{Alpha > 0.0f ? Engine::ESlateVisibility::HitTestInvisible : Engine::ESlateVisibility::Collapsed};
-		const float Size{HintIconSize.Get()};
+		const float Size{HintIconSize};
 		const float FontSize{Size * HintFontPerIconSize};
 		const float CenterY{-HintMargin - Size * 0.5f};
 

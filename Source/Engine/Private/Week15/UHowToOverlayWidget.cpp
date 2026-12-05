@@ -2,7 +2,6 @@
 
 #include "Asset/FAssetManager.h"
 #include "Core/Input.h"
-#include "Core/Knob.h"
 #include "CoreUObject/Reflection/NewObject.h"
 #include "Engine/AHUD.h"
 #include "Engine/UI/UBackgroundBlur.h"
@@ -55,9 +54,9 @@ namespace Engine {
 
 		// 아이콘 열과 설명 열 사이 간격(px)
 		constexpr float ColumnGap{50.0f};
-		Core::TKnob<float> RowIconSize{"HowTo.IconSize", 60.0f, 40.0f, 80.0f}; // KNOB:
-		Core::TKnob<float> RowSpacing{"HowTo.RowSpacing", 80.0f, 60.0f, 110.0f}; // KNOB:
-		Core::TKnob<float> RowFontSize{"HowTo.FontSize", 28.0f, 20.0f, 40.0f}; // KNOB:
+		constexpr float RowIconSize{60.0f};
+		constexpr float RowSpacing{80.0f};
+		constexpr float RowFontSize{28.0f};
 
 		// 도움말 띠에는 없고 조작법 창에만 더 보이는 항목
 		const Engine::FControlPromptDesc HelpPrompt{"도움말", {{{"keyboard_h"}}}};
@@ -290,7 +289,7 @@ namespace Engine {
 		const float BackgroundAlpha{EaseOutCubic(RangeProgress(mElapsed, 0.0f, AnimationSeconds * BackgroundEndRatio))};
 		const float ContentAlpha{EaseOutCubic(RangeProgress(mElapsed, AnimationSeconds * ContentStartRatio, AnimationSeconds))};
 		const float Scale{GetContentScale()};
-		const float PanelHeight{HeaderHeight + RowSpacing.Get() * static_cast<float>(mRows.size()) + FooterHeight};
+		const float PanelHeight{HeaderHeight + RowSpacing * static_cast<float>(mRows.size()) + FooterHeight};
 
 		if (mBlur != nullptr) {
 			mBlur->SetRenderOpacity(BackgroundAlpha);
@@ -320,7 +319,7 @@ namespace Engine {
 	}
 
 	void UHowToOverlayWidget::LayoutRows(float Top, float Scale) {
-		const Engine::FControlPromptMetrics Metrics{RowIconSize.Get(), RowFontSize.Get()};
+		const Engine::FControlPromptMetrics Metrics{RowIconSize, RowFontSize};
 		float IconColumnWidth{};
 		float LabelColumnWidth{};
 
@@ -339,7 +338,7 @@ namespace Engine {
 
 		for (std::size_t Index{}; Index < mRows.size(); ++Index) {
 			const Engine::FControlPromptWidgets& Row{mRows[Index]};
-			const float CenterY{Top + RowSpacing.Get() * (static_cast<float>(Index) + 0.5f)};
+			const float CenterY{Top + RowSpacing * (static_cast<float>(Index) + 0.5f)};
 
 			Engine::PlaceControlIcons(Row, Center, IconRight - Engine::MeasureControlIconsWidth(Row, Metrics), CenterY, Metrics, Scale);
 			Engine::PlaceControlText(Row.mLabel, Center, IconRight + ColumnGap, CenterY, LabelColumnWidth + Metrics.mFontSize, Metrics.mFontSize, Scale);

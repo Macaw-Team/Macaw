@@ -46,6 +46,8 @@ namespace Engine {
 		bool IsPickupHelpOpen() const;
 		// 루트 아이템 도움말 창이 닫히면 예약해 둔 조작법 항목을 띄운다. 이 레벨에서 숨기던 항목이면 숨김을 푼다
 		void ShowKeysAfterPickupHelp();
+		// 그렇게 띄운 항목은 플레이어가 Q나 E를 누르고 잠시 뒤에 내린다
+		void UpdateCommandSwitchHint(float DeltaTime);
 		// H가 눌리면 띠가 켜져 있을 때는 끄고, 꺼져 있을 때는 이 레벨의 조작법을 모두 켠다
 		void HandleHelpInput();
 		// 바뀐 조작법 상태를 띠에 반영한다. 화면 전환, 클리어, 레벨 선택 중에는 미룬다
@@ -85,6 +87,11 @@ namespace Engine {
 		Engine::EEscapeCommand mTrackedCommand{};
 		// 루트 아이템 도움말 창이 닫힌 뒤에 띄울 조작법 항목(ControlsKey 비트)
 		Uint32 mKeysAfterPickupHelp{};
+		// Q나 E를 누른 뒤 내릴 조작법 항목(ControlsKey 비트). 0이면 내릴 것이 없다
+		Uint32 mAutoHideKeys{};
+		// Q나 E를 눌러 내리기까지 시간을 재는 중인지와 남은 시간(초)
+		bool mAutoHideCounting{};
+		float mAutoHideRemaining{};
 		// 루트 아이템을 주웠을 때 띄우는 도움말 창(HUD가 소유)
 		CoreUObject::TObjectRef<Engine::UPickupHelpOverlayWidget> mPickupHelp{};
 		// mHelpKeys나 mPickupPrompt를 아직 띠에 반영하지 못했는지

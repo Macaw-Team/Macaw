@@ -21,6 +21,8 @@ namespace Engine {
 	namespace {
 		// 루트 아이템 도움말 창은 클리어 배너(900) 위, 일시정지 메뉴 아래에 둔다
 		constexpr Int32 PickupHelpZOrder{1050};
+		// 명령 전환 안내를 띄운 뒤 Q나 E를 누르고 나서 내리기까지의 시간(초)
+		constexpr float CommandSwitchHintHideSeconds{1.0f};
 		// 일시정지 메뉴를 클리어 배너(900)와 스테이지 클리어의 레벨 선택 오버레이(1000)보다 위에 둔다
 		constexpr Int32 PauseMenuZOrder{1100};
 
@@ -68,6 +70,7 @@ namespace Engine {
 		UpdatePickupPrompt();
 		ShowKeysAfterPickupHelp();
 		HandleHelpInput();
+		UpdateCommandSwitchHint(DeltaTime);
 		UpdateStageClearPrompt();
 		UpdateLevelSelectPrompt();
 		UpdateControlsHelp();
@@ -151,6 +154,7 @@ namespace Engine {
 		// 들어올 때 끄므로 벗어난 뒤에도 닫힌 채 남는다. 범위 안에서 새로 들어온 힌트는 벗어난 뒤에 뜬다
 		if (InRange) {
 			mHelpKeys = 0;
+			mAutoHideKeys = 0;
 		}
 	}
 
@@ -197,7 +201,42 @@ namespace Engine {
 
 		mHiddenHelpKeys &= ~mKeysAfterPickupHelp;
 		ShowControlsHint(mKeysAfterPickupHelp);
+		mAutoHideKeys = mKeysAfterPickupHelp;
+		mAutoHideCounting = false;
 		mKeysAfterPickupHelp = 0;
+	}
+
+	void AGameplayHUD::UpdateCommandSwitchHint(float DeltaTime) {
+		const Engine::UPauseMenuWidget* PauseMenu{mPauseMenu.Get()};
+		const Engine::UStageClearSubsystem* StageClear{GetStageClear()};
+		const Engine::UWorld* World{GetWorld()};
+		const Core::FInput* Input{World != nullptr ? World->GetFrameInput() : nullptr};
+
+		// 게임이 멈춰 있는 동안에는 입력을 보지 않고 시간도 재지 않는다
+		if (mAutoHideKeys == 0 || IsPickupHelpOpen() || (PauseMenu != nullptr && PauseMenu->IsOpen()) ||
+			(StageClear != nullptr && StageClear->IsStageClearActive())) {
+			return;
+		}
+
+		if (!mAutoHideCounting) {
+			if (Input != nullptr && (Input->WasPressed(Core::EKey::Q, Core::EInputRoute::Game) || Input->WasPressed(Core::EKey::E, Core::EInputRoute::Game))) {
+				mAutoHideCounting = true;
+				mAutoHideRemaining = CommandSwitchHintHideSeconds;
+			}
+
+			return;
+		}
+
+		mAutoHideRemaining -= DeltaTime;
+
+		if (mAutoHideRemaining > 0.0f) {
+			return;
+		}
+
+		// 함께 떠 있는 다른 항목은 남긴다
+		mHelpKeys &= ~mAutoHideKeys;
+		mAutoHideKeys = 0;
+		mHelpDirty = true;
 	}
 
 	bool AGameplayHUD::IsPickupHelpOpen() const {
@@ -225,6 +264,8 @@ namespace Engine {
 		}
 
 		mHelpKeys = mHelpKeys != 0 ? 0 : GetAvailableHelpKeys();
+		// H로 직접 켜고 끈 도움말은 저절로 내리지 않는다
+		mAutoHideKeys = 0;
 		mHelpDirty = true;
 	}
 
