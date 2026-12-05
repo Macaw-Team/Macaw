@@ -157,10 +157,10 @@ namespace Engine {
 		static const Core::TArray<Engine::FControlPromptDesc> Controls{
 			{"이동", {Wasd}},
 			{"점프", {{{"keyboard_space"}}}},
-			{"달리기", {{{"keyboard_shift"}}}},
 			{"명령 배치", {{{"mouse_left"}}, Wasd}},
 			{"명령 전환", {{{"keyboard_q", "keyboard_e"}}}},
 			{"카메라 이동", {{{"mouse_move"}}}},
+			{"배속", {{{"keyboard_shift"}}}},
 		};
 
 		return Controls;

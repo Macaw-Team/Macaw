@@ -12,6 +12,7 @@ namespace Engine {
 	class UCrowdCounterWidget;
 	class UFallDirectionWidget;
 	class UControlsBarWidget;
+	class UFastForwardIndicatorWidget;
 	class UPauseMenuWidget;
 	class UPickupHelpOverlayWidget;
 	class UStageClearSubsystem;
@@ -77,6 +78,8 @@ namespace Engine {
 		const Engine::UStageClearSubsystem* GetStageClear() const;
 		// 레벨에 AStageTimer가 있으면 남은 시간을 띄운다. 타이머가 없거나 스테이지 클리어 중이면 숨긴다
 		void UpdateStageTimer();
+		// 배속(UFastForwardSubsystem) 중이면 빨리감기 아이콘을 띄운다
+		void UpdateFastForwardIndicator();
 
 	private:
 		// 조작법 띠(HUD가 소유)
@@ -121,5 +124,7 @@ namespace Engine {
 		// 첫 Tick에 찾은 스테이지 타이머(레벨이 소유)
 		CoreUObject::TObjectRef<Engine::AStageTimer> mStageTimer{};
 		bool mStageTimerSearched{};
+		// 조작법 띠 위 빨리감기 아이콘(HUD가 소유)
+		CoreUObject::TObjectRef<Engine::UFastForwardIndicatorWidget> mFastForwardIndicator{};
 	};
 }

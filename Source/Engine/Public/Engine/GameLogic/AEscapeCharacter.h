@@ -50,6 +50,9 @@ namespace Engine {
 		float GetMaxArrowPlaceDistance() const;
 		bool SetMaxArrowPlaceDistance(float Distance);
 
+	protected:
+		float ResolveMaxWalkSpeed(bool Crouching, bool SprintPressed) const override;
+
 	private:
 		// 게임 인스턴스의 보유 명령 서브시스템. 게임 인스턴스가 없으면(에디터 등) nullptr
 		Engine::UEscapeCommandSubsystem* GetCommandSubsystem() const;

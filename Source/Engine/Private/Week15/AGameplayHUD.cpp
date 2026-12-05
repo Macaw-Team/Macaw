@@ -14,6 +14,8 @@
 #include "Engine/Week15/UCommandSelectorWidget.h"
 #include "Engine/Week15/UControlsBarWidget.h"
 #include "Engine/Week15/UCrowdCounterWidget.h"
+#include "Engine/Week15/UFastForwardIndicatorWidget.h"
+#include "Engine/Week15/UFastForwardSubsystem.h"
 #include "Engine/Week15/UFallDirectionWidget.h"
 #include "Engine/Week15/UPauseMenuWidget.h"
 #include "Engine/Week15/UPickupHelpOverlayWidget.h"
@@ -72,6 +74,10 @@ namespace Engine {
 			mStageTimerWidget = CoreUObject::MakeObjectRef(StageTimer);
 		}
 
+		if (Engine::UFastForwardIndicatorWidget* FastForward{CreateAndAddWidget<Engine::UFastForwardIndicatorWidget>()}) {
+			mFastForwardIndicator = CoreUObject::MakeObjectRef(FastForward);
+		}
+
 		// 처음에는 숨겨 두고 루트 아이템을 주우면 띄운다
 		if (Engine::UPickupHelpOverlayWidget* PickupHelp{CreateAndAddWidget<Engine::UPickupHelpOverlayWidget>(PickupHelpZOrder)}) {
 			mPickupHelp = CoreUObject::MakeObjectRef(PickupHelp);
@@ -98,7 +104,21 @@ namespace Engine {
 		UpdateCommandList();
 		UpdateCrowdCounter();
 		UpdateStageTimer();
+		UpdateFastForwardIndicator();
 		HandlePauseInput();
+	}
+
+	void AGameplayHUD::UpdateFastForwardIndicator() {
+		Engine::UFastForwardIndicatorWidget* Widget{mFastForwardIndicator.Get()};
+
+		if (Widget == nullptr) {
+			return;
+		}
+
+		const Engine::UWorld* World{GetWorld()};
+		const Engine::UFastForwardSubsystem* FastForward{World != nullptr ? World->GetSubsystem<Engine::UFastForwardSubsystem>() : nullptr};
+
+		Widget->SetActive(FastForward != nullptr && FastForward->IsFastForwarding());
 	}
 
 	void AGameplayHUD::UpdateStageTimer() {

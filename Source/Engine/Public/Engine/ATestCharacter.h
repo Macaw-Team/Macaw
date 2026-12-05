@@ -47,6 +47,11 @@ namespace Engine {
 		bool ShouldAutoActivateCamera() const;
 		bool SetAutoActivateCamera(bool AutoActivate);
 
+	protected:
+		// 이번 입력 프레임의 최대 걷기 속도. 기본은 웅크리기 > Shift(Sprint) > Jog 순으로 고른다
+		// 파생 캐릭터가 이동 속도 규칙을 바꾸려면 재정의한다
+		virtual float ResolveMaxWalkSpeed(bool Crouching, bool SprintPressed) const;
+
 	private:
 		void ApplyDefaultCharacterAssets();
 		void UpdateAnimationParameters();
