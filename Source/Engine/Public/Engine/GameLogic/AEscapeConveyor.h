@@ -23,6 +23,7 @@ namespace Engine {
 	public:
 		bool InitializeDefaultComponents() override;
 		void BeginPlay() override;
+		void Tick(float DeltaTime) override;
 
 		// 흐름 속도 벡터(m/s, 수평). 꺼져 있으면 영벡터
 		FVector GetFlowVelocity() const;
@@ -40,6 +41,9 @@ namespace Engine {
 
 		float GetPatternSize() const;
 		bool SetPatternSize(float Size);
+
+		float GetScrollSpeed() const;
+		bool SetScrollSpeed(float Speed);
 
 	private:
 		// 맵을 불러와 월드에 들어왔을 때(에디터 포함)와 판 크기를 바꿨을 때 무늬 비율을 다시 맞춤
@@ -60,6 +64,14 @@ namespace Engine {
 		// 무늬(텍스처 한 장)가 바닥에서 차지하는 한 변 길이(m). 판의 UV 를 (가로 / 이 값, 세로 / 이 값)배로 늘림
 		UPROPERTY(Edit, Serialize, Category = "Conveyor", Getter = GetPatternSize, Setter = SetPatternSize)
 		float mPatternSize{2.0f};
+
+		// 무늬가 앞(+X)방향으로 흐르는 속도(m/s). 음수면 뒤로 흐름. 0 이면 UV 를 움직이지 않음(머티리얼의 Time 노드 흐름만 보임)
+		// 이 값을 쓸 때는 머티리얼에서 Time 으로 UV 를 미는 부분을 빼야 두 흐름이 겹치지 않음
+		UPROPERTY(Edit, Serialize, Category = "Conveyor", Getter = GetScrollSpeed, Setter = SetScrollSpeed)
+		float mScrollSpeed{0.0f};
+
+		// 지금까지 흐른 UV 오프셋(무늬 한 장 = 1). 0~1 로 감아 둠
+		float mScrollOffset{};
 	};
 
 }
