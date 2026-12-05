@@ -282,8 +282,10 @@ namespace Engine {
 			return;
 		}
 
-		// 캐릭터 전방을 동서남북으로 맞춘 방향으로 미리보기 시작. 떼면 확정
-		const FVector Forward{GetActorTransform().mRotation.RotateVector(FVector{1.0f, 0.0f, 0.0f})};
+		// 카메라가 바라보는 수평 방향을 동서남북으로 맞춘 방향으로 미리보기 시작. 떼면 확정
+		// WASD 로 방향을 바꿀 때와 같은 카메라 기준이라 화면 위쪽이 곧 처음 방향이 됨
+		const float YawRadians{GetCameraYaw() * 3.14159265358979323846f / 180.0f};
+		const FVector Forward{std::cos(YawRadians), std::sin(YawRadians), 0.0f};
 		Engine::EEscapeDirection Direction{Engine::EscapeDirection::FromVector(Forward)};
 
 		if (Direction == Engine::EEscapeDirection::None) {

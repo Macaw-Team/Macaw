@@ -227,6 +227,14 @@ namespace Engine {
         return Engine::ECrowdTagOutcome::None;
     }
 
+    Uint32 UCrowdSubsystem::GetBurnedCount() const {
+        return mSimulation->GetStats().mBurned;
+    }
+
+    void UCrowdSubsystem::SetKillHeight(float Height) {
+        mSimulation->SetKillHeight(Height);
+    }
+
     void UCrowdSubsystem::BindCellInfoChanged(Engine::AEscapeGrid* Grid) {
         if (mBoundGrid.Get() == Grid) {
             return;

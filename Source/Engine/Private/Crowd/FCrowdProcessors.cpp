@@ -94,6 +94,30 @@ namespace Engine {
         constexpr Int32 JumpSearchSteps{4};    ///< 위아래로 몇 번 훑나. 4 × 1m = 위아래 4m 안의 바닥만 봅니다
 
         /**
+         * @brief 낙하 중 이번 프레임에 지나친 바닥을 찾습니다. 이전 발 높이(PrevZ)와 지금 발 높이(NewZ) 사이에 바닥이 있으면 그 높이를 줍니다.
+         * @details 지금 높이로 한 번(바닥 바로 아래로 내려온 경우는 격자가 위 칸으로 올려 줌), 이전 높이로 한 번(한 프레임에 많이 떨어진 경우) 묻고 더 높은 바닥을 고릅니다.
+         */
+        bool FindFallFloor(const Engine::ICrowdGround& Ground, float X, float Y, float PrevZ, float NewZ, float& OutHeight) {
+            constexpr float Tolerance{0.05f};
+            bool Found{};
+
+            for (const float ProbeZ : {NewZ, PrevZ}) {
+                if (!Ground.IsWalkable(X, Y, ProbeZ)) {
+                    continue;
+                }
+
+                const float Height{Ground.GetGroundHeight(X, Y, ProbeZ)};
+
+                if (Height >= NewZ - Tolerance && Height <= PrevZ + Tolerance && (!Found || Height > OutHeight)) {
+                    OutHeight = Height;
+                    Found = true;
+                }
+            }
+
+            return Found;
+        }
+
+        /**
          * @brief (X, Y)에서 발 높이 Z에 가까운 걸을 수 있는 바닥을 찾습니다.
          * @param[in] PreferHighest true면 가까운 바닥 대신 찾은 바닥 중 가장 높은 것을 고릅니다. 건너는 칸의 장애물 높이를 볼 때 씁니다.
          * @return 찾았으면 true입니다.
@@ -404,7 +428,15 @@ namespace Engine {
                 StairsSpeedScale = Settings.mStairsDownSpeedScale;
             }
 
-            const float Speed{Agents.mWalkSpeed[Index] * TurnSpeedScale * StairsSpeedScale};
+            // 착지 직후에는 mLandPauseDuration 동안 제자리에 멈춥니다(착지 애니메이션 자리). 방향은 계속 돌 수 있습니다.
+            float LandSpeedScale{1.0f};
+
+            if (Agents.mLandTime[Index] > 0.0f) {
+                Agents.mLandTime[Index] = std::max(Agents.mLandTime[Index] - Context.mDeltaTime, 0.0f);
+                LandSpeedScale = 0.0f;
+            }
+
+            const float Speed{Agents.mWalkSpeed[Index] * TurnSpeedScale * StairsSpeedScale * LandSpeedScale};
 
             Agents.mYaw[Index] = Yaw;
             Agents.mVelX[Index] = std::cos(Yaw) * Speed;
@@ -454,6 +486,8 @@ namespace Engine {
     }
 
     void FCrowdAvoidanceProcessor::Execute(Engine::FCrowdContext& Context) {
+        // 발 높이가 이만큼 넘게 차이 나는 이웃은 다른 층으로 봅니다(m). 같은 층 계단에서 1 m 안 이웃의 높이 차(약 0.5 m)보다 크고 층 간격보다 작게 둡니다.
+        constexpr float NeighborHeightTolerance{1.5f};
         Engine::FCrowdAgents& Agents{Context.mAgents};
         const Engine::FCrowdSettings& Settings{Context.mSettings};
         const float MinDistance{Settings.mPersonalSpace};
@@ -475,15 +509,10 @@ namespace Engine {
             const float Y{Agents.mPosY[Index]};
             const float ForwardX{std::cos(Agents.mYaw[Index])};
             const float ForwardY{std::sin(Agents.mYaw[Index])};
-            // 바라보는 방향의 오른쪽. 왼손 좌표계에서 동(+X)의 오른쪽은 북(+Y)입니다.
-            const float RightX{-ForwardY};
-            const float RightY{ForwardX};
             float PushX{};
             float PushY{};
             float NearestAhead{LookAhead};
             Uint32 Checked{};
-            Uint32 RightCount{};   // 오른쪽에 있는 가까운 이웃 수 (옆걸음 방향 고르기용)
-            Uint32 LeftCount{};
             float ChainSpeed{};    // 넉백 중인 이웃이 나에게 넘겨주는 넉백 속도 (가장 센 것)
             float ChainX{};
             float ChainY{};
@@ -491,6 +520,11 @@ namespace Engine {
             Context.mNeighbors.ForEachNear(X, Y, [&](Uint32 Other) {
                 // 공중에 있는 사람(점프·낙하)은 땅 위 사람을 밀지도 막지도 않습니다.
                 if (Other == Index || Agents.mState[Other] == Engine::ECrowdAgentState::Jump || Agents.mState[Other] == Engine::ECrowdAgentState::Fall) {
+                    return true;
+                }
+
+                // 이웃 격자는 X·Y만 봅니다. 위아래로 겹친 길(다리 밑 통로 등)의 사람은 다른 층이므로 밀지도 막지도 않고, 이웃 수에도 세지 않습니다.
+                if (std::abs(Agents.mPosZ[Other] - Agents.mPosZ[Index]) > NeighborHeightTolerance) {
                     return true;
                 }
 
@@ -519,18 +553,9 @@ namespace Engine {
                     if (-(OffsetX * ForwardX + OffsetY * ForwardY) > AheadCosine) {
                         NearestAhead = std::min(NearestAhead, Distance);
                     }
-
-                    // 이웃이 내 오른쪽/왼쪽 어디에 있나. 거의 정면·정후면(옆 성분 0.1 미만)은 세지 않습니다.
-                    const float Lateral{-(OffsetX * RightX + OffsetY * RightY)};
-
-                    if (Lateral > 0.1f) {
-                        ++RightCount;
-                    } else if (Lateral < -0.1f) {
-                        ++LeftCount;
-                    }
                 }
 
-                // 개인 공간보다 가까우면 겹친 만큼 밀어냅니다.
+                // 개인 공간보다 가까우면 겹친 만큼 밀어냅니다. 벽 앞에 멈춘 사람도 뒤에서 밀고 들어오는 사람에게 밀립니다.
                 if (Distance < MinDistance) {
                     const float Overlap{(MinDistance - Distance) * Settings.mPushStrength};
                     PushX += OffsetX * Overlap;
@@ -570,14 +595,6 @@ namespace Engine {
 
             if (ChainSpeed > KnockChainMinSpeed) {
                 ApplyKnock(Agents, Index, ChainX, ChainY, ChainSpeed, Settings.mKnockbackDuration);
-            }
-
-            // 옆걸음: 앞이 막힌 사람은 덜 붐비는 옆으로 비켜섭니다. 그래서 넓은 곳의 벽 앞에서 한 줄로 늘어서지 않고 부채꼴로 퍼집니다.
-            // 양옆 수가 같으면 비키지 않습니다. 가장자리 밖으로 비키는 것은 밀어내기와 같이 ApplyMovement가 막습니다.
-            if (Settings.mSidestepSpeed > 0.0f && SpeedScale < Settings.mBlockedThreshold && RightCount != LeftCount) {
-                const float Side{RightCount < LeftCount ? 1.0f : -1.0f};
-                PushX += RightX * Side * Settings.mSidestepSpeed;
-                PushY += RightY * Side * Settings.mSidestepSpeed;
             }
 
             const float PushLength{std::sqrt(PushX * PushX + PushY * PushY)};
@@ -704,7 +721,7 @@ namespace Engine {
             }
 
             // 앞이 막힌 만큼 감속해서 뒤에서 줄을 서게 하고, 밀려나는 속도를 더합니다.
-            // 완전히 멈추지는 않고 조금씩 밀고 들어갑니다. 마주 선 사람끼리 영영 멈추는 교착을 막습니다.
+            // 완전히 멈추지는 않고 조금씩 밀고 들어갑니다(mMinSpeedScale). 그래서 벽 앞에 쌓인 무리에 압력이 생겨 가장자리 사람이 밀려 떨어질 수 있습니다.
             const float Scale{std::max(Agents.mSpeedScale[Index], Context.mSettings.mMinSpeedScale)};
             // 넉백은 남은 시간 비율만큼 줄어든 속도로 더합니다. 감속(Scale)을 받지 않습니다.
             const float Knock{KnockFraction(Agents, Index, Context.mSettings.mKnockbackDuration)};
@@ -727,10 +744,26 @@ namespace Engine {
 
             if (Agents.mState[Index] == Engine::ECrowdAgentState::Fall) {
                 // 낙하: 물리 엔진 없이 속도에 중력을 더하고 위치에 속도를 더합니다.
+                const float PrevZ{Agents.mPosZ[Index]};
                 Agents.mVelZ[Index] -= Settings.mGravity * DeltaTime;
                 Agents.mPosX[Index] += Agents.mVelX[Index] * DeltaTime;
                 Agents.mPosY[Index] += Agents.mVelY[Index] * DeltaTime;
                 Agents.mPosZ[Index] += Agents.mVelZ[Index] * DeltaTime;
+
+                // 내려오는 중에 이번 프레임 사이(이전 발 높이 ~ 지금 발 높이)에 걸을 수 있는 바닥을 지났으면 그 바닥에 내려앉습니다.
+                // 위층에서 떨어져 아래층 길에 착지하는 경우입니다. 낙하 높이 제한은 없습니다.
+                float LandZ{};
+
+                if (Agents.mVelZ[Index] <= 0.0f && FindFallFloor(Ground, Agents.mPosX[Index], Agents.mPosY[Index], PrevZ, Agents.mPosZ[Index], LandZ)) {
+                    // 착지. 다음 프레임 State가 새 칸 들어섬(명령 받기)을 처리하고, 걷기 속도는 Steering이 다시 채웁니다.
+                    Agents.mPosZ[Index] = LandZ;
+                    Agents.mVelZ[Index] = 0.0f;
+                    Agents.mVelX[Index] = 0.0f;
+                    Agents.mVelY[Index] = 0.0f;
+                    Agents.mState[Index] = Engine::ECrowdAgentState::Walk;
+                    Agents.mLandTime[Index] = std::max(Settings.mLandPauseDuration, 0.0f);
+                    continue;
+                }
 
                 if (Agents.mPosZ[Index] < RemoveHeight) {
                     Agents.mRemove[Index] = Engine::ECrowdRemoveReason::Fell;
@@ -939,6 +972,11 @@ namespace Engine {
 
         // 뒤에서부터 지웁니다. 끝 사람을 빈자리로 옮겨 지우므로 앞에서부터 돌면 옮겨 온 사람을 건너뜁니다.
         for (Uint32 Index{Agents.Num()}; Index-- > 0;) {
+            // 발이 용암 표면 아래로 내려간 사람은 용암에 빠진 것으로 지웁니다. 걷기·점프·낙하 모두 같습니다.
+            if (Agents.mRemove[Index] == Engine::ECrowdRemoveReason::None && Agents.mPosZ[Index] < Context.mKillHeight) {
+                Agents.mRemove[Index] = Engine::ECrowdRemoveReason::Burned;
+            }
+
             // 표식이 붙은 사람은 액터가 결과(구출/추락)를 알 수 있게 지우기 전에 남깁니다
             if (Agents.mTag[Index] != 0 && Agents.mRemove[Index] != Engine::ECrowdRemoveReason::None) {
                 Context.mStats.mTagOutcomes.push_back({Agents.mTag[Index], Agents.mRemove[Index] == Engine::ECrowdRemoveReason::Arrived ? Engine::ECrowdTagOutcome::Arrived : Engine::ECrowdTagOutcome::Fell});
@@ -951,6 +989,10 @@ namespace Engine {
                 break;
             case Engine::ECrowdRemoveReason::Fell:
                 ++Context.mStats.mFell;
+                Agents.RemoveSwap(Index);
+                break;
+            case Engine::ECrowdRemoveReason::Burned:
+                ++Context.mStats.mBurned;
                 Agents.RemoveSwap(Index);
                 break;
             case Engine::ECrowdRemoveReason::None:

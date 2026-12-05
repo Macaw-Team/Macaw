@@ -76,11 +76,6 @@ namespace Engine {
         Core::TArray<Engine::FCrowdCell> GetSpawnCellsAt(const FVector& Location, float Radius) const;
         float GetLowestHeight() const override;
 
-        /**
-         * @brief 앞이 벽이고 양옆이 다 열렸을 때 오른쪽으로 꺾을지 정합니다. 팀이 정할 값이라 변수로 둡니다.
-         */
-        void SetPreferRightTurn(bool PreferRight);
-
         /** @brief 걸을 수 있는 칸 수입니다. 상태 문자열에 씁니다. */
         Uint32 GetWalkableCount() const;
 
@@ -117,21 +112,6 @@ namespace Engine {
          * @details 게임 중에 바뀌는 플레이어 명령(mCommand, mDirection)을 읽을 때만 씁니다. 나머지는 모두 구운 표에서 답합니다.
          */
         const Engine::FEscapeGridCell* GetLiveCell(const Engine::FCrowdCell& Cell) const;
-
-        /** @brief 칸에서 Direction 쪽으로 한 칸 간 뒤에도 같은 방향으로 길이 이어지는지 봅니다. 벽 자동 꺾기에서 막다른 쪽을 피할 때 씁니다. */
-        bool GoesOn(const Engine::FCrowdCell& Cell, Engine::ECrowdHeading Direction) const;
-
-        /** @brief Side 쪽 옆 칸의 뒤(Heading 반대) 변이 열려 있고 그 뒤 칸이 걸을 수 있는지 봅니다. 넓은 곳의 벽과 통로 모퉁이·T자 길을 가를 때 씁니다. */
-        bool IsOpenBehind(const Engine::FCrowdCell& Cell, Engine::ECrowdHeading Side, Engine::ECrowdHeading Heading) const;
-
-        /**
-         * @brief 2칸 폭 이상 길의 모퉁이에서 안쪽 차선이 한 칸 먼저 꺾을 방향을 찾습니다.
-         * @details 벽 자동 꺾기는 앞 변이 벽인 칸에서만 일어나서, 2칸 폭 길에서는 안쪽 차선도 바깥 칸까지 가서 꺾고
-         *          두 차선이 바깥 한 줄로 합쳐져 병목이 됩니다. 바로 앞 칸이 벽 앞이라 Direction으로 꺾을 칸이고,
-         *          이 칸의 Direction 쪽 이웃이 들어오는 길이 아니라 나가는 길의 시작이면, 이 칸에서 미리 꺾어 차선을 지킵니다.
-         * @return 미리 꺾어야 하면 true입니다.
-         */
-        bool FindEarlyTurn(const Engine::FCrowdCell& Cell, Engine::ECrowdHeading Heading, Engine::ECrowdHeading& OutDirection) const;
 
         /** @brief 막힌 변, 출구, 바닥 모양 표를 굽습니다. */
         void Prepare(const Core::TArray<Engine::FCrowdGoalBox>& Goals);
@@ -172,7 +152,6 @@ namespace Engine {
         bool mReady{};                          ///< 표를 구웠는지
         FVector mSpawnLocation{};               ///< 스포너 위치
         float mSpawnRadius{};                   ///< 생성 칸 반경(m)
-        bool mPreferRight{true};                ///< 양옆이 다 열렸을 때 오른쪽 우선
         Int32 mWidth{};                         ///< 구울 때의 격자 가로 칸 수
         Int32 mHeight{};                        ///< 구울 때의 격자 세로 칸 수
         Int32 mDepth{};                         ///< 구울 때의 격자 층 수

@@ -102,6 +102,15 @@ namespace Engine {
          */
         Engine::ECrowdTagOutcome FindTagOutcome(Uint32 Tag) const;
 
+        /** @brief 용암에 빠진 누적 인원입니다. */
+        Uint32 GetBurnedCount() const;
+
+        /**
+         * @brief 용암 표면 높이를 넘깁니다. 발이 이보다 낮은 사람은 용암에 빠진 것으로 지웁니다. ALava가 매 프레임 부릅니다.
+         * @param[in] Height 용암 표면의 월드 Z입니다. 용암이 사라지면 -무한대를 넘겨 끕니다.
+         */
+        void SetKillHeight(float Height);
+
         /** @brief 조정 변수입니다. 돌고 있는 중에도 바꿀 수 있습니다. */
         Engine::FCrowdSettings& GetSettings();
 

@@ -397,117 +397,8 @@ namespace Engine {
             }
         }
 
-        // 벽 자동 꺾기: 앞 변이 벽이면 열린 옆 방향의 명령을 줍니다. 낭떠러지는 벽이 아니라 그대로 걸어 나가 떨어집니다.
-        const Uint8 Blocked{GetBlockedEdges(Cell)};
-
-        if ((Blocked & CrowdHeading::Edge(Heading)) == 0) {
-            // 앞이 열렸어도, 모퉁이 안쪽 차선이면 한 칸 먼저 꺾어서 바깥 차선과 합쳐지지 않게 합니다.
-            Engine::ECrowdHeading Early{};
-
-            if (FindEarlyTurn(Cell, Heading, Early)) {
-                Info.mCommand = CrowdHeading::ToCommand(Early);
-            }
-
-            return Info;
-        }
-
-        const bool RightOpen{(Blocked & CrowdHeading::Edge(CrowdHeading::Right(Heading))) == 0};
-        const bool LeftOpen{(Blocked & CrowdHeading::Edge(CrowdHeading::Left(Heading))) == 0};
-
-        Engine::ECrowdHeading Next{CrowdHeading::Back(Heading)};
-
-        if (RightOpen && LeftOpen) {
-            // 양옆이 다 열렸으면 길이 이어지는 쪽으로 꺾습니다. 2칸 폭 길의 모서리에서 한쪽은 막다른 칸이기 때문입니다.
-            // 둘 다 이어지거나 둘 다 막혔을 때만 정해 둔 쪽(오른쪽 우선)을 씁니다.
-            const bool RightGoesOn{GoesOn(Cell, CrowdHeading::Right(Heading))};
-            const bool LeftGoesOn{GoesOn(Cell, CrowdHeading::Left(Heading))};
-
-            // 넓은 곳의 벽: 양옆으로 벽이 이어지고, 양옆 칸의 뒤쪽도 열린 바닥이면 통로 모퉁이나 T자 길이 아니라 광장입니다.
-            // 이때는 꺾지 않고 벽 앞에 멈춥니다. 뒤에서 오는 사람은 Avoidance의 옆걸음으로 비켜서 부채꼴로 쌓입니다.
-            if (RightGoesOn && LeftGoesOn && IsOpenBehind(Cell, CrowdHeading::Right(Heading), Heading) && IsOpenBehind(Cell, CrowdHeading::Left(Heading), Heading)) {
-                return Info;
-            }
-
-            if (RightGoesOn != LeftGoesOn) {
-                Next = RightGoesOn ? CrowdHeading::Right(Heading) : CrowdHeading::Left(Heading);
-            } else {
-                Next = mPreferRight ? CrowdHeading::Right(Heading) : CrowdHeading::Left(Heading);
-            }
-        } else if (RightOpen) {
-            Next = CrowdHeading::Right(Heading);
-        } else if (LeftOpen) {
-            Next = CrowdHeading::Left(Heading);
-        }
-
-        Info.mCommand = CrowdHeading::ToCommand(Next);
-
+        // 벽 앞에서는 꺾지 않습니다. 앞 변이 벽이면 그 자리에 멈춰 섭니다(막힘 대기). 뒤에서 밀려 오는 사람에게 밀려 가장자리 밖으로 떨어질 수 있습니다.
         return Info;
-    }
-
-    bool FCrowdEscapeGround::IsOpenBehind(const Engine::FCrowdCell& Cell, Engine::ECrowdHeading Side, Engine::ECrowdHeading Heading) const {
-        // 옆 칸의 뒤 변이 벽이 아니고, 그 뒤 칸(옆-뒤 대각선 칸)이 걸을 수 있으면 열린 바닥입니다.
-        const Int32 SideX{Cell.mX + static_cast<Int32>(CrowdHeading::DirX(Side))};
-        const Int32 SideY{Cell.mY + static_cast<Int32>(CrowdHeading::DirY(Side))};
-        const Engine::ECrowdHeading Back{CrowdHeading::Back(Heading)};
-        const FCellData* SideData{GetCellData({SideX, SideY, Cell.mZ})};
-
-        if (SideData == nullptr || (SideData->mBlocked & CrowdHeading::Edge(Back)) != 0) {
-            return false;
-        }
-
-        return IsWalkableAt(SideX + static_cast<Int32>(CrowdHeading::DirX(Back)), SideY + static_cast<Int32>(CrowdHeading::DirY(Back)), Cell.mZ);
-    }
-
-    bool FCrowdEscapeGround::GoesOn(const Engine::FCrowdCell& Cell, Engine::ECrowdHeading Direction) const {
-        // 옆 칸이 걸을 수 있고, 그 칸에서 같은 방향 변이 벽이 아니면 길이 이어집니다.
-        const Int32 X{Cell.mX + static_cast<Int32>(CrowdHeading::DirX(Direction))};
-        const Int32 Y{Cell.mY + static_cast<Int32>(CrowdHeading::DirY(Direction))};
-
-        return IsWalkableAt(X, Y, Cell.mZ) && (GetBlockedAt(X, Y, Cell.mZ) & CrowdHeading::Edge(Direction)) == 0;
-    }
-
-    bool FCrowdEscapeGround::FindEarlyTurn(const Engine::FCrowdCell& Cell, Engine::ECrowdHeading Heading, Engine::ECrowdHeading& OutDirection) const {
-        const Int32 HeadX{static_cast<Int32>(CrowdHeading::DirX(Heading))};
-        const Int32 HeadY{static_cast<Int32>(CrowdHeading::DirY(Heading))};
-        const Int32 AheadX{Cell.mX + HeadX};
-        const Int32 AheadY{Cell.mY + HeadY};
-
-        // 바로 앞 칸이 같은 층의 걸을 수 있는 칸이고, 그 칸의 앞 변이 벽이어야 합니다(거기서 벽 자동 꺾기가 일어나는 칸).
-        if (!IsWalkableAt(AheadX, AheadY, Cell.mZ) || (GetBlockedAt(AheadX, AheadY, Cell.mZ) & CrowdHeading::Edge(Heading)) == 0) {
-            return false;
-        }
-
-        const Engine::FCrowdCell AheadCell{MakeCell({AheadX, AheadY, Cell.mZ}, true)};
-        const Uint8 AheadBlocked{GetBlockedAt(AheadX, AheadY, Cell.mZ)};
-        const Engine::ECrowdHeading Right{CrowdHeading::Right(Heading)};
-        const Engine::ECrowdHeading Left{CrowdHeading::Left(Heading)};
-        const bool RightTurn{(AheadBlocked & CrowdHeading::Edge(Right)) == 0 && GoesOn(AheadCell, Right)};
-        const bool LeftTurn{(AheadBlocked & CrowdHeading::Edge(Left)) == 0 && GoesOn(AheadCell, Left)};
-
-        // 앞 칸이 한쪽으로만 꺾을 때만 다룹니다. T자 갈림길처럼 양쪽이 다 이어지면 건드리지 않습니다.
-        if (RightTurn == LeftTurn) {
-            return false;
-        }
-
-        const Engine::ECrowdHeading Direction{RightTurn ? Right : Left};
-        const Int32 SideX{Cell.mX + static_cast<Int32>(CrowdHeading::DirX(Direction))};
-        const Int32 SideY{Cell.mY + static_cast<Int32>(CrowdHeading::DirY(Direction))};
-
-        // 이 칸의 꺾는 쪽 이웃이 걸을 수 있고 그쪽 변이 열려 있어야 합니다.
-        if ((GetBlockedEdges(Cell) & CrowdHeading::Edge(Direction)) != 0 || !IsWalkableAt(SideX, SideY, Cell.mZ)) {
-            return false;
-        }
-
-        // 그 이웃이 들어오는 길의 일부(뒤 칸이 이어진 칸)면 이 칸은 바깥 차선입니다. 안쪽 차선만 미리 꺾습니다.
-        const bool SideHasBackWall{(GetBlockedAt(SideX, SideY, Cell.mZ) & CrowdHeading::Edge(CrowdHeading::Back(Heading))) != 0};
-        const bool SideBackWalkable{IsWalkableAt(SideX - HeadX, SideY - HeadY, Cell.mZ)};
-
-        if (!SideHasBackWall && SideBackWalkable) {
-            return false;
-        }
-
-        OutDirection = Direction;
-        return true;
     }
 
     Core::TArray<Engine::FCrowdCell> FCrowdEscapeGround::GetSpawnCells() const {
@@ -583,10 +474,6 @@ namespace Engine {
 
     float FCrowdEscapeGround::GetLowestHeight() const {
         return IsReady() ? mOriginZ : 0.0f;
-    }
-
-    void FCrowdEscapeGround::SetPreferRightTurn(bool PreferRight) {
-        mPreferRight = PreferRight;
     }
 
     Uint32 FCrowdEscapeGround::GetWalkableCount() const {
