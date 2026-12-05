@@ -163,6 +163,74 @@ namespace Engine {
         UPROPERTY(Edit, Serialize, Category = "Crowd Fall")
         float mLandPauseDuration{0.3f};
 
+        // 용암에 빠진 뒤 타서 사라질 때까지 걸리는 시간(초). 이 동안 Fall 동작으로 허우적거리며 몸이 주황→빨강→검정으로 타고 가라앉습니다. 0이면 바로 사라집니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Lava")
+        float mBurnDuration{1.6f};
+
+        // 다 탈 때까지 용암 속으로 가라앉는 깊이(m). 키(약 1.7m)보다 조금 작게 두면 마지막에 머리만 남았다가 사라집니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Lava")
+        float mBurnSinkDepth{1.2f};
+
+        // 불꽃·연기 이펙트를 묶는 바닥 칸 크기(m). 같은 칸에서 여러 명이 빠져도 쿨다운 안에는 이펙트를 한 번만 터뜨립니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Lava")
+        float mBurnEffectCellSize{2.0f};
+
+        // 같은 칸에서 이펙트를 다시 터뜨리기까지 기다리는 시간(초)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Lava")
+        float mBurnEffectCooldown{0.25f};
+
+        // 동시에 타오르는 불 자리 최대 개수. 넘으면 가장 먼저 붙은 자리를 끕니다. 0이면 이펙트를 끕니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Lava")
+        Uint32 mBurnEffectMaxActive{24};
+
+        // 불 자리에 뿌릴 파티클 시스템. 에미터 순서는 0 연기, 1 불꽃, 2 튀는 불씨, 3 떠오르는 불똥이어야 하고, 에미터는 스스로 뿜지 않아야 합니다(Rate 0, Burst 없음, EmitterLoops 0). 비우면 이펙트를 끕니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Lava", Meta = (AssetType = "ParticleSystem", EmptyLabel = "None"))
+        Core::FString mBurnEffectTemplate{"Particles/LavaBurn/P_LavaBurn.masset"};
+
+        // 불 자리를 용암 표면보다 띄우는 높이(m). 물결 마루에 묻히지 않게 합니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Lava")
+        float mBurnEffectLift{0.15f};
+
+        // 불 자리가 처음 생길 때 한꺼번에 뿌리는 연기 수
+        UPROPERTY(Edit, Serialize, Category = "Crowd Lava")
+        Uint32 mBurnSmokeBurst{4};
+
+        // 불 자리가 처음 생길 때 한꺼번에 뿌리는 불꽃 수
+        UPROPERTY(Edit, Serialize, Category = "Crowd Lava")
+        Uint32 mBurnFlameBurst{14};
+
+        // 불 자리가 처음 생길 때 사방으로 터지는 불씨 수
+        UPROPERTY(Edit, Serialize, Category = "Crowd Lava")
+        Uint32 mBurnSparkBurst{120};
+
+        // 불 자리가 처음 생길 때 떠오르는 불똥 수
+        UPROPERTY(Edit, Serialize, Category = "Crowd Lava")
+        Uint32 mBurnRisingBurst{36};
+
+        // 타는 동안 연기를 뿌리는 간격(초)과 한 번에 뿌리는 수
+        UPROPERTY(Edit, Serialize, Category = "Crowd Lava")
+        float mBurnSmokeInterval{0.2f};
+        UPROPERTY(Edit, Serialize, Category = "Crowd Lava")
+        Uint32 mBurnSmokePuff{2};
+
+        // 타는 동안 불꽃을 뿌리는 간격(초)과 한 번에 뿌리는 수
+        UPROPERTY(Edit, Serialize, Category = "Crowd Lava")
+        float mBurnFlameInterval{0.07f};
+        UPROPERTY(Edit, Serialize, Category = "Crowd Lava")
+        Uint32 mBurnFlamePuff{3};
+
+        // 타는 동안 불씨를 터뜨리는 간격(초)과 한 번에 터뜨리는 수
+        UPROPERTY(Edit, Serialize, Category = "Crowd Lava")
+        float mBurnSparkInterval{0.15f};
+        UPROPERTY(Edit, Serialize, Category = "Crowd Lava")
+        Uint32 mBurnSparkPuff{18};
+
+        // 타는 동안 떠오르는 불똥을 뿌리는 간격(초)과 한 번에 뿌리는 수
+        UPROPERTY(Edit, Serialize, Category = "Crowd Lava")
+        float mBurnRisingInterval{0.08f};
+        UPROPERTY(Edit, Serialize, Category = "Crowd Lava")
+        Uint32 mBurnRisingPuff{9};
+
         // 점프 수평 거리(칸). 점프 칸 중심에서 뛰어 이만큼 앞 칸 중심에 내려앉습니다. 2면 1칸짜리 구멍이나 1×1 블록을 넘습니다
         UPROPERTY(Edit, Serialize, Category = "Crowd Jump")
         float mJumpDistanceCells{2.0f};

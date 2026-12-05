@@ -69,7 +69,7 @@ namespace Engine {
 		constexpr FCommandEntryDesc Entries[]{
 			{Engine::EEscapeCommand::Turn, "TURN", "Particles/Arrow/T_Arrow.png"},
 			{Engine::EEscapeCommand::Jump, "JUMP", "Particles/Arrow/T_Jump.png"},
-			{Engine::EEscapeCommand::HighJump, "LONG JUMP", "Particles/Arrow/T_HighJump.png"},
+			{Engine::EEscapeCommand::HighJump, "HIGH JUMP", "Particles/Arrow/T_HighJump.png"},
 		};
 
 		float EaseOutCubic(float Alpha) {

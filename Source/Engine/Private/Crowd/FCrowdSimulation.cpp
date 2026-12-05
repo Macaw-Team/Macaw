@@ -123,12 +123,14 @@ namespace Engine {
     void FCrowdSimulation::Stop(Engine::UWorld& World) {
         mBoxes.Clear(World);
         mBat.Clear(World);
+        mBurnEffects.Clear(World);
         Reset();
     }
 
     void FCrowdSimulation::Reset() {
         mBoxes.Forget();
         mBat.Forget();
+        mBurnEffects.Forget();
         mAgents.Clear();
         mGround.reset();
         mSpawnRequests.clear();
@@ -140,8 +142,9 @@ namespace Engine {
     }
 
     void FCrowdSimulation::Tick(Engine::UWorld& World, float DeltaTime) {
-        // 떨어지기 시작한 위치는 이번 Tick 것만 남깁니다.
+        // 떨어지기·타기 시작한 위치는 이번 Tick 것만 남깁니다.
         mStats.mFallStarts.clear();
+        mStats.mBurnStarts.clear();
 
         // 격자 액터가 아직 칸을 만들지 않았거나 사라졌으면 기다립니다.
         if (!IsRunning() || !mGround->IsReady()) {
@@ -211,6 +214,9 @@ namespace Engine {
         } else {
             mBat.Clear(World);
         }
+
+        // 용암에 빠진 자리에 불꽃·불씨·연기를 칸·시간 단위로 묶어 터뜨립니다.
+        mBurnEffects.Sync(World, mStats.mBurnStarts, mSettings, DeltaTime);
     }
 
     bool FCrowdSimulation::IsRunning() const {

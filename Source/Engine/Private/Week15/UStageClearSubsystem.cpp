@@ -25,6 +25,7 @@
 #include "Engine/Week15/AMainMenuGameMode.h"
 #include "Engine/Week15/AStageTimer.h"
 #include "Engine/Week15/ULevelSelectOverlayWidget.h"
+#include "Engine/Week15/AStageClearCameraArea.h"
 #include "Engine/Week15/UStageClearBannerWidget.h"
 #include "Engine/Week15/UVipRecordSubsystem.h"
 #include "Engine/Week15/Week15Levels.h"
@@ -68,6 +69,7 @@ namespace Engine {
 		mPhase = EPhase::Idle;
 		mClearConditionHandled = false;
 		mOrbitCamera = {};
+		mCameraArea = {};
 		mStageSelect = {};
 		mBanner = {};
 
@@ -201,8 +203,11 @@ namespace Engine {
 		}
 
 		float Radius{};
+		Engine::AStageClearCameraArea* Area{Engine::AStageClearCameraArea::FindInWorld(World)};
+		mCameraArea = CoreUObject::MakeObjectRef(Area);
 
-		if (!ComputeMapBounds(mOrbitCenter, Radius)) {
+		// 영역을 지정한 맵은 그 안에서 돌므로 맵 전체 크기를 구하지 않는다
+		if (Area == nullptr && !ComputeMapBounds(mOrbitCenter, Radius)) {
 			MACAW_LOG(LogStageClear, Warning, "[StageClear] No visible static mesh found; cannot frame the map");
 			return false;
 		}
@@ -318,6 +323,20 @@ namespace Engine {
 		Engine::ACameraActor* Camera{mOrbitCamera.Get()};
 
 		if (Camera == nullptr || Camera->IsPendingDestroy()) {
+			return;
+		}
+
+		if (const Engine::AStageClearCameraArea* Area{mCameraArea.Get()}) {
+			FVector Location{};
+			FRotator Rotation{};
+
+			if (Area->GetCameraPose(mOrbitYawDegrees, Location, Rotation)) {
+				FTransform AreaPose{};
+				AreaPose.mLocation = Location;
+				AreaPose.mRotation = Rotation.Quaternion();
+				Camera->SetActorTransform(AreaPose);
+			}
+
 			return;
 		}
 
@@ -460,6 +479,7 @@ namespace Engine {
 		}
 
 		mOrbitCamera = {};
+		mCameraArea = {};
 		mPhase = EPhase::Idle;
 	}
 

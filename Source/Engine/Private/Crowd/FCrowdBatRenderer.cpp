@@ -224,13 +224,19 @@ namespace Engine {
                 continue;
             }
 
-            const FVector Location{Agents.mPosX[Index], Agents.mPosY[Index], Agents.mPosZ[Index]};
+            // 용암에서 타는 사람은 Fall 동작(낙하 상태)을 그대로 쓰고, 탄 정도(0..1)만큼 색을 물들이며 용암 속으로 가라앉힙니다.
+            // 가라앉는 속도는 처음에 느리고 끝에 빨라지게(제곱) 해서 잠깐 허우적거리다 빨려 들어가게 보입니다.
+            const float Burn{Agents.mBurnTime[Index] > 0.0f ? std::clamp(Agents.mBurnTime[Index] / std::max(Settings.mBurnDuration, 0.01f), 0.0f, 1.0f) : 0.0f};
+            const float Sink{Burn * Burn * std::max(Settings.mBurnSinkDepth, 0.0f)};
+            const FVector Location{Agents.mPosX[Index], Agents.mPosY[Index], Agents.mPosZ[Index] - Sink};
             const FMatrix World4{FTransform{Location, FQuat{UpAxis, Agents.mYaw[Index] + YawOffset}, FVector{1.0f, 1.0f, 1.0f}}.ToMatrix()};
             Engine::FBatInstance Instance{};
 
             if (!Subsystem->MakeInstance(Batch.mBatch, World4, Clip, Seconds, Instance)) {
                 continue;
             }
+
+            Instance.mBurn = Burn;
 
             if (Agents.mPrevKind[Index] != NoKind) {
                 Int32 PrevClip{-1};

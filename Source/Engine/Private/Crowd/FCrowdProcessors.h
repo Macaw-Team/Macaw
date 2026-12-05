@@ -32,7 +32,8 @@ namespace Engine {
         };
 
         Core::TArray<FTagOutcome> mTagOutcomes{}; ///< 표식이 붙은 사람(VIP)이 사라진 결과. 누적이며 군중을 지울 때만 비웁니다
-        Uint32 mBurned{};   ///< 용암에 빠진 누적 인원
+        Uint32 mBurned{};   ///< 용암에 빠져 다 타고 사라진 누적 인원
+        Core::TArray<FVector> mBurnStarts{}; ///< 이번 Tick에 용암에 빠져 타기 시작한 사람의 위치(용암 표면). 매 Tick 처음에 비웁니다 (불꽃·연기 이펙트용)
     };
 
     /**
@@ -66,7 +67,7 @@ namespace Engine {
         float* mSpawnCarry{};                                  ///< 생성 요청이 지난 프레임에서 넘겨받은 소수점 인원. Spawn 단계만 씁니다 (없으면 nullptr)
         const Core::TArray<Engine::FCrowdObstacle>* mObstacles{}; ///< 플레이어 같은 움직이는 장애물. Avoidance·ApplyMovement가 씁니다 (없으면 nullptr)
         Uint32 mSpawnTag{};                                    ///< 새로 만든 사람에게 붙일 표식(FCrowdAgents::mTag). Spawn 단계만 씁니다
-        float mKillHeight{-std::numeric_limits<float>::infinity()}; ///< 용암 표면 높이(월드 Z). 발이 이보다 낮은 사람은 Despawn 단계가 지웁니다 (용암이 없으면 -무한대)
+        float mKillHeight{-std::numeric_limits<float>::infinity()}; ///< 용암 표면 높이(월드 Z). 발이 이보다 낮은 사람은 Despawn 단계가 타는 상태로 바꾸고, 다 타면 지웁니다 (용암이 없으면 -무한대)
     };
 
     /**

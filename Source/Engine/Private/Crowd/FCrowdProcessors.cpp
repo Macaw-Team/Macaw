@@ -33,6 +33,34 @@ namespace Engine {
 
         constexpr float KnockChainMinSpeed{0.5f};  ///< 연쇄로 넘겨줄 넉백이 이보다 느리면 넘기지 않습니다(m/s). 연쇄가 끝없이 번지지 않게 합니다
 
+        /**
+         * @brief 용암에 빠진 사람을 타는 상태로 바꿉니다.
+         * @details 용암 표면 높이에 세우고 모든 속도와 대기 중인 회전·점프를 버립니다. 상태는 낙하로 두어 땅 위 단계(조향·회피)에서 빠지고
+         *          BAT 렌더러가 Fall 클립을 고르게 합니다. 타기 시작한 위치는 불꽃·연기 이펙트용으로 남깁니다.
+         */
+        void BeginBurn(Engine::FCrowdAgents& Agents, Uint32 Index, Engine::FCrowdContext& Context) {
+            const float SurfaceZ{Context.mKillHeight};
+            Agents.mPosZ[Index] = SurfaceZ;
+            Agents.mVelX[Index] = 0.0f;
+            Agents.mVelY[Index] = 0.0f;
+            Agents.mVelZ[Index] = 0.0f;
+            Agents.mKnockTime[Index] = 0.0f;
+            Agents.mLandTime[Index] = 0.0f;
+            Agents.mHasPendingTurn[Index] = 0;
+            Agents.mHasPendingJump[Index] = 0;
+            Agents.mState[Index] = Engine::ECrowdAgentState::Fall;
+            Context.mStats.mBurnStarts.push_back(FVector{Agents.mPosX[Index], Agents.mPosY[Index], SurfaceZ});
+
+            if (Context.mSettings.mBurnDuration <= 0.0f) {
+                // 타는 시간이 0이면 예전처럼 바로 지웁니다.
+                Agents.mRemove[Index] = Engine::ECrowdRemoveReason::Burned;
+                return;
+            }
+
+            // 0보다 큰 아주 작은 값에서 시작해 "타는 중"을 표시합니다. 시간은 다음 Tick의 ApplyMovement부터 흐릅니다.
+            Agents.mBurnTime[Index] = 1.0e-4f;
+        }
+
         /** @brief 넉백이 남은 비율(1 = 막 밀쳐짐, 0 = 끝남)입니다. 넉백 속도는 이 비율로 줄어듭니다. */
         float KnockFraction(const Engine::FCrowdAgents& Agents, Uint32 Index, float Duration) {
             return Duration > 0.0f && Agents.mKnockTime[Index] > 0.0f ? std::min(Agents.mKnockTime[Index] / Duration, 1.0f) : 0.0f;
@@ -742,6 +770,17 @@ namespace Engine {
                 continue;
             }
 
+            if (Agents.mBurnTime[Index] > 0.0f) {
+                // 용암에서 타는 중: 용암 표면에 멈춰 시간만 흐릅니다. 색이 타들어 가고 가라앉는 모습은 BAT 렌더러가 이 시간으로 그립니다.
+                Agents.mBurnTime[Index] += DeltaTime;
+
+                if (Agents.mBurnTime[Index] >= Settings.mBurnDuration) {
+                    Agents.mRemove[Index] = Engine::ECrowdRemoveReason::Burned;
+                }
+
+                continue;
+            }
+
             if (Agents.mState[Index] == Engine::ECrowdAgentState::Fall) {
                 // 낙하: 물리 엔진 없이 속도에 중력을 더하고 위치에 속도를 더합니다.
                 const float PrevZ{Agents.mPosZ[Index]};
@@ -787,9 +826,13 @@ namespace Engine {
 
                     if (Ground.IsWalkable(Agents.mPosX[Index], Agents.mPosY[Index], ProbeZ)) {
                         // 착지. 다음 프레임 State가 새 칸 들어섬을 처리하고, 걷기 속도는 Steering이 다시 채웁니다.
+                        // 낙하 착지와 같이 mLandPauseDuration 동안 제자리에 멈춥니다(착지 애니메이션 자리).
                         Agents.mPosZ[Index] = Ground.GetGroundHeight(Agents.mPosX[Index], Agents.mPosY[Index], ProbeZ);
                         Agents.mVelZ[Index] = 0.0f;
+                        Agents.mVelX[Index] = 0.0f;
+                        Agents.mVelY[Index] = 0.0f;
                         Agents.mState[Index] = Engine::ECrowdAgentState::Walk;
+                        Agents.mLandTime[Index] = std::max(Settings.mLandPauseDuration, 0.0f);
                     } else {
                         // 내려앉을 바닥이 없으면 그대로 떨어집니다.
                         Agents.mState[Index] = Engine::ECrowdAgentState::Fall;
@@ -972,9 +1015,10 @@ namespace Engine {
 
         // 뒤에서부터 지웁니다. 끝 사람을 빈자리로 옮겨 지우므로 앞에서부터 돌면 옮겨 온 사람을 건너뜁니다.
         for (Uint32 Index{Agents.Num()}; Index-- > 0;) {
-            // 발이 용암 표면 아래로 내려간 사람은 용암에 빠진 것으로 지웁니다. 걷기·점프·낙하 모두 같습니다.
-            if (Agents.mRemove[Index] == Engine::ECrowdRemoveReason::None && Agents.mPosZ[Index] < Context.mKillHeight) {
-                Agents.mRemove[Index] = Engine::ECrowdRemoveReason::Burned;
+            // 발이 용암 표면 아래로 내려간 사람은 바로 지우지 않고 타는 상태로 바꿉니다. 걷기·점프·낙하 모두 같습니다.
+            // 타는 동안은 낙하 상태(Fall 애니메이션)로 용암 표면에 멈춰 있고, mBurnDuration이 지나면 ApplyMovement가 지울 이유를 붙입니다.
+            if (Agents.mRemove[Index] == Engine::ECrowdRemoveReason::None && Agents.mBurnTime[Index] <= 0.0f && Agents.mPosZ[Index] < Context.mKillHeight) {
+                BeginBurn(Agents, Index, Context);
             }
 
             // 표식이 붙은 사람은 액터가 결과(구출/추락)를 알 수 있게 지우기 전에 남깁니다
