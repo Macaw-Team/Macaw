@@ -31,6 +31,29 @@ namespace Engine {
                 && (State == Engine::ECrowdAgentState::Walk || State == Engine::ECrowdAgentState::Blocked || State == Engine::ECrowdAgentState::StairsUp || State == Engine::ECrowdAgentState::StairsDown);
         }
 
+        constexpr float KnockChainMinSpeed{0.5f};  ///< 연쇄로 넘겨줄 넉백이 이보다 느리면 넘기지 않습니다(m/s). 연쇄가 끝없이 번지지 않게 합니다
+
+        /** @brief 넉백이 남은 비율(1 = 막 밀쳐짐, 0 = 끝남)입니다. 넉백 속도는 이 비율로 줄어듭니다. */
+        float KnockFraction(const Engine::FCrowdAgents& Agents, Uint32 Index, float Duration) {
+            return Duration > 0.0f && Agents.mKnockTime[Index] > 0.0f ? std::min(Agents.mKnockTime[Index] / Duration, 1.0f) : 0.0f;
+        }
+
+        /** @brief 지금 넉백 속도의 크기입니다. */
+        float KnockSpeedNow(const Engine::FCrowdAgents& Agents, Uint32 Index, float Duration) {
+            return std::sqrt(Agents.mKnockX[Index] * Agents.mKnockX[Index] + Agents.mKnockY[Index] * Agents.mKnockY[Index]) * KnockFraction(Agents, Index, Duration);
+        }
+
+        /** @brief 지금 넉백보다 세면 새 넉백으로 바꿉니다. 시간은 처음부터 다시 셉니다. */
+        void ApplyKnock(Engine::FCrowdAgents& Agents, Uint32 Index, float DirX, float DirY, float Speed, float Duration) {
+            if (Duration <= 0.0f || Speed <= KnockSpeedNow(Agents, Index, Duration)) {
+                return;
+            }
+
+            Agents.mKnockX[Index] = DirX * Speed;
+            Agents.mKnockY[Index] = DirY * Speed;
+            Agents.mKnockTime[Index] = Duration;
+        }
+
         /**
          * @brief 칸의 방향 명령을 "대기 중인 회전"으로 바꿉니다.
          * @details 차선을 지키며 꺾게 합니다. 꺾는 쪽(안쪽)에 있는 사람은 칸 중심보다 일찍,
@@ -247,7 +270,9 @@ namespace Engine {
             // 질문 ②: 발밑을 걸을 수 없으면 떨어집니다. 구멍, 맵 밖, 접힌 다리가 모두 여기에 걸립니다.
             if (!Ground.IsWalkable(X, Y, Z)) {
                 Agents.mState[Index] = Engine::ECrowdAgentState::Fall;
-                Agents.mVelZ[Index] = 0.0f;
+                // 넉백으로 밀려 나간 사람은 위로 살짝 튀었다가 떨어집니다. 수평 속도는 지난 프레임 속도(넉백 포함)를 그대로 이어 갑니다.
+                Agents.mVelZ[Index] = Agents.mKnockTime[Index] > 0.0f ? std::max(Context.mSettings.mFallPopSpeed, 0.0f) : 0.0f;
+                Agents.mKnockTime[Index] = 0.0f;
                 Agents.mHasPendingTurn[Index] = 0;
                 continue;
             }
@@ -385,6 +410,47 @@ namespace Engine {
         }
     }
 
+    namespace {
+
+        constexpr float ObstacleHeightTolerance{1.0f};  ///< 장애물 발 높이와 이만큼 넘게 차이 나면 다른 층으로 보고 건드리지 않습니다(m)
+        constexpr float ObstacleShoveSpeed{0.5f};       ///< 플레이어가 이 속도(m/s)보다 빨리 다가오면 "밀침", 아니면 "서 있는 장애물"로 봅니다
+
+        /** @brief 플레이어가 이 사람 쪽으로 다가오는 속도입니다. Away는 플레이어에서 사람 쪽 단위 방향입니다. */
+        float ObstacleApproach(const Engine::FCrowdObstacle& Obstacle, float AwayX, float AwayY) {
+            return Obstacle.mVelX * AwayX + Obstacle.mVelY * AwayY;
+        }
+
+        /**
+         * @brief 서 있는 플레이어를 비켜 갈 쪽입니다. 오른쪽이면 +1, 왼쪽이면 -1입니다.
+         * @details 이미 플레이어보다 오른쪽에 있으면 오른쪽으로 지나갑니다. 거의 정면이면 번호로 반반 나눠 양쪽으로 갈라지게 합니다.
+         */
+        float ObstacleDodgeSide(float Lateral, Uint32 Index) {
+            if (std::abs(Lateral) > 0.05f) {
+                return Lateral > 0.0f ? 1.0f : -1.0f;
+            }
+
+            return (Index & 1u) != 0u ? 1.0f : -1.0f;
+        }
+
+        /** @brief 사람이 장애물과 같은 층 바닥에 서 있는지 봅니다. */
+        bool IsNearObstacleFloor(const Engine::FCrowdAgents& Agents, Uint32 Index, const Engine::FCrowdObstacle& Obstacle) {
+            return std::abs(Agents.mPosZ[Index] - Obstacle.mFootZ) <= ObstacleHeightTolerance;
+        }
+
+        /** @brief 장애물 중심과 겹친 사람을 밀 방향입니다. 중심이 거의 같으면 장애물 진행 방향의 오른쪽으로 밉니다. */
+        void ObstacleAwayDirection(const Engine::FCrowdObstacle& Obstacle, float OffsetX, float OffsetY, float Distance, float& OutX, float& OutY) {
+            if (Distance > 1.0e-4f) {
+                OutX = OffsetX / Distance;
+                OutY = OffsetY / Distance;
+                return;
+            }
+
+            const float Speed{std::sqrt(Obstacle.mVelX * Obstacle.mVelX + Obstacle.mVelY * Obstacle.mVelY)};
+            OutX = Speed > 1.0e-4f ? -Obstacle.mVelY / Speed : 1.0f;
+            OutY = Speed > 1.0e-4f ? Obstacle.mVelX / Speed : 0.0f;
+        }
+    }
+
     void FCrowdAvoidanceProcessor::Execute(Engine::FCrowdContext& Context) {
         Engine::FCrowdAgents& Agents{Context.mAgents};
         const Engine::FCrowdSettings& Settings{Context.mSettings};
@@ -396,6 +462,7 @@ namespace Engine {
         for (Uint32 Index{}; Index < Agents.Num(); ++Index) {
             Agents.mForceX[Index] = 0.0f;
             Agents.mForceY[Index] = 0.0f;
+            Agents.mPlayerPushed[Index] = 0;
 
             if (!IsOnGround(Agents, Index)) {
                 Agents.mSpeedScale[Index] = 1.0f;
@@ -415,6 +482,9 @@ namespace Engine {
             Uint32 Checked{};
             Uint32 RightCount{};   // 오른쪽에 있는 가까운 이웃 수 (옆걸음 방향 고르기용)
             Uint32 LeftCount{};
+            float ChainSpeed{};    // 넉백 중인 이웃이 나에게 넘겨주는 넉백 속도 (가장 센 것)
+            float ChainX{};
+            float ChainY{};
 
             Context.mNeighbors.ForEachNear(X, Y, [&](Uint32 Other) {
                 // 공중에 있는 사람(점프·낙하)은 땅 위 사람을 밀지도 막지도 않습니다.
@@ -463,6 +533,19 @@ namespace Engine {
                     const float Overlap{(MinDistance - Distance) * Settings.mPushStrength};
                     PushX += OffsetX * Overlap;
                     PushY += OffsetY * Overlap;
+
+                    // 연쇄 넉백: 넉백 중인 이웃이 나를 향해 날아오면 그 속도의 일부를 넘겨받습니다(볼링처럼 퍼짐).
+                    // 이번 프레임에 막 받은 넉백(남은 시간 = 전체 시간)은 넘기지 않습니다. 한 프레임에 한 사람씩만 번져서 번호 순서에 따라 한꺼번에 번지지 않게 합니다.
+                    if (Settings.mKnockbackChainRatio > 0.0f && Agents.mKnockTime[Other] > 0.0f && Agents.mKnockTime[Other] < Settings.mKnockbackDuration) {
+                        const float Fraction{KnockFraction(Agents, Other, Settings.mKnockbackDuration)};
+                        const float Toward{(Agents.mKnockX[Other] * OffsetX + Agents.mKnockY[Other] * OffsetY) * Fraction * Settings.mKnockbackChainRatio};
+
+                        if (Toward > ChainSpeed) {
+                            ChainSpeed = Toward;
+                            ChainX = OffsetX;
+                            ChainY = OffsetY;
+                        }
+                    }
                 }
 
                 return Checked < Settings.mMaxNeighbors;
@@ -483,6 +566,10 @@ namespace Engine {
 
             const float SpeedScale{std::clamp((NearestAhead - MinDistance) / (LookAhead - MinDistance), 0.0f, 1.0f)};
 
+            if (ChainSpeed > KnockChainMinSpeed) {
+                ApplyKnock(Agents, Index, ChainX, ChainY, ChainSpeed, Settings.mKnockbackDuration);
+            }
+
             // 옆걸음: 앞이 막힌 사람은 덜 붐비는 옆으로 비켜섭니다. 그래서 넓은 곳의 벽 앞에서 한 줄로 늘어서지 않고 부채꼴로 퍼집니다.
             // 양옆 수가 같으면 비키지 않습니다. 가장자리 밖으로 비키는 것은 밀어내기와 같이 ApplyMovement가 막습니다.
             if (Settings.mSidestepSpeed > 0.0f && SpeedScale < Settings.mBlockedThreshold && RightCount != LeftCount) {
@@ -502,6 +589,108 @@ namespace Engine {
             Agents.mForceY[Index] = PushY;
             Agents.mSpeedScale[Index] = SpeedScale;
         }
+
+        // 플레이어(움직이는 장애물): 이웃 격자로 플레이어 둘레의 사람만 꺼내 봅니다. 5000명을 다 보지 않습니다.
+        // ① 앞에 플레이어가 있으면 감속하지 않고 옆으로 비켜 갑니다. 서 있는 플레이어 앞에서 멈춰 병목이 생기지 않게 합니다.
+        // ② 캡슐과 겹친 사람은 바깥으로 밉니다. 플레이어가 다가오면(밀침) 다가오는 속도의 일부를 실어 줘서 밀쳐지게 하고,
+        //    서 있는 플레이어면 뒤로 미는 성분을 빼서 옆으로만 밀어 걷던 속도를 잃지 않게 합니다.
+        //    이 힘은 사람끼리 밀어내기 상한과 따로 자릅니다. 가장자리 밖으로 밀리는 것은 mPlayerPushOffEdges가 정합니다(밀침일 때만).
+        // 밀린 사람이 옆 사람을 미는 것은 다음 프레임의 사람끼리 밀어내기가 이어 받습니다.
+        if (Context.mObstacles == nullptr) {
+            return;
+        }
+
+        const float AvoidRange{std::max(Settings.mPlayerAvoidDistance, 0.0f)};
+
+        for (const Engine::FCrowdObstacle& Obstacle : *Context.mObstacles) {
+            const float Contact{Obstacle.mRadius + Settings.mAgentRadius};
+            const float Reach{Contact + AvoidRange};
+
+            Context.mNeighbors.ForEachInBox(Obstacle.mX - Reach, Obstacle.mY - Reach, Obstacle.mX + Reach, Obstacle.mY + Reach, [&](Uint32 Index) {
+                if (Index >= Agents.Num() || !IsOnGround(Agents, Index) || !IsNearObstacleFloor(Agents, Index, Obstacle)) {
+                    return true;
+                }
+
+                // 표 번호가 같은 먼 칸의 사람도 섞여 있으므로 거리로 다시 거릅니다.
+                const float OffsetX{Agents.mPosX[Index] - Obstacle.mX};
+                const float OffsetY{Agents.mPosY[Index] - Obstacle.mY};
+                const float Distance{std::sqrt(OffsetX * OffsetX + OffsetY * OffsetY)};
+
+                if (Distance >= Reach) {
+                    return true;
+                }
+
+                float AwayX{};
+                float AwayY{};
+                ObstacleAwayDirection(Obstacle, OffsetX, OffsetY, Distance, AwayX, AwayY);
+
+                const float ForwardX{std::cos(Agents.mYaw[Index])};
+                const float ForwardY{std::sin(Agents.mYaw[Index])};
+                const float RightX{-ForwardY};
+                const float RightY{ForwardX};
+                const float Approach{ObstacleApproach(Obstacle, AwayX, AwayY)};
+                const bool Shove{Approach > ObstacleShoveSpeed};
+                float PushX{};
+                float PushY{};
+
+                // ① 플레이어가 앞쪽(진행 방향 성분이 양수)에 있고, 옆으로 몸이 닿을 만큼 가까우면 옆으로 비켜 갑니다.
+                //    감속(mSpeedScale)은 건드리지 않아 진행 속도는 그대로입니다. 가까울수록 세게 비킵니다.
+                const float Along{-(OffsetX * ForwardX + OffsetY * ForwardY)};    // 플레이어가 앞으로 얼마나 떨어져 있나
+                const float Lateral{OffsetX * RightX + OffsetY * RightY};         // 나는 플레이어보다 오른쪽으로 얼마나 떨어져 있나
+
+                if (!Shove && AvoidRange > 0.0f && Along > 0.0f && std::abs(Lateral) < Contact) {
+                    const float Gap{std::max(Distance - Contact, 0.0f)};
+                    const float Weight{1.0f - std::clamp(Gap / AvoidRange, 0.0f, 1.0f)};
+                    const float Side{ObstacleDodgeSide(Lateral, Index)};
+                    PushX += RightX * Side * Settings.mPlayerAvoidSpeed * Weight;
+                    PushY += RightY * Side * Settings.mPlayerAvoidSpeed * Weight;
+                }
+
+                // ② 겹친 만큼 바깥으로 밉니다.
+                if (Distance < Contact) {
+                    PushX += AwayX * (Contact - Distance) * Settings.mPlayerPushStrength;
+                    PushY += AwayY * (Contact - Distance) * Settings.mPlayerPushStrength;
+
+                    if (Shove) {
+                        // 밀침: 플레이어가 이 사람 쪽으로 다가오는 속도를 실어 줍니다(멀어질 때는 끌고 가지 않습니다).
+                        PushX += AwayX * Approach * Settings.mPlayerCarryRatio;
+                        PushY += AwayY * Approach * Settings.mPlayerCarryRatio;
+                    } else {
+                        // 서 있는 플레이어: 뒤로 미는 성분을 빼서 옆으로만 밉니다. 걷던 속도를 잃지 않고 미끄러지듯 지나갑니다.
+                        const float Backward{PushX * ForwardX + PushY * ForwardY};
+
+                        if (Backward < 0.0f) {
+                            PushX -= ForwardX * Backward;
+                            PushY -= ForwardY * Backward;
+                        }
+                    }
+                }
+
+                if (PushX == 0.0f && PushY == 0.0f) {
+                    return true;
+                }
+
+                const float PushLength{std::sqrt(PushX * PushX + PushY * PushY)};
+                const float MaxPush{std::max(Settings.mPlayerMaxPushSpeed, 0.0f)};
+
+                if (PushLength > MaxPush && PushLength > 0.0f) {
+                    PushX *= MaxPush / PushLength;
+                    PushY *= MaxPush / PushLength;
+                }
+
+                Agents.mForceX[Index] += PushX;
+                Agents.mForceY[Index] += PushY;
+
+                // 가장자리 밖으로 밀려 떨어질 수 있는 것은 밀쳐진 사람뿐입니다. 비켜 가는 사람은 가장자리 보호를 그대로 받습니다.
+                // 밀쳐진 사람은 넉백도 받습니다. 플레이어와 떨어진 뒤에도 넉백 시간 동안 줄어들며 계속 밀려갑니다.
+                if (Shove && Distance < Contact) {
+                    Agents.mPlayerPushed[Index] = 1;
+                    ApplyKnock(Agents, Index, AwayX, AwayY, std::min(Approach * std::max(Settings.mKnockbackRatio, 0.0f), MaxPush), Settings.mKnockbackDuration);
+                }
+
+                return true;
+            });
+        }
     }
 
     void FCrowdApplyForceProcessor::Execute(Engine::FCrowdContext& Context) {
@@ -515,8 +704,10 @@ namespace Engine {
             // 앞이 막힌 만큼 감속해서 뒤에서 줄을 서게 하고, 밀려나는 속도를 더합니다.
             // 완전히 멈추지는 않고 조금씩 밀고 들어갑니다. 마주 선 사람끼리 영영 멈추는 교착을 막습니다.
             const float Scale{std::max(Agents.mSpeedScale[Index], Context.mSettings.mMinSpeedScale)};
-            Agents.mVelX[Index] = Agents.mVelX[Index] * Scale + Agents.mForceX[Index];
-            Agents.mVelY[Index] = Agents.mVelY[Index] * Scale + Agents.mForceY[Index];
+            // 넉백은 남은 시간 비율만큼 줄어든 속도로 더합니다. 감속(Scale)을 받지 않습니다.
+            const float Knock{KnockFraction(Agents, Index, Context.mSettings.mKnockbackDuration)};
+            Agents.mVelX[Index] = Agents.mVelX[Index] * Scale + Agents.mForceX[Index] + Agents.mKnockX[Index] * Knock;
+            Agents.mVelY[Index] = Agents.mVelY[Index] * Scale + Agents.mForceY[Index] + Agents.mKnockY[Index] * Knock;
         }
     }
 
@@ -618,10 +809,15 @@ namespace Engine {
             }
 
             // 이웃에게 밀려 가장자리 밖으로 나가게 되면, 미는 성분을 빼고 걸음만으로 다시 옮깁니다.
-            // 스스로 걸어 나가는 사람은 그대로 떨어집니다.
-            if (!Settings.mAllowPushOffEdges && !Ground.IsWalkable(NextX, NextY, Z)) {
-                const float WalkX{X + (Agents.mVelX[Index] - Agents.mForceX[Index] + FlowX) * DeltaTime};
-                const float WalkY{Y + (Agents.mVelY[Index] - Agents.mForceY[Index] + FlowY) * DeltaTime};
+            // 스스로 걸어 나가는 사람은 그대로 떨어집니다. 플레이어에게 밀린 사람은 mPlayerPushOffEdges가 켜져 있으면 그대로 밀려 떨어집니다.
+            // 떨어지면 다음 프레임 State가 낙하로 바꾸고, 낙하는 지금 수평 속도(밀린 속도 포함)를 그대로 이어 가서 튕겨 나가듯 떨어집니다.
+            // 넉백 중인 사람(플레이어에게 밀쳐졌거나 연쇄로 받은 사람)도 같은 규칙으로 떨어집니다.
+            const float Knock{KnockFraction(Agents, Index, Settings.mKnockbackDuration)};
+            const bool PlayerPushOff{Settings.mPlayerPushOffEdges && (Agents.mPlayerPushed[Index] != 0 || Knock > 0.0f)};
+
+            if (!Settings.mAllowPushOffEdges && !PlayerPushOff && !Ground.IsWalkable(NextX, NextY, Z)) {
+                const float WalkX{X + (Agents.mVelX[Index] - Agents.mForceX[Index] - Agents.mKnockX[Index] * Knock + FlowX) * DeltaTime};
+                const float WalkY{Y + (Agents.mVelY[Index] - Agents.mForceY[Index] - Agents.mKnockY[Index] * Knock + FlowY) * DeltaTime};
 
                 if (Ground.IsWalkable(WalkX, WalkY, Z)) {
                     NextX = WalkX;
@@ -640,6 +836,97 @@ namespace Engine {
             // 애니메이션 시간은 실제로 움직인 속도에 맞춰 흐릅니다. (렌더링 연결 때 클립의 원래 속도로 나눕니다)
             const float MovedSpeed{std::sqrt(Agents.mVelX[Index] * Agents.mVelX[Index] + Agents.mVelY[Index] * Agents.mVelY[Index])};
             Agents.mAnimTime[Index] += DeltaTime * MovedSpeed / std::max(Settings.mWalkSpeed, 0.01f);
+
+            // 넉백 시간이 흐릅니다. 다 되면 넉백이 끝납니다.
+            if (Agents.mKnockTime[Index] > 0.0f) {
+                Agents.mKnockTime[Index] = std::max(Agents.mKnockTime[Index] - DeltaTime, 0.0f);
+            }
+        }
+
+        // 겹침 풀기: 플레이어는 밀어내는 속도 상한보다 빨리(달리기 8m/s) 달릴 수 있어서 힘만으로는 사람 속으로 파고듭니다.
+        // 그래서 이동을 마친 뒤에도 플레이어 캡슐 안에 있는 사람은 캡슐 바깥(플레이어 반경 + 몸 반경)으로 바로 옮깁니다.
+        // 옮길 자리도 이동과 같은 규칙을 따릅니다. 지금 칸의 막힌 변(벽) 너머로는 자릅니다.
+        // 걸을 수 없는 곳(가장자리 밖)이면, mPlayerPushOffEdges가 켜져 있을 때만 옮겨서 다음 프레임에 떨어지게 하고 꺼져 있으면 옮기지 않습니다.
+        if (Context.mObstacles == nullptr) {
+            return;
+        }
+
+        // 이웃 격자는 이번 프레임 이동 전 위치로 만들었으므로, 한 프레임에 움직일 수 있는 만큼 넓혀 찾습니다.
+        constexpr float MovedMargin{1.0f};
+
+        for (const Engine::FCrowdObstacle& Obstacle : *Context.mObstacles) {
+            const float Contact{Obstacle.mRadius + Settings.mAgentRadius};
+            const float Reach{Contact + MovedMargin};
+
+            Context.mNeighbors.ForEachInBox(Obstacle.mX - Reach, Obstacle.mY - Reach, Obstacle.mX + Reach, Obstacle.mY + Reach, [&](Uint32 Index) {
+                if (Index >= Agents.Num() || !IsOnGround(Agents, Index) || !IsNearObstacleFloor(Agents, Index, Obstacle)) {
+                    return true;
+                }
+
+                const float X{Agents.mPosX[Index]};
+                const float Y{Agents.mPosY[Index]};
+                const float Z{Agents.mPosZ[Index]};
+                const float OffsetX{X - Obstacle.mX};
+                const float OffsetY{Y - Obstacle.mY};
+                const float DistanceSquared{OffsetX * OffsetX + OffsetY * OffsetY};
+
+                if (DistanceSquared >= Contact * Contact) {
+                    return true;
+                }
+
+                float AwayX{};
+                float AwayY{};
+                ObstacleAwayDirection(Obstacle, OffsetX, OffsetY, std::sqrt(DistanceSquared), AwayX, AwayY);
+
+                // 밀침이면 캡슐 중심에서 바깥으로 곧장 옮깁니다.
+                float NextX{Obstacle.mX + AwayX * Contact};
+                float NextY{Obstacle.mY + AwayY * Contact};
+
+                // 서 있는 플레이어면 진행 방향 위치는 그대로 두고 옆으로만 옮겨 캡슐 표면에 세웁니다. 뒤로 밀려 멈추지 않게 합니다.
+                if (ObstacleApproach(Obstacle, AwayX, AwayY) <= ObstacleShoveSpeed) {
+                    const float ForwardX{std::cos(Agents.mYaw[Index])};
+                    const float ForwardY{std::sin(Agents.mYaw[Index])};
+                    const float Along{OffsetX * ForwardX + OffsetY * ForwardY};
+                    const float Lateral{OffsetX * -ForwardY + OffsetY * ForwardX};
+                    const float Side{ObstacleDodgeSide(Lateral, Index)};
+                    const float Sideways{std::sqrt(std::max(Contact * Contact - Along * Along, 0.0f))};
+                    NextX = Obstacle.mX + ForwardX * Along - ForwardY * Side * Sideways;
+                    NextY = Obstacle.mY + ForwardY * Along + ForwardX * Side * Sideways;
+                }
+
+                const Engine::FCrowdCell Cell{Ground.FindCell(X, Y, Z)};
+                const Uint8 Blocked{Ground.GetBlockedEdges(Cell)};
+                const float Margin{Cell.mHalfSize - Settings.mAgentRadius};
+
+                if ((Blocked & CrowdEdge::East) != 0) {
+                    NextX = std::min(NextX, Cell.mCenterX + Margin);
+                }
+                if ((Blocked & CrowdEdge::West) != 0) {
+                    NextX = std::max(NextX, Cell.mCenterX - Margin);
+                }
+                if ((Blocked & CrowdEdge::North) != 0) {
+                    NextY = std::min(NextY, Cell.mCenterY + Margin);
+                }
+                if ((Blocked & CrowdEdge::South) != 0) {
+                    NextY = std::max(NextY, Cell.mCenterY - Margin);
+                }
+
+                const bool Walkable{Ground.IsWalkable(NextX, NextY, Z)};
+
+                // 걸을 수 없는 곳으로는 밀쳐진 사람만(mPlayerPushOffEdges가 켜져 있을 때) 옮겨 떨어지게 합니다.
+                if (!Walkable && (!Settings.mPlayerPushOffEdges || ObstacleApproach(Obstacle, AwayX, AwayY) <= ObstacleShoveSpeed)) {
+                    return true;
+                }
+
+                Agents.mPosX[Index] = NextX;
+                Agents.mPosY[Index] = NextY;
+
+                if (Walkable) {
+                    Agents.mPosZ[Index] = Ground.GetGroundHeight(NextX, NextY, Z);
+                }
+
+                return true;
+            });
         }
     }
 

@@ -24,6 +24,19 @@ namespace Engine {
     };
 
     /**
+     * @brief 군중이 피하고 밀려나는 움직이는 장애물입니다. 지금은 플레이어 하나입니다.
+     * @details 군중은 물리를 쓰지 않으므로 플레이어 캡슐을 수평 원 하나로 봅니다. UCrowdSubsystem이 매 프레임 채웁니다.
+     */
+    struct FCrowdObstacle {
+        float mX{};        ///< 중심 월드 X
+        float mY{};        ///< 중심 월드 Y
+        float mFootZ{};    ///< 발 높이(월드 Z). 다른 층의 사람은 밀지 않습니다
+        float mVelX{};     ///< 수평 속도 X(m/s)
+        float mVelY{};     ///< 수평 속도 Y(m/s)
+        float mRadius{};   ///< 캡슐 반경(m)
+    };
+
+    /**
      * @brief 처리 단계가 한 프레임 동안 함께 쓰는 데이터입니다.
      */
     struct FCrowdContext {
@@ -39,6 +52,7 @@ namespace Engine {
         float mDeltaTime{};                                    ///< 이번 프레임 시간(초)
         Core::TArray<Engine::FCrowdCell>& mChangedCells;       ///< 지난 Tick 뒤로 칸 정보(명령)가 바뀐 칸. State 단계가 처리하고 비웁니다
         float* mSpawnCarry{};                                  ///< 생성 요청이 지난 프레임에서 넘겨받은 소수점 인원. Spawn 단계만 씁니다 (없으면 nullptr)
+        const Core::TArray<Engine::FCrowdObstacle>* mObstacles{}; ///< 플레이어 같은 움직이는 장애물. Avoidance·ApplyMovement가 씁니다 (없으면 nullptr)
     };
 
     /**

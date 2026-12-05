@@ -79,6 +79,12 @@ namespace Engine {
          */
         void NotifyCellChanged(const Engine::FCrowdCell& Cell);
 
+        /**
+         * @brief 이번 프레임의 움직이는 장애물(플레이어)을 받아 둡니다. Tick() 전에 부릅니다.
+         * @param[in] Obstacles 장애물 목록입니다. 플레이어가 없으면 비어 있습니다.
+         */
+        void SetObstacles(Core::TArray<Engine::FCrowdObstacle> Obstacles);
+
         /** @brief 지금 인원입니다. */
         Uint32 GetAgentCount() const;
 
@@ -125,6 +131,7 @@ namespace Engine {
         Core::TArray<FSpawnRequest> mSpawnRequests{};                          ///< 스포너별 생성 요청. 다 만들면 지웁니다
         double mTotalMilliseconds{};                                           ///< 처리 단계 전체 시간(평균)
         Core::TArray<Engine::FCrowdCell> mChangedCells{};                      ///< 다음 State 단계에서 다시 읽게 할 바뀐 칸
+        Core::TArray<Engine::FCrowdObstacle> mObstacles{};                     ///< 이번 프레임의 움직이는 장애물(플레이어)
         std::mt19937 mRandom{20261204u};                                       ///< 생성 위치·속도용 난수
     };
 

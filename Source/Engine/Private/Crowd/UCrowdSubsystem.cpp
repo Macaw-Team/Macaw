@@ -9,6 +9,8 @@
 #include "Core/Math/FBox.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "Crowd/FCrowdSimulation.h"
+#include "Engine/ACharacter.h"
+#include "Engine/APlayerController.h"
 #include "Engine/Component/UBoxComponent.h"
 #include "Engine/GameLogic/AEscapeGoalVolume.h"
 #include "Engine/GameLogic/AEscapeGrid.h"
@@ -44,6 +46,44 @@ namespace Engine {
             }
 
             return Goals;
+        }
+    }
+
+    namespace {
+
+        /**
+         * @brief 군중이 피하고 밀려날 플레이어 캡슐을 모읍니다. 매 프레임 부릅니다.
+         * @details 군중은 물리를 쓰지 않으므로 캡슐을 수평 원(중심, 반경)과 발 높이, 수평 속도로만 넘깁니다.
+         */
+        Core::TArray<Engine::FCrowdObstacle> CollectObstacles(const Engine::UWorld& World) {
+            Core::TArray<Engine::FCrowdObstacle> Obstacles{};
+            const Engine::APlayerController* Controller{World.GetFirstPlayerController()};
+            const Engine::ACharacter* Character{Controller != nullptr ? Controller->GetCharacter() : nullptr};
+
+            if (Character == nullptr || Character->IsPendingDestroy()) {
+                return Obstacles;
+            }
+
+            const Engine::UCapsuleComponent* Capsule{Character->GetCapsuleComponent()};
+
+            if (Capsule == nullptr) {
+                return Obstacles;
+            }
+
+            const FVector Location{Character->GetActorLocation()};
+            const Engine::UCharacterMovementComponent* Movement{Character->GetCharacterMovement()};
+            const FVector Velocity{Movement != nullptr ? Movement->GetVelocity() : FVector{}};
+
+            Engine::FCrowdObstacle Obstacle{};
+            Obstacle.mX = Location.x;
+            Obstacle.mY = Location.y;
+            Obstacle.mFootZ = Location.z - Capsule->GetScaledCapsuleHalfHeight().GetBase();
+            Obstacle.mVelX = Velocity.x;
+            Obstacle.mVelY = Velocity.y;
+            Obstacle.mRadius = Capsule->GetScaledCapsuleRadius().GetBase();
+            Obstacles.push_back(Obstacle);
+
+            return Obstacles;
         }
     }
 
@@ -84,6 +124,8 @@ namespace Engine {
             UE_LOG(LogTemp, Log, "CrowdSpawner: {}", Message);
         }
 
+        // 플레이어를 군중이 피하고 밀려나는 움직이는 장애물로 넘깁니다.
+        mSimulation->SetObstacles(CollectObstacles(*World));
         mSimulation->Tick(*World, DeltaTime);
     }
 

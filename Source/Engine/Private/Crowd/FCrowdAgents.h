@@ -38,6 +38,10 @@ namespace Engine {
         Core::TArray<float> mVelZ{};        ///< 속도 Z (낙하·점프에만 씀)
         Core::TArray<float> mForceX{};      ///< 이웃이 밀어내는 속도 X (Avoidance가 채움)
         Core::TArray<float> mForceY{};      ///< 이웃이 밀어내는 속도 Y
+        Core::TArray<Uint8> mPlayerPushed{}; ///< 이번 프레임에 플레이어에게 밀렸으면 1 (Avoidance가 채움). 가장자리 밖으로 밀려 떨어질지 가릅니다
+        Core::TArray<float> mKnockX{};      ///< 넉백 처음 속도 X(m/s). 남은 시간 비율만큼 걷기 속도에 더해집니다
+        Core::TArray<float> mKnockY{};      ///< 넉백 처음 속도 Y(m/s)
+        Core::TArray<float> mKnockTime{};   ///< 넉백 남은 시간(초). 0이면 넉백 없음
         Core::TArray<float> mYaw{};         ///< 바라보는 방향(라디안). 회전 속도 상한을 받으며 진행 방향을 따라갑니다
         Core::TArray<float> mWalkSpeed{};   ///< 사람마다 다른 걷기 속도
         Core::TArray<float> mTurnRate{};    ///< 사람마다 다른 회전 속도 상한(라디안/초)
@@ -68,7 +72,8 @@ namespace Engine {
         void ForEachArray(FFunction&& Function) {
             Function(mPosX); Function(mPosY); Function(mPosZ);
             Function(mVelX); Function(mVelY); Function(mVelZ);
-            Function(mForceX); Function(mForceY);
+            Function(mForceX); Function(mForceY); Function(mPlayerPushed);
+            Function(mKnockX); Function(mKnockY); Function(mKnockTime);
             Function(mYaw); Function(mWalkSpeed); Function(mTurnRate); Function(mSpeedScale); Function(mTurnPoint); Function(mAnimTime);
             Function(mCellX); Function(mCellY); Function(mCellZ);
             Function(mHeading); Function(mPendingHeading); Function(mHasPendingTurn);
@@ -93,7 +98,8 @@ namespace Engine {
         Uint32 Add(float X, float Y, float Z, Engine::ECrowdHeading Heading, float WalkSpeed, float TurnRate, float AnimTime, Uint8 Variant = 0) {
             mPosX.push_back(X); mPosY.push_back(Y); mPosZ.push_back(Z);
             mVelX.push_back(0.0f); mVelY.push_back(0.0f); mVelZ.push_back(0.0f);
-            mForceX.push_back(0.0f); mForceY.push_back(0.0f);
+            mForceX.push_back(0.0f); mForceY.push_back(0.0f); mPlayerPushed.push_back(0);
+            mKnockX.push_back(0.0f); mKnockY.push_back(0.0f); mKnockTime.push_back(0.0f);
             mYaw.push_back(CrowdHeading::Yaw(Heading));
             mWalkSpeed.push_back(WalkSpeed);
             mTurnRate.push_back(TurnRate);

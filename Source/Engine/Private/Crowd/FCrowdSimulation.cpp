@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstdio>
 #include <string>
+#include <utility>
 
 namespace Engine {
 
@@ -109,6 +110,10 @@ namespace Engine {
         }
     }
 
+    void FCrowdSimulation::SetObstacles(Core::TArray<Engine::FCrowdObstacle> Obstacles) {
+        mObstacles = std::move(Obstacles);
+    }
+
     void FCrowdSimulation::Stop(Engine::UWorld& World) {
         mBoxes.Clear(World);
         mBat.Clear(World);
@@ -122,6 +127,7 @@ namespace Engine {
         mGround.reset();
         mSpawnRequests.clear();
         mChangedCells.clear();
+        mObstacles.clear();
         mStats = {};
         mTotalMilliseconds = 0.0;
         mProcessorMilliseconds.assign(mProcessors.size(), 0.0);
@@ -165,7 +171,7 @@ namespace Engine {
         // 나머지 단계는 생성 정보가 필요 없으므로 빈 값을 넘깁니다.
         const Core::TArray<Engine::FCrowdCell> NoSpawnCells{};
         Uint32 NoPendingSpawn{};
-        Engine::FCrowdContext Context{mAgents, *mGround, mSettings, mNeighbors, mStats, mRandom, NoSpawnCells, NoPendingSpawn, Engine::ECrowdHeading::North, StepTime, mChangedCells};
+        Engine::FCrowdContext Context{mAgents, *mGround, mSettings, mNeighbors, mStats, mRandom, NoSpawnCells, NoPendingSpawn, Engine::ECrowdHeading::North, StepTime, mChangedCells, nullptr, &mObstacles};
 
         for (std::size_t Index{1}; Index < mProcessors.size(); ++Index) {
             const auto StepStart{FClock::now()};
