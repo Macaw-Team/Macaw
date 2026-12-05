@@ -233,6 +233,36 @@ namespace Engine {
 
             Report.mRootLockedClips += RootLocked ? 1u : 0u;
 
+            // 이름이 맞지 않는 트랙은 조용히 무시되어 그 본이 기준 포즈로 굳습니다. 눈에 띄도록 센 뒤 기록합니다.
+            Core::TArray<Uint8> BoneHasTrack(BoneCount, 0);
+            Core::FString UnmatchedNames{};
+            Uint32 UnmatchedCount{};
+            const auto& Tracks{Sequence->GetDataModel().GetBoneAnimationTracks()};
+
+            for (Index_t Track{}; Track < Mapping.mTrackToBone.size(); ++Track) {
+                const Int32 Bone{Mapping.mTrackToBone[Track]};
+
+                if (Bone >= 0 && Bone < static_cast<Int32>(BoneCount)) {
+                    BoneHasTrack[Bone] = 1;
+                } else {
+                    ++UnmatchedCount;
+                    UnmatchedNames += (UnmatchedNames.empty() ? "" : ", ") + Tracks[Track].mName;
+                }
+            }
+
+            Core::FString BonesWithoutTrackNames{};
+            Uint32 BonesWithoutTrack{};
+
+            for (Uint32 Bone{}; Bone < BoneCount; ++Bone) {
+                if (BoneHasTrack[Bone] == 0) {
+                    ++BonesWithoutTrack;
+                    BonesWithoutTrackNames += (BonesWithoutTrackNames.empty() ? "" : ", ") + Skeleton->GetBones()[Bone].GetName();
+                }
+            }
+
+            Report.mUnmatchedTracks += UnmatchedCount;
+            Report.mBonesWithoutTrack += BonesWithoutTrack;
+
             // 끝 키는 첫 키의 복제가 아니라 별개의 포즈입니다(이음새 오차가 한 프레임 이동량과 같음). 키 N+1개를 모두 굽고, 반복이면 마지막 행에서 첫 행으로 이어 붙입니다.
             const Uint32 RowCount{Frames + 1};
             const Uint32 StartRow{Rows};
@@ -324,6 +354,16 @@ namespace Engine {
             Result.mClips.push_back(std::move(Clip));
 
             Log += "clip '" + Source.mName + "': rows " + std::to_string(StartRow) + ".." + std::to_string(StartRow + RowCount - 1) + ", " + std::to_string(Rate) + " fps, rootLocked=" + (RootLocked ? "yes" : "no") + ", halfFrameErr=" + std::to_string(HalfError) + ", loopSeamErr=" + std::to_string(Seam) + ", maxFrameStep=" + std::to_string(Step) + "\n";
+
+            Log += "  tracks: " + std::to_string(Mapping.mTrackToBone.size() - UnmatchedCount) + "/" + std::to_string(Mapping.mTrackToBone.size()) + " matched a bone, " + std::to_string(BoneCount - BonesWithoutTrack) + "/" + std::to_string(BoneCount) + " bones animated\n";
+
+            if (UnmatchedCount != 0) {
+                Log += "  warning: tracks without a bone (ignored): " + UnmatchedNames + "\n";
+            }
+
+            if (BonesWithoutTrack != 0) {
+                Log += "  warning: bones without a track (frozen at reference pose): " + BonesWithoutTrackNames + "\n";
+            }
 
             if (Mapping.mRootTrack < 0) {
                 Log += "  warning: no track for the root bone\n";
