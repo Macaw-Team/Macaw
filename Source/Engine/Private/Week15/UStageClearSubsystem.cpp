@@ -8,13 +8,16 @@
 #include "Core/Math/FTransform.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "Engine/ACameraActor.h"
+#include "Engine/APawn.h"
 #include "Engine/APlayerCameraManager.h"
 #include "Engine/APlayerController.h"
+#include "Engine/Component/UBoxComponent.h"
 #include "Engine/Component/UCameraComponent.h"
 #include "Engine/Component/UStaticMeshComponent.h"
 #include "Engine/EPlayerInputMode.h"
 #include "Engine/EViewTargetBlendFunction.h"
 #include "Engine/FWorldContext.h"
+#include "Engine/GameLogic/AEscapeGoalVolume.h"
 #include "Engine/Crowd/UCrowdSubsystem.h"
 #include "Engine/UGameInstance.h"
 #include "Engine/ULevel.h"
@@ -24,6 +27,7 @@
 #include "Engine/AHUD.h"
 #include "Engine/Week15/AMainMenuGameMode.h"
 #include "Engine/Week15/AStageTimer.h"
+#include "Engine/Week15/UFastForwardSubsystem.h"
 #include "Engine/Week15/ULevelSelectOverlayWidget.h"
 #include "Engine/Week15/AStageClearCameraArea.h"
 #include "Engine/Week15/UStageClearBannerWidget.h"
@@ -68,6 +72,8 @@ namespace Engine {
 		// 월드가 종료되며 액터를 정리하므로 참조만 비운다
 		mPhase = EPhase::Idle;
 		mClearConditionHandled = false;
+		mGoalHandled = false;
+		mAwaitingLava = false;
 		mOrbitCamera = {};
 		mCameraArea = {};
 		mStageSelect = {};
@@ -79,7 +85,11 @@ namespace Engine {
 	void UStageClearSubsystem::Tick(float DeltaTime) {
 		Engine::UWorldSubsystem::Tick(DeltaTime);
 
-		const float Step{std::isfinite(DeltaTime) ? std::max(DeltaTime, 0.0f) : 0.0f};
+		// 배속 중에도 공전은 원래 속도로 돈다
+		const Engine::UWorld* TickWorld{GetWorld()};
+		const Engine::UFastForwardSubsystem* FastForward{TickWorld != nullptr ? TickWorld->GetSubsystem<Engine::UFastForwardSubsystem>() : nullptr};
+		const float TimeScale{FastForward != nullptr ? FastForward->GetScale() : 1.0f};
+		const float Step{std::isfinite(DeltaTime) ? std::max(DeltaTime, 0.0f) / TimeScale : 0.0f};
 
 		// TEMP: 골까지 가지 않고 클리어 연출을 확인하는 F9 트리거. 테스트가 끝나면 지운다
 		if (mPhase == EPhase::Idle) {
@@ -90,6 +100,19 @@ namespace Engine {
 			if (Input != nullptr && Input->WasPressed(static_cast<Core::EKey>(0x78), Core::EInputRoute::Game)) {
 				StartStageClear();
 			}
+		}
+
+		if (mAwaitingLava) {
+			const Engine::AStageTimer* Timer{Engine::AStageTimer::FindInWorld(GetWorld())};
+
+			if (Timer == nullptr || Timer->IsExpired()) {
+				mAwaitingLava = false;
+				CommitVipRecord();
+			}
+		}
+
+		if (mPhase == EPhase::Idle && !mGoalHandled && IsPlayerInGoal()) {
+			mGoalHandled = StartStageClear();
 		}
 
 		if (mPhase == EPhase::Idle && !mClearConditionHandled && IsClearConditionMet()) {
@@ -121,7 +144,7 @@ namespace Engine {
 					if (CameraManager == nullptr || !CameraManager->IsBlending()) {
 						mPhase = EPhase::WaitingForInput;
 					}
-				} else if (mPhase == EPhase::WaitingForInput) {
+				} else if (mPhase == EPhase::WaitingForInput && !mAwaitingLava) {
 					if (WasContinuePressed()) {
 						DismissBanner();
 
@@ -154,11 +177,12 @@ namespace Engine {
 
 		mPhase = EPhase::Requested;
 
-		// 클리어한 이번 판의 VIP 결과를 스테이지 선택 메뉴가 볼 기록에 남긴다
-		const Engine::UGameInstance* GameInstance{World->GetGameInstance()};
+		const Engine::AStageTimer* Timer{Engine::AStageTimer::FindInWorld(World)};
+		mAwaitingLava = Timer != nullptr && !Timer->IsExpired();
 
-		if (Engine::UVipRecordSubsystem* Records{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UVipRecordSubsystem>() : nullptr}) {
-			Records->CommitRun(World);
+		// 용암이 차오르는 동안에도 VIP 결과가 바뀌므로, 기다리는 경우에는 다 차오른 뒤에 남긴다
+		if (!mAwaitingLava) {
+			CommitVipRecord();
 		}
 
 		return true;
@@ -169,7 +193,62 @@ namespace Engine {
 	}
 
 	bool UStageClearSubsystem::IsAwaitingContinue() const {
-		return mPhase == EPhase::WaitingForInput;
+		return mPhase == EPhase::WaitingForInput && !mAwaitingLava;
+	}
+
+	bool UStageClearSubsystem::IsAwaitingLava() const {
+		return mAwaitingLava;
+	}
+
+	bool UStageClearSubsystem::IsPlayerInGoal() const {
+		const Engine::UWorld* World{GetWorld()};
+		const Engine::APlayerController* Controller{World != nullptr ? World->GetFirstPlayerController() : nullptr};
+		const Engine::APawn* Pawn{Controller != nullptr ? Controller->GetPawn() : nullptr};
+
+		if (Pawn == nullptr) {
+			return false;
+		}
+
+		const FVector Location{Pawn->GetActorTransform().mLocation};
+
+		for (const Engine::ULevel* Level : World->GetActiveLevels()) {
+			if (Level == nullptr) {
+				continue;
+			}
+
+			for (const auto& Actor : Level->GetActors()) {
+				const Engine::AEscapeGoalVolume* Goal{CoreUObject::Cast<Engine::AEscapeGoalVolume>(Actor.get())};
+
+				if (Goal == nullptr || Goal->IsPendingDestroy() || !Goal->IsGoalEnabled()) {
+					continue;
+				}
+
+				const Engine::UBoxComponent* TriggerBox{Goal->GetTriggerBox()};
+
+				if (TriggerBox == nullptr) {
+					continue;
+				}
+
+				const FBox Bounds{TriggerBox->GetWorldBounds()};
+
+				if (Location.x >= Bounds.mMinimum.x && Location.x <= Bounds.mMaximum.x &&
+					Location.y >= Bounds.mMinimum.y && Location.y <= Bounds.mMaximum.y &&
+					Location.z >= Bounds.mMinimum.z && Location.z <= Bounds.mMaximum.z) {
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
+	void UStageClearSubsystem::CommitVipRecord() const {
+		const Engine::UWorld* World{GetWorld()};
+		const Engine::UGameInstance* GameInstance{World != nullptr ? World->GetGameInstance() : nullptr};
+
+		if (Engine::UVipRecordSubsystem* Records{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UVipRecordSubsystem>() : nullptr}) {
+			Records->CommitRun(World);
+		}
 	}
 
 	bool UStageClearSubsystem::IsClearConditionMet() const {
@@ -239,7 +318,10 @@ namespace Engine {
 		mOrbitYawDegrees = std::fmod(ViewRotation.yaw + 180.0f, 360.0f);
 		UpdateOrbitCamera();
 
-		if (!CameraManager->SetViewTargetWithBlend(Camera, Core::FTime::FromBase(BlendSeconds), Engine::EViewTargetBlendFunction::Cubic)) {
+		// 블렌드 시간은 월드 시간으로 흐르므로, 배속할 때는 그만큼 늘려 원래 속도로 보이게 한다
+		const float BlendWorldSeconds{mAwaitingLava ? BlendSeconds * Engine::UFastForwardSubsystem::LavaRushScale : BlendSeconds};
+
+		if (!CameraManager->SetViewTargetWithBlend(Camera, Core::FTime::FromBase(BlendWorldSeconds), Engine::EViewTargetBlendFunction::Cubic)) {
 			MACAW_LOG(LogStageClear, Warning, "[StageClear] Could not blend to the orbit camera");
 			return false;
 		}
@@ -480,6 +562,7 @@ namespace Engine {
 
 		mOrbitCamera = {};
 		mCameraArea = {};
+		mAwaitingLava = false;
 		mPhase = EPhase::Idle;
 	}
 

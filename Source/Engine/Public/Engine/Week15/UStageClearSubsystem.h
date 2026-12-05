@@ -16,7 +16,9 @@ namespace Engine {
 	class UStageClearBannerWidget;
 
 	// 스테이지 클리어 연출을 진행하는 월드 서브시스템
-	// 맵에 AStageTimer가 있으면 제한 시간이 끝날 때 시작한다
+	// 플레이어가 골(AEscapeGoalVolume)에 들어가면 시작한다. 제한 시간이 남아 있으면 용암이 다 차오를 때까지
+	// 월드를 빠르게 돌리고(UFastForwardSubsystem), 그동안은 계속 진행 입력을 받지 않는다
+	// 맵에 AStageTimer가 있으면 제한 시간이 끝날 때도 시작한다
 	// 타이머가 없는 맵은 군중(UCrowdSubsystem)이 한 명이라도 골에 도착하면 시작한다
 	// 카메라가 맵 전체를 비추는 궤도로 블렌드한 뒤 맵 중심을 보며 공전하고(AStageClearCameraArea가 있는 맵은 그 영역 안에서 돈다),
 	// 좌클릭·스페이스·엔터를 누르면 스테이지 선택 오버레이를 띄운다.
@@ -33,6 +35,9 @@ namespace Engine {
 	public:
 		void Deinitialize() override;
 		void Tick(float DeltaTime) override;
+
+		// 제한 시간이 남은 채 클리어해 용암이 다 차오르기를 기다리는 중인지 여부
+		bool IsAwaitingLava() const;
 
 		// 클리어 연출을 시작한다. 실제 시작은 다음 서브시스템 Tick에서 이뤄지므로 콜백에서 불러도 된다
 		// 이미 연출 중이거나 실행 중인 게임 월드가 아니면 false
@@ -63,6 +68,10 @@ namespace Engine {
 		bool IsClearConditionMet() const;
 		// 골에 도착한 군중이 한 명이라도 있는지 여부
 		bool HasCrowdArrived() const;
+		// 플레이어 폰의 위치가 켜져 있는 골 볼륨 안에 있는지 여부
+		bool IsPlayerInGoal() const;
+		// 클리어한 이번 판의 VIP 결과를 스테이지 선택 메뉴가 볼 기록에 남긴다
+		void CommitVipRecord() const;
 		// 조작을 막고 궤도 카메라를 만들어 블렌드를 시작한다
 		bool BeginOrbit();
 		// 스태틱 메시 바운드를 합쳐 공전 중심과 반지름을 구한다
@@ -86,6 +95,10 @@ namespace Engine {
 		EPhase mPhase{EPhase::Idle};
 		// 클리어 조건으로 클리어를 이미 요청했다. 조건은 되돌아가지 않으므로 연출 시작에 실패해도 다시 요청하지 않는다
 		bool mClearConditionHandled{};
+		// 골 진입으로 클리어를 이미 요청했다. 연출 시작에 실패해도 매 Tick 다시 요청하지 않는다
+		bool mGoalHandled{};
+		// 제한 시간이 끝나기를 기다리는 중. VIP 기록은 끝난 뒤에 남긴다
+		bool mAwaitingLava{};
 		CoreUObject::TObjectRef<Engine::ACameraActor> mOrbitCamera{};
 		// HUD가 소유하는 스테이지 선택 오버레이
 		CoreUObject::TObjectRef<Engine::ULevelSelectOverlayWidget> mStageSelect{};

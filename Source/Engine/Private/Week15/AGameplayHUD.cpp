@@ -236,9 +236,9 @@ namespace Engine {
 			const Engine::APlayerController* Controller{World->GetFirstPlayerController()};
 			const Engine::APawn* Pawn{Controller != nullptr ? Controller->GetPawn() : nullptr};
 
-			// AEscapeController는 폰 위치(캡슐 중심)가 용암 표면보다 낮아지면 부활시킨다
+			// 용암은 플레이어의 발이 표면보다 낮아지면 부활시킨다
 			if (Pawn != nullptr) {
-				Widget->SetPlayerDeathZ(Pawn->GetActorTransform().mLocation.z);
+				Widget->SetPlayerDeathZ(Pawn->GetActorTransform().mLocation.z - Engine::ALava::GetFootOffset(Pawn));
 			} else {
 				Widget->ClearPlayer();
 			}

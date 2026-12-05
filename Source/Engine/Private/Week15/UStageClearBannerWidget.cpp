@@ -8,6 +8,7 @@
 #include "Engine/UI/UImage.h"
 #include "Engine/UI/UTextBlock.h"
 #include "Engine/UWorld.h"
+#include "Engine/Week15/UFastForwardSubsystem.h"
 #include "Engine/Week15/UVipRecordSubsystem.h"
 
 #include <algorithm>
@@ -182,7 +183,12 @@ namespace Engine {
 	void UStageClearBannerWidget::NativeTick(float DeltaTime) {
 		Engine::UUserWidget::NativeTick(DeltaTime);
 
-		const float Step{std::isfinite(DeltaTime) ? std::clamp(DeltaTime, 0.0f, MaxStepSeconds) : 0.0f};
+		// 배속 중에도 배너 연출은 원래 속도로 재생한다
+		const Engine::AHUD* Hud{GetOwningHUD()};
+		const Engine::UWorld* World{Hud != nullptr ? Hud->GetWorld() : nullptr};
+		const Engine::UFastForwardSubsystem* FastForward{World != nullptr ? World->GetSubsystem<Engine::UFastForwardSubsystem>() : nullptr};
+		const float TimeScale{FastForward != nullptr ? FastForward->GetScale() : 1.0f};
+		const float Step{std::isfinite(DeltaTime) ? std::clamp(DeltaTime / TimeScale, 0.0f, MaxStepSeconds) : 0.0f};
 
 		// HUD에 붙기 전이라 NativeConstruct에서 못 만들었으면 여기서 만든다
 		if (!mResultsBuilt && mState == EState::Showing) {
