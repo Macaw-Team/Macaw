@@ -13,12 +13,20 @@
 #include "Engine/Week15/AHelpTriggerVolume.h"
 #include "Engine/Week15/UCommandSelectorWidget.h"
 #include "Engine/Week15/UControlsBarWidget.h"
+#include "Engine/Week15/UCrowdCounterWidget.h"
+#include "Engine/Week15/UFastForwardIndicatorWidget.h"
+#include "Engine/Week15/UFastForwardSubsystem.h"
+#include "Engine/Week15/UFallDirectionWidget.h"
 #include "Engine/Week15/UPauseMenuWidget.h"
 #include "Engine/Week15/UPickupHelpOverlayWidget.h"
 #include "Engine/Week15/UStageClearSubsystem.h"
+#include "Engine/Week15/AStageTimer.h"
+#include "Engine/Week15/UStageTimerWidget.h"
 
 namespace Engine {
 	namespace {
+		// 추락 방향 표시는 화면 가장자리를 붉게 덮으므로 다른 인게임 위젯 아래에 둔다
+		constexpr Int32 FallDirectionZOrder{-100};
 		// 루트 아이템 도움말 창은 클리어 배너(900) 위, 일시정지 메뉴 아래에 둔다
 		constexpr Int32 PickupHelpZOrder{1050};
 		// 명령 전환 안내를 띄운 뒤 Q나 E를 누르고 나서 내리기까지의 시간(초)
@@ -52,6 +60,24 @@ namespace Engine {
 			mCommandList = CoreUObject::MakeObjectRef(CommandList);
 		}
 
+		if (Engine::UCrowdCounterWidget* CrowdCounter{CreateAndAddWidget<Engine::UCrowdCounterWidget>()}) {
+			mCrowdCounter = CoreUObject::MakeObjectRef(CrowdCounter);
+		}
+
+		if (Engine::UFallDirectionWidget* FallDirection{CreateAndAddWidget<Engine::UFallDirectionWidget>(FallDirectionZOrder)}) {
+			mFallDirection = CoreUObject::MakeObjectRef(FallDirection);
+		}
+
+		// 처음에는 숨겨 두고 레벨에 타이머가 있으면 띄운다
+		if (Engine::UStageTimerWidget* StageTimer{CreateAndAddWidget<Engine::UStageTimerWidget>()}) {
+			StageTimer->SetVisibility(Engine::ESlateVisibility::Collapsed);
+			mStageTimerWidget = CoreUObject::MakeObjectRef(StageTimer);
+		}
+
+		if (Engine::UFastForwardIndicatorWidget* FastForward{CreateAndAddWidget<Engine::UFastForwardIndicatorWidget>()}) {
+			mFastForwardIndicator = CoreUObject::MakeObjectRef(FastForward);
+		}
+
 		// 처음에는 숨겨 두고 루트 아이템을 주우면 띄운다
 		if (Engine::UPickupHelpOverlayWidget* PickupHelp{CreateAndAddWidget<Engine::UPickupHelpOverlayWidget>(PickupHelpZOrder)}) {
 			mPickupHelp = CoreUObject::MakeObjectRef(PickupHelp);
@@ -76,7 +102,54 @@ namespace Engine {
 		UpdateControlsHelp();
 		UpdateHelpHint();
 		UpdateCommandList();
+		UpdateCrowdCounter();
+		UpdateStageTimer();
+		UpdateFastForwardIndicator();
 		HandlePauseInput();
+	}
+
+	void AGameplayHUD::UpdateFastForwardIndicator() {
+		Engine::UFastForwardIndicatorWidget* Widget{mFastForwardIndicator.Get()};
+
+		if (Widget == nullptr) {
+			return;
+		}
+
+		const Engine::UWorld* World{GetWorld()};
+		const Engine::UFastForwardSubsystem* FastForward{World != nullptr ? World->GetSubsystem<Engine::UFastForwardSubsystem>() : nullptr};
+
+		Widget->SetActive(FastForward != nullptr && FastForward->IsFastForwarding());
+	}
+
+	void AGameplayHUD::UpdateStageTimer() {
+		Engine::UStageTimerWidget* Widget{mStageTimerWidget.Get()};
+
+		if (Widget == nullptr) {
+			return;
+		}
+
+		// 레벨의 액터가 모두 준비된 첫 Tick에 한 번만 찾는다
+		if (!mStageTimerSearched) {
+			mStageTimerSearched = true;
+
+			if (Engine::AStageTimer* Timer{Engine::AStageTimer::FindInWorld(GetWorld())}) {
+				mStageTimer = CoreUObject::MakeObjectRef(Timer);
+			}
+		}
+
+		const Engine::AStageTimer* Timer{mStageTimer.Get()};
+		const Engine::UStageClearSubsystem* StageClear{GetStageClear()};
+		const bool Visible{Timer != nullptr && (StageClear == nullptr || !StageClear->IsStageClearActive())};
+
+		if (Visible) {
+			Widget->SetRemainingSeconds(Timer->GetRemainingSeconds());
+		}
+
+		const Engine::ESlateVisibility Visibility{Visible ? Engine::ESlateVisibility::HitTestInvisible : Engine::ESlateVisibility::Collapsed};
+
+		if (Widget->GetVisibility() != Visibility) {
+			Widget->SetVisibility(Visibility);
+		}
 	}
 
 	void AGameplayHUD::ShowControlsHint(Uint32 KeyMask) {
@@ -329,6 +402,25 @@ namespace Engine {
 		// 새로 얻은 명령은 루트 아이템 도움말 창이 닫힌 뒤에 나타나게 한다
 		CommandList->SetTransitionHeld(IsPickupHelpOpen());
 		CommandList->SetShouldShow(!StageClearActive && !LevelSelectOpen);
+	}
+
+	void AGameplayHUD::UpdateCrowdCounter() {
+		Engine::UCrowdCounterWidget* CrowdCounter{mCrowdCounter.Get()};
+		Engine::UFallDirectionWidget* FallDirection{mFallDirection.Get()};
+		const Engine::UPauseMenuWidget* PauseMenu{mPauseMenu.Get()};
+		const Engine::UStageClearSubsystem* StageClear{GetStageClear()};
+
+		const bool StageClearActive{StageClear != nullptr && StageClear->IsStageClearActive()};
+		const bool LevelSelectOpen{PauseMenu != nullptr && PauseMenu->IsLevelSelectOpen()};
+		const bool ShouldShow{!StageClearActive && !LevelSelectOpen};
+
+		if (CrowdCounter != nullptr) {
+			CrowdCounter->SetShouldShow(ShouldShow);
+		}
+
+		if (FallDirection != nullptr) {
+			FallDirection->SetShouldShow(ShouldShow);
+		}
 	}
 
 	void AGameplayHUD::UpdateLevelSelectPrompt() {

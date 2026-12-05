@@ -89,6 +89,11 @@ namespace Engine {
         const float ClipScale{Settings.mWalkSpeed / std::max(Settings.mBatWalkNativeSpeed, 0.01f)};
 
         for (Uint32 Index{}; Index < Agents.Num(); ++Index) {
+            // 표식이 붙은 사람(VIP)은 그 액터가 자기 모델로 그립니다.
+            if (Agents.mTag[Index] != 0) {
+                continue;
+            }
+
             const Uint32 Variant{std::min<Uint32>(Agents.mVariant[Index], VariantCount - 1)};
             const FVariantBatch& Batch{mVariants[Variant]};
 

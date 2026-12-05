@@ -3,11 +3,8 @@
 #include "Core/Math/FRotator.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "CoreUObject/Reflection/NewObject.h"
-#include "Engine/APawn.h"
 #include "Engine/Component/UArrowComponent.h"
 #include "Engine/Component/UBoxComponent.h"
-#include "Engine/GameLogic/AEscapeController.h"
-#include "Engine/UWorld.h"
 
 #include <cmath>
 #include <utility>
@@ -56,22 +53,11 @@ namespace Engine {
 	}
 
 	void AEscapeCheckpoint::BeginPlay() {
+		// 부활 지점 역할을 하지 않으므로 겹침 이벤트를 받지 않음
 		Engine::AActor::BeginPlay();
-
-		if (Engine::UBoxComponent* TriggerBox{GetTriggerBox()}) {
-			mOverlapHandle = TriggerBox->GetOnComponentBeginOverlap().AddDynamic(this, &Engine::AEscapeCheckpoint::HandleBeginOverlap);
-		}
 	}
 
 	void AEscapeCheckpoint::EndPlay() {
-		if (mOverlapHandle != 0) {
-			if (Engine::UBoxComponent* TriggerBox{GetTriggerBox()}) {
-				TriggerBox->GetOnComponentBeginOverlap().Remove(mOverlapHandle);
-			}
-
-			mOverlapHandle = {};
-		}
-
 		Engine::AActor::EndPlay();
 	}
 
@@ -130,27 +116,6 @@ namespace Engine {
 
 	Engine::UArrowComponent* AEscapeCheckpoint::GetArrowComponent() const {
 		return mArrowComponent.Get();
-	}
-
-	void AEscapeCheckpoint::HandleBeginOverlap(Engine::UPrimitiveComponent*, Engine::AActor* OtherActor, Engine::UPrimitiveComponent*) {
-		if (!mEnabled || OtherActor == nullptr) {
-			return;
-		}
-
-		Engine::UWorld* World{GetWorld()};
-
-		if (World == nullptr) {
-			return;
-		}
-
-		// 플레이어가 빙의한 폰이 들어왔을 때만 그 컨트롤러에 체크포인트를 알림
-		Engine::AEscapeController* Controller{CoreUObject::Cast<Engine::AEscapeController>(World->GetFirstPlayerController())};
-
-		if (Controller == nullptr || Controller->GetPawn() != OtherActor) {
-			return;
-		}
-
-		Controller->ActivateCheckpoint(this);
 	}
 
 }

@@ -3,6 +3,7 @@
 #include "Core/Math/FVector4.h"
 #include "Core/ReflectionMacros.h"
 #include "CoreUObject/TObjectRef.h"
+#include "Engine/UI/FWidgetDrawList.h"
 #include "Engine/UI/UWidget.h"
 #include "UImage.generated.h"
 
@@ -43,6 +44,18 @@ namespace Engine {
 		const FVector4& GetOutlineColor() const;
 		bool SetOutlineColor(const FVector4& Color);
 
+		// 사각형 중심을 축으로 돌리는 각도(도). 양수가 시계 방향. 그리기만 돌며 포인터 판정은 그대로다
+		float GetRenderAngle() const;
+		bool SetRenderAngle(float Degrees);
+
+		// 채움 그라데이션. 시작 색은 ColorAndOpacity, 끝 색은 EndColor다
+		// Start는 시작 색을 그대로 유지하는 구간(0~1)으로, 방사형은 중심에서, 선형은 위에서부터 잰다
+		Engine::EWidgetGradientType GetGradientType() const;
+		const FVector4& GetGradientColor() const;
+		float GetGradientStart() const;
+		bool SetGradient(Engine::EWidgetGradientType Type, const FVector4& EndColor, float Start = 0.0f);
+		void ClearGradient();
+
 		void CollectDrawCommands(const Engine::FWidgetRect& AllocatedRect, float EffectiveOpacity, Int32 BaseZOrder, Engine::FWidgetDrawList& OutDrawList) const override;
 
 	private:
@@ -51,6 +64,10 @@ namespace Engine {
 		float mCornerRadius{};
 		float mOutlineThickness{};
 		FVector4 mOutlineColor{1.0f, 1.0f, 1.0f, 1.0f};
+		float mRenderAngle{};
+		Engine::EWidgetGradientType mGradientType{Engine::EWidgetGradientType::None};
+		FVector4 mGradientColor{0.0f, 0.0f, 0.0f, 0.0f};
+		float mGradientStart{};
 		CoreUObject::TObjectRef<Asset::UTexture2D> mTexture{};
 	};
 

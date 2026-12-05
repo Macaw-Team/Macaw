@@ -188,7 +188,8 @@ namespace Engine {
 		Uint32 Mask{};
 		Mask |= mHideMove ? Engine::ControlsKey::Move : 0u;
 		Mask |= mHideJump ? Engine::ControlsKey::Jump : 0u;
-		Mask |= mHideSprint ? Engine::ControlsKey::Sprint : 0u;
+		// Sprint 항목은 배속(Shift)으로 바뀌었다. 맵에 저장된 값을 지키려고 프로퍼티 이름은 그대로 둔다
+		Mask |= mHideSprint ? Engine::ControlsKey::FastForward : 0u;
 		Mask |= mHidePlaceCommand ? Engine::ControlsKey::PlaceCommand : 0u;
 		Mask |= mHideChangeCommand ? Engine::ControlsKey::ChangeCommand : 0u;
 		Mask |= mHideMoveCamera ? Engine::ControlsKey::MoveCamera : 0u;
@@ -210,7 +211,7 @@ namespace Engine {
 		Uint32 Mask{};
 		Mask |= mShowMove ? Engine::ControlsKey::Move : 0u;
 		Mask |= mShowJump ? Engine::ControlsKey::Jump : 0u;
-		Mask |= mShowSprint ? Engine::ControlsKey::Sprint : 0u;
+		Mask |= mShowSprint ? Engine::ControlsKey::FastForward : 0u;
 		Mask |= mShowPlaceCommand ? Engine::ControlsKey::PlaceCommand : 0u;
 		Mask |= mShowChangeCommand ? Engine::ControlsKey::ChangeCommand : 0u;
 		Mask |= mShowMoveCamera ? Engine::ControlsKey::MoveCamera : 0u;

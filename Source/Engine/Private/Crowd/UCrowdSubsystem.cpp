@@ -127,9 +127,13 @@ namespace Engine {
         // 플레이어를 군중이 피하고 밀려나는 움직이는 장애물로 넘깁니다.
         mSimulation->SetObstacles(CollectObstacles(*World));
         mSimulation->Tick(*World, DeltaTime);
+
+        if (!mSimulation->GetStats().mFallStarts.empty()) {
+            ++mFallEventSerial;
+        }
     }
 
-    bool UCrowdSubsystem::AddSpawn(const FVector& SpawnLocation, float SpawnRadius, Uint32 Count, Engine::ECrowdHeading Heading, Core::FString& Message) {
+    bool UCrowdSubsystem::AddSpawn(const FVector& SpawnLocation, float SpawnRadius, Uint32 Count, Engine::ECrowdHeading Heading, Core::FString& Message, Uint32 Tag) {
         Engine::UWorld* World{GetWorld()};
 
         if (World == nullptr) {
@@ -147,7 +151,24 @@ namespace Engine {
             return false;
         }
 
-        return mSimulation->AddSpawn(SpawnLocation, SpawnRadius, Count, Heading, Message);
+        return mSimulation->AddSpawn(SpawnLocation, SpawnRadius, Count, Heading, Message, Tag);
+    }
+
+    Uint32 UCrowdSubsystem::AllocateAgentTag() {
+        // 0은 일반 사람이므로 건너뜁니다.
+        if (mNextAgentTag == 0) {
+            mNextAgentTag = 1;
+        }
+
+        return mNextAgentTag++;
+    }
+
+    bool UCrowdSubsystem::FindTaggedAgent(Uint32 Tag, Engine::FCrowdAgentSnapshot& OutAgent) const {
+        return mSimulation->FindTaggedAgent(Tag, OutAgent);
+    }
+
+    bool UCrowdSubsystem::IsTagPending(Uint32 Tag) const {
+        return mSimulation->IsTagPending(Tag);
     }
 
     void UCrowdSubsystem::Stop() {
@@ -168,6 +189,10 @@ namespace Engine {
         return mSimulation->CountAgentsInCell(CellX, CellY, CellZ);
     }
 
+    bool UCrowdSubsystem::FindHeadingInCell(Int32 CellX, Int32 CellY, Int32 CellZ, Engine::ECrowdHeading& OutHeading) const {
+        return mSimulation->FindHeadingInCell(CellX, CellY, CellZ, OutHeading);
+    }
+
     Uint32 UCrowdSubsystem::GetAgentCount() const {
         return mSimulation->GetAgentCount();
     }
@@ -178,6 +203,14 @@ namespace Engine {
 
     Uint32 UCrowdSubsystem::GetFellCount() const {
         return mSimulation->GetStats().mFell;
+    }
+
+    const Core::TArray<FVector>& UCrowdSubsystem::GetRecentFallLocations() const {
+        return mSimulation->GetStats().mFallStarts;
+    }
+
+    Uint32 UCrowdSubsystem::GetFallEventSerial() const {
+        return mFallEventSerial;
     }
 
     void UCrowdSubsystem::BindCellInfoChanged(Engine::AEscapeGrid* Grid) {

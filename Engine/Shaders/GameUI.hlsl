@@ -1,14 +1,21 @@
 // 스크린 공간 게임 UI 사각형 및 텍스처 출력 셰이더
 // 둥근 모서리와 안쪽 외곽선은 SDF로 계산해 안티에일리어싱한다
+// 사각형은 중심을 축으로 돌릴 수 있고, 채움에 방사형·선형 그라데이션을 줄 수 있다
 
 cbuffer GameUIConstants : register(b0) {
-	float4 RectNDC;
+	// x,y: 사각형 중심(px), z,w: 회전 각도의 cos, sin
+	float4 RectTransform;
+	// x,y: 뷰포트 크기(px)
+	float4 ViewportSize;
 	float4 UVRect;
 	float4 Color;
+	// x: 텍스처 사용, y: 그라데이션 종류(0 없음, 1 방사형, 2 선형), z: 그라데이션 시작 구간(0~1)
 	float4 Options;
 	// x,y: 사각형 픽셀 크기, z: 모서리 반지름(px), w: 외곽선 두께(px)
 	float4 Shape;
 	float4 OutlineColor;
+	// 그라데이션 끝 색
+	float4 GradientColor;
 };
 
 struct FPixelInput {
@@ -28,10 +35,13 @@ FPixelInput VertexMain(uint VertexId : SV_VertexID) {
 	Corner.x = (VertexId == 1 || VertexId == 3) ? 1.0f : 0.0f;
 	Corner.y = (VertexId >= 2) ? 1.0f : 0.0f;
 
-	float PosX = lerp(RectNDC.x, RectNDC.z, Corner.x);
-	float PosY = lerp(RectNDC.y, RectNDC.w, Corner.y);
+	// 중심 기준 꼭짓점을 픽셀 공간에서 돌린 뒤 NDC로 옮긴다(화면 아래가 +Y라 양의 각도가 시계 방향)
+	float2 Local = (Corner - 0.5f) * Shape.xy;
+	float2 Rotated = float2(Local.x * RectTransform.z - Local.y * RectTransform.w, Local.x * RectTransform.w + Local.y * RectTransform.z);
+	float2 Pixel = RectTransform.xy + Rotated;
+	float2 ViewSize = max(ViewportSize.xy, float2(1.0f, 1.0f));
 
-	Output.Position = float4(PosX, PosY, 0.0f, 1.0f);
+	Output.Position = float4(2.0f * Pixel.x / ViewSize.x - 1.0f, 1.0f - 2.0f * Pixel.y / ViewSize.y, 0.0f, 1.0f);
 	Output.UV.x = lerp(UVRect.x, UVRect.z, Corner.x);
 	Output.UV.y = lerp(UVRect.y, UVRect.w, Corner.y);
 	Output.LocalPixel = Corner * Shape.xy;
@@ -53,10 +63,33 @@ float4 PixelMain(FPixelInput Input) : SV_TARGET {
 		Sampled = UITexture.Sample(UISampler, Input.UV);
 	}
 
-	float4 Fill = Sampled * Color;
+	float4 Tint = Color;
 
-	// 둥근 모서리도 외곽선도 없으면 기존 사각형 그대로
-	if (Shape.z <= 0.0f && Shape.w <= 0.0f) {
+	if (Options.y > 0.5f) {
+		float Progress;
+
+		if (Options.y < 1.5f) {
+			// 방사형: 가장자리 중점에서 1이 되는 중심 거리
+			float2 Offset = (Input.LocalPixel - 0.5f * Shape.xy) / max(0.5f * Shape.xy, float2(1e-4f, 1e-4f));
+			Progress = length(Offset);
+		} else {
+			// 선형: 위 0, 아래 1
+			Progress = Input.LocalPixel.y / max(Shape.y, 1e-4f);
+		}
+
+		Progress = saturate((Progress - Options.z) / max(1.0f - Options.z, 1e-4f));
+
+		// 프리멀티플라이 공간에서 섞어 투명으로 사라지는 쪽의 색이 검게 비치지 않게 한다
+		float4 StartPM = float4(Color.rgb * Color.a, Color.a);
+		float4 EndPM = float4(GradientColor.rgb * GradientColor.a, GradientColor.a);
+		float4 MixedPM = lerp(StartPM, EndPM, Progress);
+		Tint = float4(MixedPM.rgb / max(MixedPM.a, 1e-5f), MixedPM.a);
+	}
+
+	float4 Fill = Sampled * Tint;
+
+	// 둥근 모서리도 외곽선도 회전도 없으면 기존 사각형 그대로. 돌린 사각형은 가장자리를 SDF로 부드럽게 한다
+	if (Shape.z <= 0.0f && Shape.w <= 0.0f && RectTransform.w == 0.0f) {
 		return Fill;
 	}
 

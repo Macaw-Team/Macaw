@@ -27,13 +27,19 @@ namespace Renderer {
 	class FGameUIRenderer {
 	private:
 		struct FGameUIConstants {
-			FVector4 mRectNDC{};
+			// x,y: 사각형 중심(px), z,w: 회전 각도의 cos, sin
+			FVector4 mRectTransform{};
+			// x,y: 뷰포트 크기(px)
+			FVector4 mViewportSize{};
 			FVector4 mUVRect{};
 			FVector4 mColor{};
+			// x: 텍스처 사용, y: 그라데이션 종류(0 없음, 1 방사형, 2 선형), z: 그라데이션 시작 구간(0~1)
 			FVector4 mOptions{};
 			// x,y: 사각형 픽셀 크기, z: 모서리 반지름(px), w: 외곽선 두께(px)
 			FVector4 mShape{};
 			FVector4 mOutlineColor{};
+			// 그라데이션 끝 색
+			FVector4 mGradientColor{};
 		};
 
 		struct FGameUIBlurConstants {

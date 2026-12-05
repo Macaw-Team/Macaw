@@ -52,9 +52,19 @@ namespace Engine {
          * @param[in] Count 만들 인원입니다.
          * @param[in] Heading 처음 진행 방향입니다.
          * @param[out] Message 결과 요약 또는 실패 원인입니다.
+         * @param[in] Tag 만든 사람에게 붙일 표식입니다. 0이면 일반 사람이고, 0이 아니면 BAT로 그리지 않아 액터가 따로 그립니다(AllocateAgentTag로 받음).
          * @return 요청을 받았으면 true입니다. 플레이 중(Starting 또는 Playing)인 게임·PIE 월드가 아니거나 생성 칸이 없으면 false입니다.
          */
-        bool AddSpawn(const FVector& SpawnLocation, float SpawnRadius, Uint32 Count, Engine::ECrowdHeading Heading, Core::FString& Message);
+        bool AddSpawn(const FVector& SpawnLocation, float SpawnRadius, Uint32 Count, Engine::ECrowdHeading Heading, Core::FString& Message, Uint32 Tag = 0);
+
+        /** @brief 사람 하나에 붙일 새 표식 번호(0이 아님)입니다. 액터가 따로 그리는 사람(VIP 합류 인원)에 씁니다. */
+        Uint32 AllocateAgentTag();
+
+        /** @brief 표식이 붙은 사람의 지금 모습입니다. 도착·낙하로 사라졌거나 아직 생기지 않았으면 false입니다. */
+        bool FindTaggedAgent(Uint32 Tag, Engine::FCrowdAgentSnapshot& OutAgent) const;
+
+        /** @brief 표식을 붙일 사람이 아직 생성 대기 중이면 true입니다. */
+        bool IsTagPending(Uint32 Tag) const;
 
         /** @brief 군중과 박스를 모두 지웁니다. */
         void Stop();
@@ -68,11 +78,23 @@ namespace Engine {
         /** @brief 격자 칸(X, Y, 층 Z) 위에 서 있는 인원입니다. 바닥 스위치(AEscapeSwitch) 판정에 씁니다. */
         Uint32 CountAgentsInCell(Int32 CellX, Int32 CellY, Int32 CellZ) const;
 
+        /** @brief 격자 칸(X, Y, 층 Z)을 지나는 사람의 진행 방향입니다. 아무도 없으면 false입니다. 합류 인원(AEscapeRecruit) 판정에 씁니다. */
+        bool FindHeadingInCell(Int32 CellX, Int32 CellY, Int32 CellZ, Engine::ECrowdHeading& OutHeading) const;
+
         /** @brief 출구에 도착한 누적 인원입니다. */
         Uint32 GetArrivedCount() const;
 
         /** @brief 떨어진 누적 인원입니다. */
         Uint32 GetFellCount() const;
+
+        /**
+         * @brief 마지막 군중 Tick에 떨어지기 시작한 사람들의 위치입니다(발 위치, 월드 좌표).
+         * @details 다음 Tick에 비워지므로, 같은 목록을 두 번 읽지 않으려면 GetFallEventSerial()이 바뀌었을 때만 읽습니다.
+         */
+        const Core::TArray<FVector>& GetRecentFallLocations() const;
+
+        /** @brief 떨어지기 시작한 사람이 있었던 군중 Tick마다 1씩 늘어나는 번호입니다. 처음은 0입니다. */
+        Uint32 GetFallEventSerial() const;
 
         /** @brief 조정 변수입니다. 돌고 있는 중에도 바꿀 수 있습니다. */
         Engine::FCrowdSettings& GetSettings();
@@ -96,6 +118,8 @@ namespace Engine {
         std::unique_ptr<Engine::FCrowdSimulation> mSimulation; ///< 군중 본체. 헤더를 가볍게 하려고 앞 선언으로 둡니다
         CoreUObject::TObjectRef<Engine::AEscapeGrid> mBoundGrid{};      ///< 칸 정보 변경을 구독 중인 격자. 지워지면 비어 보입니다
         CoreUObject::FDelegateHandle mCellInfoChangedHandle{};          ///< 그 구독의 핸들
+        Uint32 mFallEventSerial{};                                      ///< GetFallEventSerial()이 돌려주는 번호
+        Uint32 mNextAgentTag{1};                                        ///< AllocateAgentTag()가 다음에 줄 번호
     };
 
 }

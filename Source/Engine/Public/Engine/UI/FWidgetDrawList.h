@@ -20,6 +20,16 @@ namespace Engine {
 		BackgroundBlur
 	};
 
+	// 사각형 채움 그라데이션 방식
+	enum class EWidgetGradientType : Uint8 {
+		// 단색
+		None,
+		// 사각형 중심에서 가장자리로 퍼진다. 가로세로가 다르면 타원으로 퍼진다
+		Radial,
+		// 사각형 위에서 아래로 바뀐다(회전 전 기준. 회전하면 함께 돈다)
+		Linear
+	};
+
 	// 텍스트 수평 정렬 방식
 	enum class EWidgetHorizontalAlignment : Uint8 {
 		Left,
@@ -54,9 +64,21 @@ namespace Engine {
 		// 모양 가장자리 안쪽으로 그리는 외곽선 두께(픽셀). 0이면 외곽선 없음
 		float mOutlineThickness{};
 		FVector4 mOutlineColor{0.0f, 0.0f, 0.0f, 0.0f};
+		// 사각형 중심을 축으로 돌리는 각도(라디안). 화면 아래가 +Y라 양수가 시계 방향이다
+		// 그리기만 돌며 포인터 판정은 돌리기 전 사각형 그대로다. 배경 흐림에는 쓰지 않는다
+		float mRotation{};
+		// 채움 그라데이션. 시작 색은 명령의 색이고, 끝 색이 mGradientColor다
+		Engine::EWidgetGradientType mGradientType{Engine::EWidgetGradientType::None};
+		FVector4 mGradientColor{0.0f, 0.0f, 0.0f, 0.0f};
+		// 시작 색을 그대로 유지하는 구간(0~1). 방사형은 중심에서, 선형은 위에서부터 잰다
+		float mGradientStart{};
 
 		bool HasVisibleOutline() const {
 			return mOutlineThickness > 0.0f && mOutlineColor.w > 0.0001f;
+		}
+
+		bool HasVisibleGradient() const {
+			return mGradientType != Engine::EWidgetGradientType::None && mGradientColor.w > 0.0001f;
 		}
 	};
 
@@ -94,8 +116,8 @@ namespace Engine {
 		}
 
 		void AddSolidRect(const Engine::FWidgetRect& Rect, const FVector4& Color, Int32 ZOrder, const Engine::FWidgetRectStyle& Style = {}) {
-			// 채움이 투명해도 외곽선이 보이면 그린다(링 모양)
-			if (Rect.mWidth <= 0.0f || Rect.mHeight <= 0.0f || (Color.w <= 0.0001f && !Style.HasVisibleOutline())) {
+			// 채움이 투명해도 외곽선이나 그라데이션 끝 색이 보이면 그린다(링 모양 등)
+			if (Rect.mWidth <= 0.0f || Rect.mHeight <= 0.0f || (Color.w <= 0.0001f && !Style.HasVisibleOutline() && !Style.HasVisibleGradient())) {
 				return;
 			}
 
@@ -110,7 +132,7 @@ namespace Engine {
 		}
 
 		void AddTexturedRect(const Engine::FWidgetRect& Rect, Asset::UTexture2D* Texture, const FVector4& UVRect, const FVector4& Color, Int32 ZOrder, const Engine::FWidgetRectStyle& Style = {}) {
-			if (Rect.mWidth <= 0.0f || Rect.mHeight <= 0.0f || (Color.w <= 0.0001f && !Style.HasVisibleOutline())) {
+			if (Rect.mWidth <= 0.0f || Rect.mHeight <= 0.0f || (Color.w <= 0.0001f && !Style.HasVisibleOutline() && !Style.HasVisibleGradient())) {
 				return;
 			}
 

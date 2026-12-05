@@ -220,7 +220,7 @@ namespace Engine {
             const Uint8 Variant{static_cast<Uint8>(VariantCount > 1u ? static_cast<Uint32>(Unit(Context.mRandom) * static_cast<float>(VariantCount)) % VariantCount : 0u)};
 
             // 애니메이션 시작 시점을 사람마다 다르게 줘서 발이 맞지 않게 합니다.
-            Agents.Add(X, Y, Context.mGround.GetGroundHeight(X, Y, Cell.mCenterZ), Context.mSpawnHeading, Speed, std::max(TurnRate, 0.1f), Unit(Context.mRandom), Variant);
+            Agents.Add(X, Y, Context.mGround.GetGroundHeight(X, Y, Cell.mCenterZ), Context.mSpawnHeading, Speed, std::max(TurnRate, 0.1f), Unit(Context.mRandom), Variant, Context.mSpawnTag);
         }
 
         Context.mPendingSpawn -= Count;
@@ -270,6 +270,7 @@ namespace Engine {
             // 질문 ②: 발밑을 걸을 수 없으면 떨어집니다. 구멍, 맵 밖, 접힌 다리가 모두 여기에 걸립니다.
             if (!Ground.IsWalkable(X, Y, Z)) {
                 Agents.mState[Index] = Engine::ECrowdAgentState::Fall;
+                Context.mStats.mFallStarts.push_back(FVector{X, Y, Z});
                 // 넉백으로 밀려 나간 사람은 위로 살짝 튀었다가 떨어집니다. 수평 속도는 지난 프레임 속도(넉백 포함)를 그대로 이어 갑니다.
                 Agents.mVelZ[Index] = Agents.mKnockTime[Index] > 0.0f ? std::max(Context.mSettings.mFallPopSpeed, 0.0f) : 0.0f;
                 Agents.mKnockTime[Index] = 0.0f;
@@ -757,6 +758,7 @@ namespace Engine {
                     } else {
                         // 내려앉을 바닥이 없으면 그대로 떨어집니다.
                         Agents.mState[Index] = Engine::ECrowdAgentState::Fall;
+                        Context.mStats.mFallStarts.push_back(FVector{Agents.mPosX[Index], Agents.mPosY[Index], Agents.mPosZ[Index]});
                     }
                 }
 

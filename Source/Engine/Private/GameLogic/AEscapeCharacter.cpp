@@ -24,6 +24,8 @@ namespace Engine {
 	namespace {
 		constexpr float EscapeJogSpeed{8.0f};
 		constexpr float EscapeSprintSpeed{13.0f};
+		// 달리기 구분 없이 항상 쓰는 이동 속도(m/s). 맵에 저장된 Jog/Sprint 속도와 Shift 입력은 무시한다
+		constexpr float EscapeRunSpeed{13.0f};
 		constexpr float EscapeCrouchSpeed{3.0f};
 		constexpr float JumpZVelocity{ 6.0f };
 
@@ -420,6 +422,11 @@ namespace Engine {
 		return Boom != nullptr ? Boom->GetControlRotation().yaw : FRotator{GetActorTransform().mRotation}.yaw;
 	}
 
+	float AEscapeCharacter::ResolveMaxWalkSpeed(bool Crouching, bool) const {
+		// 달리기 구분이 없다. Shift는 이동 속도에 쓰지 않는다
+		return Crouching ? GetCrouchSpeed() : EscapeRunSpeed;
+	}
+
 	void AEscapeCharacter::ApplyEscapeMovementSettings() {
 		Engine::UCharacterMovementComponent* Movement{GetCharacterMovement()};
 
@@ -428,7 +435,7 @@ namespace Engine {
 		}
 
 		// 입력에 즉각 반응하도록 가속/감속과 회전 속도를 크게 설정
-		Movement->SetMaxWalkSpeed(GetJogSpeed());
+		Movement->SetMaxWalkSpeed(EscapeRunSpeed);
 		Movement->SetMaxAcceleration(60.0f);
 		Movement->SetBrakingDecelerationWalking(60.0f);
 		Movement->SetRotationRateYaw(900.0f);

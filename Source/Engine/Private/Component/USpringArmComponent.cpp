@@ -93,7 +93,9 @@ namespace Engine {
 			}
 		}
 
-		if (DeltaTime <= 0.0f || mCurrentArmLength <= 0.0f) {
+		// 충돌로 줄어든 카메라가 장애물을 벗어날 때 튀어나오지 않도록, 충돌 검사 중에는 늘어나는 속도만 제한.
+		// 충돌 검사를 끈 카메라(줌 등으로 목표 길이를 바꾸는 경우)는 목표 길이를 바로 따름
+		if (DeltaTime <= 0.0f || mCurrentArmLength <= 0.0f || !mDoCollisionTest) {
 			mCurrentArmLength = TargetLength;
 		} else {
 			mCurrentArmLength = std::min(TargetLength, mCurrentArmLength + DeltaTime * 8.0f);

@@ -192,8 +192,7 @@ namespace Engine {
 		const bool Sprinting{Input.IsDown(Core::EKey::Shift, Core::EInputRoute::Game) || Input.IsDown(Core::EKey::LeftShift, Core::EInputRoute::Game) || Input.IsDown(Core::EKey::RightShift, Core::EInputRoute::Game)};
 
 		if (Engine::UCharacterMovementComponent* Movement{GetCharacterMovement()}) {
-			const float TargetSpeed{mCrouching ? mCrouchSpeed : (Sprinting ? mSprintSpeed : mJogSpeed)};
-			Movement->SetMaxWalkSpeed(TargetSpeed);
+			Movement->SetMaxWalkSpeed(ResolveMaxWalkSpeed(mCrouching, Sprinting));
 		}
 
 		if (HasMoveInput && !mDancing) {
@@ -327,6 +326,10 @@ namespace Engine {
 		mCrouchSpeed = Speed;
 
 		return true;
+	}
+
+	float ATestCharacter::ResolveMaxWalkSpeed(bool Crouching, bool SprintPressed) const {
+		return Crouching ? mCrouchSpeed : (SprintPressed ? mSprintSpeed : mJogSpeed);
 	}
 
 	float ATestCharacter::GetLookSensitivity() const {

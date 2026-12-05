@@ -29,10 +29,10 @@ namespace Engine {
 	namespace ControlsKey {
 		inline constexpr Uint32 Move{1u << 0};
 		inline constexpr Uint32 Jump{1u << 1};
-		inline constexpr Uint32 Sprint{1u << 2};
-		inline constexpr Uint32 PlaceCommand{1u << 3};
-		inline constexpr Uint32 ChangeCommand{1u << 4};
-		inline constexpr Uint32 MoveCamera{1u << 5};
+		inline constexpr Uint32 PlaceCommand{1u << 2};
+		inline constexpr Uint32 ChangeCommand{1u << 3};
+		inline constexpr Uint32 MoveCamera{1u << 4};
+		inline constexpr Uint32 FastForward{1u << 5};
 		inline constexpr Uint32 All{(1u << 6) - 1u};
 	}
 

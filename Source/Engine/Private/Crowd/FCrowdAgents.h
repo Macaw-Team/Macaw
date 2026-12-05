@@ -61,6 +61,7 @@ namespace Engine {
         Core::TArray<Engine::ECrowdAgentState> mState{};        ///< 상태
         Core::TArray<Engine::ECrowdRemoveReason> mRemove{};     ///< 이번 프레임 끝에 지울 이유
         Core::TArray<Uint8> mVariant{};                         ///< 캐릭터 종류 번호. 생성할 때 한 번 정합니다. 순서가 바뀌는 RemoveSwap에도 사람과 함께 움직입니다
+        Core::TArray<Uint32> mTag{};                            ///< 0이면 일반 사람. 0이 아니면 액터가 따로 그리는 사람(VIP 합류 인원)이라 BAT 그리기에서 뺍니다. 번호로 그 사람을 찾습니다
 
         /** @brief 사람 수입니다. */
         Uint32 Num() const {
@@ -78,7 +79,7 @@ namespace Engine {
             Function(mCellX); Function(mCellY); Function(mCellZ);
             Function(mHeading); Function(mPendingHeading); Function(mHasPendingTurn);
             Function(mJumpPoint); Function(mJumpLandZ); Function(mJumpIsHigh); Function(mHasPendingJump);
-            Function(mState); Function(mRemove); Function(mVariant);
+            Function(mState); Function(mRemove); Function(mVariant); Function(mTag);
         }
 
         /** @brief 미리 공간을 잡습니다. */
@@ -95,7 +96,7 @@ namespace Engine {
          * @brief 사람 한 명을 추가합니다.
          * @return 추가한 사람의 번호입니다.
          */
-        Uint32 Add(float X, float Y, float Z, Engine::ECrowdHeading Heading, float WalkSpeed, float TurnRate, float AnimTime, Uint8 Variant = 0) {
+        Uint32 Add(float X, float Y, float Z, Engine::ECrowdHeading Heading, float WalkSpeed, float TurnRate, float AnimTime, Uint8 Variant = 0, Uint32 Tag = 0) {
             mPosX.push_back(X); mPosY.push_back(Y); mPosZ.push_back(Z);
             mVelX.push_back(0.0f); mVelY.push_back(0.0f); mVelZ.push_back(0.0f);
             mForceX.push_back(0.0f); mForceY.push_back(0.0f); mPlayerPushed.push_back(0);
@@ -117,6 +118,7 @@ namespace Engine {
             mState.push_back(Engine::ECrowdAgentState::Walk);
             mRemove.push_back(Engine::ECrowdRemoveReason::None);
             mVariant.push_back(Variant);
+            mTag.push_back(Tag);
 
             return Num() - 1;
         }

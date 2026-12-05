@@ -46,7 +46,7 @@ namespace Engine {
          * @param[out] Message 결과 요약입니다.
          * @return 요청을 받았으면 true입니다. 생성 칸이 없으면 false입니다.
          */
-        bool AddSpawn(const FVector& SpawnLocation, float SpawnRadius, Uint32 Count, Engine::ECrowdHeading Heading, Core::FString& Message);
+        bool AddSpawn(const FVector& SpawnLocation, float SpawnRadius, Uint32 Count, Engine::ECrowdHeading Heading, Core::FString& Message, Uint32 Tag = 0);
 
         /** @brief 이번 프레임에 골 볼륨 범위가 필요한지 봅니다. 표를 구울 때만 필요합니다. */
         bool NeedsEscapeGoals(const Engine::AEscapeGrid* Grid) const;
@@ -91,6 +91,15 @@ namespace Engine {
         /** @brief 격자 칸(X, Y, 층 Z)에 마지막으로 들어선 뒤 아직 그 칸에 있는 인원입니다. 떨어지는 사람과 지울 사람은 뺍니다. (스위치용) */
         Uint32 CountAgentsInCell(Int32 X, Int32 Y, Int32 Z) const;
 
+        /** @brief 격자 칸(X, Y, 층 Z)에 있는 사람 한 명의 진행 방향입니다. 떨어지는 사람과 지울 사람은 뺍니다. 아무도 없으면 false입니다. (합류 인원용) */
+        bool FindHeadingInCell(Int32 X, Int32 Y, Int32 Z, Engine::ECrowdHeading& OutHeading) const;
+
+        /** @brief 표식(Tag)이 붙은 사람을 찾습니다. 지울 사람은 뺍니다. 없으면 false입니다. */
+        bool FindTaggedAgent(Uint32 Tag, Engine::FCrowdAgentSnapshot& OutAgent) const;
+
+        /** @brief 표식(Tag)을 붙일 사람이 아직 생성 대기 중이면 true입니다. */
+        bool IsTagPending(Uint32 Tag) const;
+
         /** @brief 통계입니다. */
         const Engine::FCrowdStats& GetStats() const;
 
@@ -110,6 +119,7 @@ namespace Engine {
             Core::TArray<Engine::FCrowdCell> mCells{};                         ///< 생성 칸 (격자가 준비된 뒤 고름)
             bool mResolved{};                                                  ///< 생성 칸을 골랐으면 true
             float mSpawnCarry{};                                               ///< 초당 생성 인원을 프레임으로 나눌 때 남은 소수점 인원
+            Uint32 mTag{};                                                     ///< 만든 사람에게 붙일 표식. 0이면 일반 사람
         };
 
         /** @brief 요청의 생성 칸을 고릅니다. 칸이 없으면 인원을 0으로 만들고 Message에 원인을 남깁니다. */

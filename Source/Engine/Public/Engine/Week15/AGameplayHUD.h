@@ -9,10 +9,15 @@
 namespace Engine {
 	class AEscapeCommandPickup;
 	class UCommandSelectorWidget;
+	class UCrowdCounterWidget;
+	class UFallDirectionWidget;
 	class UControlsBarWidget;
+	class UFastForwardIndicatorWidget;
 	class UPauseMenuWidget;
 	class UPickupHelpOverlayWidget;
 	class UStageClearSubsystem;
+	class UStageTimerWidget;
+	class AStageTimer;
 	enum class EControlsPromptSet : Uint8;
 	enum class EEscapeCommand : Uint8;
 
@@ -61,6 +66,8 @@ namespace Engine {
 		void HandlePauseInput();
 		// 스테이지 클리어 중과 레벨 선택 창이 떠 있는 동안에는 명령 목록을 올린다
 		void UpdateCommandList();
+		// 스테이지 클리어 중과 레벨 선택 창이 떠 있는 동안에는 구출/추락 카운터와 추락 방향 표시를 숨긴다
+		void UpdateCrowdCounter();
 		// 스테이지 클리어 중에는 조작법 띠를 내리고, 계속 진행 입력을 받게 되면 다음 안내로 바꿔 올린다
 		void UpdateStageClearPrompt();
 		// 일시정지 메뉴의 레벨 선택 창이 떠 있는 동안에는 조작법 띠를 내린다(창이 자기 띠를 올린다)
@@ -69,12 +76,20 @@ namespace Engine {
 		// KeyMask는 조작법 묶음에서 보일 항목이며 다른 묶음에는 영향이 없다
 		bool ShowControlsBar(Engine::EControlsPromptSet Set, Uint32 KeyMask);
 		const Engine::UStageClearSubsystem* GetStageClear() const;
+		// 레벨에 AStageTimer가 있으면 남은 시간을 띄운다. 타이머가 없거나 스테이지 클리어 중이면 숨긴다
+		void UpdateStageTimer();
+		// 배속(UFastForwardSubsystem) 중이면 빨리감기 아이콘을 띄운다
+		void UpdateFastForwardIndicator();
 
 	private:
 		// 조작법 띠(HUD가 소유)
 		CoreUObject::TObjectRef<Engine::UControlsBarWidget> mControlsBar{};
 		// 화면 위 명령 목록(HUD가 소유)
 		CoreUObject::TObjectRef<Engine::UCommandSelectorWidget> mCommandList{};
+		// 화면 왼쪽 위 구출/추락 카운터(HUD가 소유)
+		CoreUObject::TObjectRef<Engine::UCrowdCounterWidget> mCrowdCounter{};
+		// 화면 밖 추락 방향 표시(HUD가 소유)
+		CoreUObject::TObjectRef<Engine::UFallDirectionWidget> mFallDirection{};
 		// 켜 둘 조작법 항목(ControlsKey 비트). 0이면 도움말이 꺼진 상태
 		Uint32 mHelpKeys{};
 		// 이 레벨의 조작법 띠에서 숨기는 항목(ControlsKey 비트)
@@ -104,5 +119,12 @@ namespace Engine {
 		bool mHiddenForLevelSelect{};
 		// 일시정지 메뉴(HUD가 소유)
 		CoreUObject::TObjectRef<Engine::UPauseMenuWidget> mPauseMenu{};
+		// 우측 상단 남은 시간(HUD가 소유)
+		CoreUObject::TObjectRef<Engine::UStageTimerWidget> mStageTimerWidget{};
+		// 첫 Tick에 찾은 스테이지 타이머(레벨이 소유)
+		CoreUObject::TObjectRef<Engine::AStageTimer> mStageTimer{};
+		bool mStageTimerSearched{};
+		// 조작법 띠 위 빨리감기 아이콘(HUD가 소유)
+		CoreUObject::TObjectRef<Engine::UFastForwardIndicatorWidget> mFastForwardIndicator{};
 	};
 }
