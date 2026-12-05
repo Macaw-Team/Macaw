@@ -38,6 +38,7 @@ namespace Engine {
         Engine::ECrowdHeading mSpawnHeading{};                 ///< 새로 만든 사람의 진행 방향
         float mDeltaTime{};                                    ///< 이번 프레임 시간(초)
         Core::TArray<Engine::FCrowdCell>& mChangedCells;       ///< 지난 Tick 뒤로 칸 정보(명령)가 바뀐 칸. State 단계가 처리하고 비웁니다
+        float* mSpawnCarry{};                                  ///< 생성 요청이 지난 프레임에서 넘겨받은 소수점 인원. Spawn 단계만 씁니다 (없으면 nullptr)
     };
 
     /**

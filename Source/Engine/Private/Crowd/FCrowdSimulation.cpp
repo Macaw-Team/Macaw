@@ -140,7 +140,7 @@ namespace Engine {
         const auto FrameStart{FClock::now()};
 
         // 1단계 Spawn은 요청(스포너)마다 따로 돌립니다. 요청마다 생성 칸, 남은 인원, 처음 진행 방향이 다르기 때문입니다.
-        // 한 프레임 생성 상한(mSpawnPerFrame)은 요청마다 적용됩니다.
+        // 초당 생성 인원(mSpawnPerSecond)은 요청마다 적용됩니다.
         {
             const auto StepStart{FClock::now()};
 
@@ -149,7 +149,7 @@ namespace Engine {
                     continue;
                 }
 
-                Engine::FCrowdContext SpawnContext{mAgents, *mGround, mSettings, mNeighbors, mStats, mRandom, Request.mCells, Request.mPending, Request.mHeading, StepTime, mChangedCells};
+                Engine::FCrowdContext SpawnContext{mAgents, *mGround, mSettings, mNeighbors, mStats, mRandom, Request.mCells, Request.mPending, Request.mHeading, StepTime, mChangedCells, &Request.mSpawnCarry};
                 mProcessors[0]->Execute(SpawnContext);
             }
 

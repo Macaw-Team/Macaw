@@ -159,11 +159,24 @@ namespace Engine {
         }
 
         const Uint32 Room{Settings.mMaxAgents > Agents.Num() ? Settings.mMaxAgents - Agents.Num() : 0u};
-        const Uint32 Count{std::min({Context.mPendingSpawn, Settings.mSpawnPerFrame, Room})};
 
         if (Room == 0) {
             Context.mPendingSpawn = 0;
             return;
+        }
+
+        // 1초에 mSpawnPerSecond명이 나오게 이번 프레임 몫을 계산합니다. 60fps에서 초당 100명이면 프레임당 1.67명이라,
+        // 소수점 아래는 다음 프레임으로 넘겨 쌓습니다. 그래야 프레임 속도가 달라도 초당 인원이 같습니다.
+        float Carry{Context.mSpawnCarry != nullptr ? *Context.mSpawnCarry : 0.0f};
+        const float Budget{Carry + std::max(Settings.mSpawnPerSecond, 0.0f) * Context.mDeltaTime};
+        const Uint32 Allowed{static_cast<Uint32>(std::min(std::floor(Budget), 1.0e6f))};
+        const Uint32 Count{std::min({Context.mPendingSpawn, Allowed, Room})};
+
+        // 초당 인원 때문에 못 만든 만큼만 넘깁니다. 남은 인원이나 자리가 모자라서 덜 만든 경우는 넘기지 않습니다.
+        Carry = Count == Allowed ? Budget - static_cast<float>(Count) : 0.0f;
+
+        if (Context.mSpawnCarry != nullptr) {
+            *Context.mSpawnCarry = Carry;
         }
 
         std::uniform_int_distribution<std::size_t> PickCell{0, Context.mSpawnCells.size() - 1};

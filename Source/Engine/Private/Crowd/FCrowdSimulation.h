@@ -100,6 +100,7 @@ namespace Engine {
             Engine::ECrowdHeading mHeading{Engine::ECrowdHeading::North};      ///< 처음 진행 방향
             Core::TArray<Engine::FCrowdCell> mCells{};                         ///< 생성 칸 (격자가 준비된 뒤 고름)
             bool mResolved{};                                                  ///< 생성 칸을 골랐으면 true
+            float mSpawnCarry{};                                               ///< 초당 생성 인원을 프레임으로 나눌 때 남은 소수점 인원
         };
 
         /** @brief 요청의 생성 칸을 고릅니다. 칸이 없으면 인원을 0으로 만들고 Message에 원인을 남깁니다. */

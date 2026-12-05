@@ -39,9 +39,9 @@ namespace Engine {
         UPROPERTY(Edit, Serialize, Category = "Crowd Spawn")
         Uint32 mMaxAgents{5000};
 
-        // 한 프레임에 만드는 최대 인원
+        // 1초에 만드는 인원(스포너마다). 프레임 속도와 상관없이 같은 빠르기로 나옵니다
         UPROPERTY(Edit, Serialize, Category = "Crowd Spawn")
-        Uint32 mSpawnPerFrame{250};
+        float mSpawnPerSecond{1000.0f};
 
         // 몸 반경(m). 캐릭터 캡슐과 같습니다
         UPROPERTY(Edit, Serialize, Category = "Crowd Walk")
