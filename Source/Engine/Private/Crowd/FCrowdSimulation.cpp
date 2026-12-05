@@ -32,9 +32,7 @@ namespace Engine {
     bool FCrowdSimulation::AddSpawn(const FVector& SpawnLocation, float SpawnRadius, Uint32 Count, Engine::ECrowdHeading Heading, Core::FString& Message) {
         // 군중이 없으면 만듭니다. 생성 위치는 요청마다 따로 들고 있으므로 칸 창구에는 넘기지 않습니다.
         if (mGround == nullptr) {
-            auto Ground{std::make_unique<Engine::FCrowdEscapeGround>(FVector{}, 0.0f)};
-            mEscapeGround = Ground.get();
-            mGround = std::move(Ground);
+            mGround = std::make_unique<Engine::FCrowdEscapeGround>(FVector{}, 0.0f);
         }
 
         FSpawnRequest Request{};
@@ -46,7 +44,7 @@ namespace Engine {
         // 격자가 이미 준비됐으면(게임 중 이벤트로 부른 경우) 바로 칸을 고르고, 아니면 BindEscapeGrid()가 처음 준비될 때 고릅니다.
         bool Accepted{true};
 
-        if (mEscapeGround->IsReady()) {
+        if (mGround->IsReady()) {
             Accepted = ResolveSpawn(Request, Message);
         } else {
             Message = "crowd: waiting for the escape grid, then spawning " + std::to_string(Request.mPending);
@@ -61,7 +59,7 @@ namespace Engine {
     }
 
     bool FCrowdSimulation::ResolveSpawn(FSpawnRequest& Request, Core::FString& Message) const {
-        Request.mCells = mEscapeGround->GetSpawnCellsAt(Request.mLocation, Request.mRadius);
+        Request.mCells = mGround->GetSpawnCellsAt(Request.mLocation, Request.mRadius);
         Request.mResolved = true;
 
         const Core::FString At{"(" + std::to_string(Request.mLocation.x) + ", " + std::to_string(Request.mLocation.y) + ", " + std::to_string(Request.mLocation.z) + ")"};
@@ -86,23 +84,19 @@ namespace Engine {
         return Pending;
     }
 
-    bool FCrowdSimulation::UsesEscapeGrid() const {
-        return mEscapeGround != nullptr;
-    }
-
     bool FCrowdSimulation::NeedsEscapeGoals(const Engine::AEscapeGrid* Grid) const {
-        return mEscapeGround != nullptr && mEscapeGround->NeedsPrepare(Grid);
+        return mGround != nullptr && mGround->NeedsPrepare(Grid);
     }
 
     void FCrowdSimulation::BindEscapeGrid(const Engine::AEscapeGrid* Grid, const Core::TArray<Engine::FCrowdGoalBox>& Goals, Core::FString& Message) {
         Message.clear();
 
-        if (mEscapeGround == nullptr || !mEscapeGround->Bind(Grid, Goals)) {
+        if (mGround == nullptr || !mGround->Bind(Grid, Goals)) {
             return;
         }
 
         // 처음 준비된 프레임입니다. 이제야 칸이 있으니 기다리던 요청마다 생성 칸을 고릅니다.
-        Message = "crowd: escape grid ready (" + std::to_string(mEscapeGround->GetWalkableCount()) + " walkable cells, " + std::to_string(mEscapeGround->GetExitCount()) + " goal cells)";
+        Message = "crowd: escape grid ready (" + std::to_string(mGround->GetWalkableCount()) + " walkable cells, " + std::to_string(mGround->GetExitCount()) + " goal cells)";
 
         for (FSpawnRequest& Request : mSpawnRequests) {
             if (Request.mResolved) {
@@ -126,7 +120,6 @@ namespace Engine {
         mBat.Forget();
         mAgents.Clear();
         mGround.reset();
-        mEscapeGround = nullptr;
         mSpawnRequests.clear();
         mChangedCells.clear();
         mStats = {};
@@ -136,7 +129,7 @@ namespace Engine {
 
     void FCrowdSimulation::Tick(Engine::UWorld& World, float DeltaTime) {
         // 격자 액터가 아직 칸을 만들지 않았거나 사라졌으면 기다립니다.
-        if (!IsRunning() || (mEscapeGround != nullptr && !mEscapeGround->IsReady())) {
+        if (!IsRunning() || !mGround->IsReady()) {
             return;
         }
 

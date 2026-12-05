@@ -67,17 +67,21 @@ namespace Engine {
             return;
         }
 
-        // 격자 액터로 돌 때는 매 프레임 격자를 다시 찾아 붙입니다. 지워진 액터를 붙잡고 있지 않기 위해서입니다.
-        if (mSimulation->UsesEscapeGrid()) {
-            Engine::AEscapeGrid* Grid{Engine::AEscapeGrid::Find(World)};
-            BindCellInfoChanged(Grid);
-            const Core::TArray<Engine::FCrowdGoalBox> Goals{mSimulation->NeedsEscapeGoals(Grid) ? CollectGoals(*World) : Core::TArray<Engine::FCrowdGoalBox>{}};
-            Core::FString Message{};
-            mSimulation->BindEscapeGrid(Grid, Goals, Message);
+        // 격자는 한 번 찾아 mBoundGrid에 들고 있습니다. mBoundGrid는 격자가 지워지면 비는 참조라 지워진 액터를 붙잡지 않습니다.
+        // 비었거나 지워지는 중일 때만 월드의 액터를 훑어 다시 찾습니다(AEscapeCharacter::ResolveGrid와 같은 방식).
+        Engine::AEscapeGrid* Grid{mBoundGrid.Get()};
 
-            if (!Message.empty()) {
-                UE_LOG(LogTemp, Log, "CrowdSpawner: {}", Message);
-            }
+        if (Grid == nullptr || Grid->IsPendingDestroy()) {
+            Grid = Engine::AEscapeGrid::Find(World);
+        }
+
+        BindCellInfoChanged(Grid);
+        const Core::TArray<Engine::FCrowdGoalBox> Goals{mSimulation->NeedsEscapeGoals(Grid) ? CollectGoals(*World) : Core::TArray<Engine::FCrowdGoalBox>{}};
+        Core::FString Message{};
+        mSimulation->BindEscapeGrid(Grid, Goals, Message);
+
+        if (!Message.empty()) {
+            UE_LOG(LogTemp, Log, "CrowdSpawner: {}", Message);
         }
 
         mSimulation->Tick(*World, DeltaTime);

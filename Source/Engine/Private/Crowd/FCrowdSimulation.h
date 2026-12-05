@@ -48,9 +48,6 @@ namespace Engine {
          */
         bool AddSpawn(const FVector& SpawnLocation, float SpawnRadius, Uint32 Count, Engine::ECrowdHeading Heading, Core::FString& Message);
 
-        /** @brief 격자 액터로 돌고 있으면 true입니다. 돌고 있는 동안 매 프레임 BindEscapeGrid()를 불러야 합니다. */
-        bool UsesEscapeGrid() const;
-
         /** @brief 이번 프레임에 골 볼륨 범위가 필요한지 봅니다. 표를 구울 때만 필요합니다. */
         bool NeedsEscapeGoals(const Engine::AEscapeGrid* Grid) const;
 
@@ -118,8 +115,7 @@ namespace Engine {
         Engine::FCrowdStats mStats{};                                          ///< 통계
         Engine::FCrowdDebugBoxes mBoxes{};                                     ///< 박스 테스트용 그리기 연결
     Engine::FCrowdBatRenderer mBat{};                                      ///< BAT 인스턴싱 그리기 연결
-        std::unique_ptr<Engine::ICrowdGround> mGround{};                       ///< 칸 쪽 질문 창구
-        Engine::FCrowdEscapeGround* mEscapeGround{};                           ///< 격자 액터 창구 (mGround가 소유)
+        std::unique_ptr<Engine::FCrowdEscapeGround> mGround{};                 ///< 칸 쪽 질문 창구(격자 액터). 돌고 있는 동안만 있습니다
         Core::TArray<std::unique_ptr<Engine::FCrowdProcessor>> mProcessors{};  ///< 처리 단계 (고정 순서)
         Core::TArray<double> mProcessorMilliseconds{};                         ///< 단계별 걸린 시간(평균)
         Core::TArray<FSpawnRequest> mSpawnRequests{};                          ///< 스포너별 생성 요청. 다 만들면 지웁니다

@@ -91,6 +91,15 @@ namespace Engine {
         /** @brief 칸 번호를 표의 순번으로 바꿉니다. 표 밖이면 false입니다. */
         bool ToIndex(Int32 X, Int32 Y, Int32 Z, std::size_t& OutIndex) const;
 
+        /** @brief 월드 위치가 든 칸 번호입니다. 격자의 WorldToCell에서 아래 칸 보정만 뺀 계산입니다. */
+        Engine::FEscapeCellIndex ToCellIndex(float X, float Y, float Z) const;
+
+        /** @brief 구운 표에서 그 칸이 걸을 수 있는지 봅니다. 표 밖이면 false입니다. */
+        bool IsWalkableAt(Int32 X, Int32 Y, Int32 Z) const;
+
+        /** @brief 구운 표에서 그 칸의 벽으로 막힌 변 비트(CrowdEdge)입니다. 표 밖이면 0입니다. */
+        Uint8 GetBlockedAt(Int32 X, Int32 Y, Int32 Z) const;
+
         /** @brief 칸 번호로 칸 모양을 만듭니다. */
         Engine::FCrowdCell MakeCell(const Engine::FEscapeCellIndex& Index, bool Valid) const;
 
@@ -103,8 +112,11 @@ namespace Engine {
          */
         bool LocateCell(float X, float Y, float Z, Engine::FEscapeCellIndex& OutIndex) const;
 
-        /** @brief 군중 칸에 해당하는 격자 칸입니다. 없거나 걸을 수 없으면 nullptr입니다. */
-        const Engine::FEscapeGridCell* FindWalkable(const Engine::FCrowdCell& Cell) const;
+        /**
+         * @brief 군중 칸에 해당하는 격자 칸을 격자에서 바로 읽습니다.
+         * @details 게임 중에 바뀌는 플레이어 명령(mCommand, mDirection)을 읽을 때만 씁니다. 나머지는 모두 구운 표에서 답합니다.
+         */
+        const Engine::FEscapeGridCell* GetLiveCell(const Engine::FCrowdCell& Cell) const;
 
         /** @brief 칸에서 Direction 쪽으로 한 칸 간 뒤에도 같은 방향으로 길이 이어지는지 봅니다. 벽 자동 꺾기에서 막다른 쪽을 피할 때 씁니다. */
         bool GoesOn(const Engine::FCrowdCell& Cell, Engine::ECrowdHeading Direction) const;
@@ -125,9 +137,10 @@ namespace Engine {
         void Prepare(const Core::TArray<Engine::FCrowdGoalBox>& Goals);
 
         /**
-         * @brief 칸 하나를 구워 둔 값입니다. 군중이 매 프레임 묻는 칸 찾기·바닥 높이·걸을 수 있는지에 필요한 것만 담습니다.
-         * @details 바닥 모양(걸을 수 있음, 높이, 계단, 컨베이어)은 격자가 BeginPlay에서 만든 뒤 게임 중에 바뀌지 않으므로 한 번 굽습니다.
-         *          명령은 게임 중에 바뀌므로 담지 않고, 칸에 들어설 때 격자에서 읽습니다(GetCellInfo).
+         * @brief 칸 하나를 구워 둔 값입니다. 군중이 격자 대신 묻는 칸 정보는 모두 여기 있습니다.
+         * @details 바닥 모양(걸을 수 있음, 높이, 계단, 컨베이어), 벽으로 막힌 변, 출구는 격자가 BeginPlay에서 만든 뒤
+         *          게임 중에 바뀌지 않으므로 Prepare()에서 한 번 굽습니다. 격자에 직접 묻는 것은 두 가지뿐입니다:
+         *          표를 굽는 Prepare()와, 게임 중에 바뀌는 플레이어 명령을 읽는 GetLiveCell()입니다.
          */
         struct FCellData {
             float mHeight{};       ///< 걸을 수 있으면 칸 중심 바닥 높이, 아니면 층 바닥 높이
@@ -141,6 +154,8 @@ namespace Engine {
             bool mStairs{};        ///< 격자가 본 계단. 바닥 높이 계산에 씁니다
             bool mCrowdStairs{};   ///< 군중이 쓰는 계단 표시. 올라가는 방향이 동서남북 중 하나일 때만 true
             Engine::ECrowdHeading mRiseHeading{Engine::ECrowdHeading::North}; ///< mCrowdStairs일 때 올라가는 방향
+            Uint8 mBlocked{};      ///< 벽으로 막힌 변 비트 (CrowdEdge). 걸을 수 있는 칸에만 굽습니다
+            bool mExit{};          ///< 바닥 중심이 골 볼륨 안이면 true
         };
 
         /** @brief 구운 칸입니다. 격자 밖이면 nullptr입니다. */
@@ -163,14 +178,13 @@ namespace Engine {
         Int32 mDepth{};                         ///< 구울 때의 격자 층 수
         Uint32 mWalkableCount{};                ///< 걸을 수 있는 칸 수
         Uint32 mExitCount{};                    ///< 출구 칸 수
-        Core::TArray<Uint8> mBlocked{};         ///< 칸마다 벽으로 막힌 변 비트 (CrowdEdge)
-        Core::TArray<Uint8> mExit{};            ///< 칸마다 출구인지
-        Core::TArray<FCellData> mCells{};       ///< 칸마다 구운 바닥 모양 (칸 찾기·높이를 격자에 묻지 않고 여기서 답합니다)
+        Core::TArray<FCellData> mCells{};       ///< 칸마다 구운 값 (바닥 모양, 막힌 변, 출구). 칸 정보는 격자 대신 여기서 답합니다
         float mOriginX{};                       ///< 구울 때의 격자 원점 X
         float mOriginY{};                       ///< 구울 때의 격자 원점 Y
         float mOriginZ{};                       ///< 구울 때의 격자 원점 Z
         float mCellSize{1.0f};                  ///< 구울 때의 칸 한 변(m)
         float mLayerHeight{1.0f};               ///< 구울 때의 층 높이(m)
+        float mMaxStepHeight{};                 ///< 구울 때의 격자 한 걸음 높이(m). 생성 칸을 같은 층으로 묶을 때 씁니다
     };
 
 }

@@ -270,9 +270,10 @@ namespace Engine {
                     continue;
                 }
 
-                // 칸의 앞 변(지금 진행 방향)이 벽이면 바깥 차선도 벽 가까이에서 꺾어도 안전합니다.
-                const bool FrontIsWall{(Ground.GetBlockedEdges(Cell) & CrowdHeading::Edge(Agents.mHeading[Index])) != 0};
-                const float LaneLimit{FrontIsWall ? Cell.mHalfSize - Context.mSettings.mAgentRadius : Cell.mHalfSize - 1.0f};
+                // 꺾는 지점은 칸 끝에서 몸 반경 안쪽까지 둡니다. 앞이 벽이든 열린 가장자리든 같습니다.
+                // 열린 가장자리에서도 바깥 차선이 자기 차선 그대로 꺾어야 한 열이 비지 않습니다.
+                // 밀려서 떨어지는 것은 ApplyMovement가 막고, 도는 호는 Steering이 꺾는 지점에서 끝나게 맞추므로 따로 여유를 두지 않습니다.
+                const float LaneLimit{Cell.mHalfSize - Context.mSettings.mAgentRadius};
 
                 BeginTurn(Agents, Index, Cell, Info.mCommand, LaneLimit);
 
@@ -332,7 +333,12 @@ namespace Engine {
                 const Engine::ECrowdHeading Heading{Agents.mHeading[Index]};
                 const float Progress{Agents.mPosX[Index] * CrowdHeading::DirX(Heading) + Agents.mPosY[Index] * CrowdHeading::DirY(Heading)};
                 const bool IsBackTurn{Agents.mPendingHeading[Index] == CrowdHeading::Back(Heading)};
-                const float StartPoint{Agents.mTurnPoint[Index] - (IsBackTurn ? 0.0f : TurnRadius)};
+                // 도는 동안 남은 각도만큼 느려지므로(아래 TurnSpeedScale, 하한 mTurnSlowdown) 실제 호는 반지름보다 짧게 나아갑니다.
+                // 속도 = 걷기 속도 × max(sin θ, s)로 90도를 돌면 옛 방향으로 반지름 × (1 + s²) / 2만큼 갑니다(s = 0.45면 약 60%).
+                // 그만큼만 미리 돌아야 호가 꺾는 지점에서 끝나고, 바깥 차선이 칸 안쪽으로 당겨지지 않습니다.
+                const float Slowdown{std::clamp(Settings.mTurnSlowdown, 0.0f, 1.0f)};
+                const float TurnAdvance{TurnRadius * (1.0f + Slowdown * Slowdown) * 0.5f};
+                const float StartPoint{Agents.mTurnPoint[Index] - (IsBackTurn ? 0.0f : TurnAdvance)};
 
                 if (Progress >= StartPoint) {
                     Agents.mHeading[Index] = Agents.mPendingHeading[Index];
