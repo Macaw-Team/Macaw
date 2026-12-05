@@ -105,6 +105,36 @@ namespace Renderer {
          * @brief 메시 패스 명령 목록 생성 CPU 시간입니다. 프러스텀 선별, 명령 추가, 정렬을 포함하며 패스·뷰마다 합산합니다.
          */
         extern Core::FStat MeshCommandBuildTime;
+
+        /**
+         * @brief 메인 뷰에서 프러스텀 선별을 통과해 그린 BAT 인스턴스 수입니다.
+         */
+        extern Core::FStat BatInstances;
+
+        /**
+         * @brief 메인 뷰에서 BAT에 쓴 드로 콜 수입니다. 메시 섹션·머티리얼·캐릭터 종류 수로 정해지고 인스턴스 수와는 무관합니다.
+         */
+        extern Core::FStat BatDrawCalls;
+
+        /**
+         * @brief 메인 뷰에서 BAT 인스턴스가 그린 삼각형 수입니다.
+         */
+        extern Core::FStat BatTriangles;
+
+        /**
+         * @brief 그림자 패스에서 그린 BAT 인스턴스 수입니다. 모든 뷰와 라이트를 합산합니다.
+         */
+        extern Core::FStat BatShadowInstances;
+
+        /**
+         * @brief 그림자 패스에서 BAT에 쓴 드로 콜 수입니다. 모든 뷰와 라이트를 합산합니다.
+         */
+        extern Core::FStat BatShadowDrawCalls;
+
+        /**
+         * @brief BAT 인스턴스 데이터를 GPU로 올린 바이트 수입니다. 패스마다 올리므로 모든 패스를 합산합니다.
+         */
+        extern Core::FStat BatUploadBytes;
     }
 
 }

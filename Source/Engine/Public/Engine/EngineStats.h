@@ -116,6 +116,36 @@ namespace Engine {
          */
         extern Core::FStat SkeletalBoundsTime;
 
+        /**
+         * @brief 시뮬레이션 중인 군중 수입니다. BAT로 그리는 수와 달리 VIP 같은 표식 에이전트도 포함합니다.
+         */
+        extern Core::FStat CrowdAgents;
+
+        /**
+         * @brief 군중 시뮬레이션 CPU 시간입니다. 처리 단계 합계이며 그리기 연결(BAT 동기화)은 포함하지 않습니다.
+         */
+        extern Core::FStat CrowdSimulation;
+
+        /**
+         * @brief BAT 동기화 CPU 시간입니다. 클립 선택, 크로스페이드 계산, 인스턴스 목록 생성과 월드 전달을 포함합니다.
+         */
+        extern Core::FStat BatSync;
+
+        /**
+         * @brief 이번 프레임에 BAT 인스턴스로 만들어 월드에 넘긴 수입니다. 화면 밖 선별은 렌더러에서 일어나므로 그리는 수는 render 쪽 통계를 봅니다.
+         */
+        extern Core::FStat BatAgents;
+
+        /**
+         * @brief 클립 전환 크로스페이드 중이라 BAT 텍셀을 두 배 읽는 인스턴스 수입니다.
+         */
+        extern Core::FStat BatBlending;
+
+        /**
+         * @brief 인스턴스가 하나 이상 있는 BAT 배치 수입니다. 캐릭터 종류 수이며 같은 수만큼 드로가 갈라집니다.
+         */
+        extern Core::FStat BatBatches;
+
     }
 
 }

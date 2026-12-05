@@ -12,6 +12,7 @@
 #include "Crowd/FCrowdAgents.h"
 #include "Engine/Bat/UBatRenderSubsystem.h"
 #include "Engine/Crowd/FCrowdSettings.h"
+#include "Engine/EngineStats.h"
 #include "Engine/UWorld.h"
 
 #include <algorithm>
@@ -126,6 +127,8 @@ namespace Engine {
         const float BlendTime{std::max(Settings.mBatBlendTime, 0.0f)};
         const float SmoothTime{std::max(Settings.mBatSpeedSmoothing, 0.0f)};
         const float SmoothBlend{SmoothTime > 0.0001f ? 1.0f - std::exp(-DeltaTime / SmoothTime) : 1.0f};
+
+        Uint32 Blending{};
 
         for (Uint32 Index{}; Index < Agents.Num(); ++Index) {
             // 표식이 붙은 사람(VIP)은 그 액터가 자기 모델로 그립니다.
@@ -282,19 +285,26 @@ namespace Engine {
                 Subsystem->SetBlendFrom(Batch.mBatch, PrevClip, PrevSeconds, 1.0f - T * T * (3.0f - 2.0f * T), Instance);
             }
 
+            Blending += Instance.mBlend > 0.0f ? 1u : 0u;
             Instances[Variant].push_back(Instance);
         }
 
+        Engine::EngineStats::BatBlending.Set(static_cast<double>(Blending));
+
         Uint32 Total{};
+        Uint32 UsedBatches{};
 
         for (Uint32 Variant{}; Variant < VariantCount; ++Variant) {
             if (mVariants[Variant].mBatch != InvalidIndex) {
                 Total += static_cast<Uint32>(Instances[Variant].size());
+                UsedBatches += Instances[Variant].empty() ? 0u : 1u;
                 Subsystem->SetInstances(mVariants[Variant].mBatch, std::move(Instances[Variant]));
             }
         }
 
         mLastCount = Total;
+        Engine::EngineStats::BatAgents.Set(static_cast<double>(Total));
+        Engine::EngineStats::BatBatches.Set(static_cast<double>(UsedBatches));
     }
 
     void FCrowdBatRenderer::Clear(Engine::UWorld& World) {
@@ -309,6 +319,9 @@ namespace Engine {
         }
 
         mLastCount = 0;
+        Engine::EngineStats::BatAgents.Set(0.0);
+        Engine::EngineStats::BatBatches.Set(0.0);
+        Engine::EngineStats::BatBlending.Set(0.0);
     }
 
     void FCrowdBatRenderer::Forget() {
