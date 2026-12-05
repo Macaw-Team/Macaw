@@ -117,15 +117,15 @@ namespace Engine {
 
         // 플레이어 캡슐과 겹친 거리 1m당 사람을 밀어내는 속도(1/s)
         UPROPERTY(Edit, Serialize, Category = "Crowd Player")
-        float mPlayerPushStrength{20.0f};
+        float mPlayerPushStrength{4.0f};
 
         // 플레이어가 다가오는 속도 중 사람에게 실어 주는 비율. 클수록 옆으로 비켜나기보다 앞으로 밀쳐집니다. 1보다 크면 플레이어보다 빨리 튕겨 나갑니다
         UPROPERTY(Edit, Serialize, Category = "Crowd Player")
-        float mPlayerCarryRatio{1.2f};
+        float mPlayerCarryRatio{0.9f};
 
         // 플레이어가 사람을 밀어내는 속도의 상한(m/s). 사람끼리 밀어내기 상한(mMaxPushSpeed)과 따로 둡니다
         UPROPERTY(Edit, Serialize, Category = "Crowd Player")
-        float mPlayerMaxPushSpeed{10.0f};
+        float mPlayerMaxPushSpeed{6.0f};
 
         // 앞에 플레이어가 있을 때 비켜 가기 시작하는 거리(m, 캡슐 표면까지). 비켜 가는 동안 걷는 속도는 줄이지 않습니다
         UPROPERTY(Edit, Serialize, Category = "Crowd Player")
@@ -137,7 +137,7 @@ namespace Engine {
 
         // 넉백 세기. 플레이어가 다가오는 속도 × 이 값이 밀쳐진 사람이 받는 넉백 속도입니다(mPlayerMaxPushSpeed로 자름). 0이면 넉백이 없습니다
         UPROPERTY(Edit, Serialize, Category = "Crowd Player")
-        float mKnockbackRatio{1.0f};
+        float mKnockbackRatio{0.6f};
 
         // 넉백이 0으로 줄어드는 시간(초). 길수록 플레이어와 떨어진 뒤에도 멀리 밀려갑니다
         UPROPERTY(Edit, Serialize, Category = "Crowd Player")
