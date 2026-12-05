@@ -27,10 +27,16 @@ namespace Renderer {
         Core::FStat DirectionalLights{"shadow", "Directional lights (sum of views)"};
         Core::FStat PointLights{"shadow", "Point lights (sum of views)"};
         Core::FStat SpotLights{"shadow", "Spot lights (sum of views)"};
-        Core::FStat SkinUploadTime{"crowd", "Skin upload CPU (inclusive)", Core::EStatUnit::Milliseconds};
-        Core::FStat SkinUploads{"crowd", "Skin uploads"};
-        Core::FStat SkinUploadBytes{"crowd", "Skin upload bytes", Core::EStatUnit::Bytes};
-        Core::FStat MeshCommandBuildTime{"crowd", "Mesh command build CPU (cull+sort, sum of passes)", Core::EStatUnit::Milliseconds};
+        Core::FStat SkinUploadTime{"skinning", "Skin upload CPU (inclusive)", Core::EStatUnit::Milliseconds};
+        Core::FStat SkinUploads{"skinning", "Skin uploads"};
+        Core::FStat SkinUploadBytes{"skinning", "Skin upload bytes", Core::EStatUnit::Bytes};
+        Core::FStat MeshCommandBuildTime{"skinning", "Mesh command build CPU (cull+sort, sum of passes)", Core::EStatUnit::Milliseconds};
+        Core::FStat BatInstances{"crowd", "BAT instances drawn (main view)"};
+        Core::FStat BatDrawCalls{"crowd", "BAT draw calls (main view)"};
+        Core::FStat BatTriangles{"crowd", "BAT triangles (main view)"};
+        Core::FStat BatShadowInstances{"crowd", "BAT instances drawn (shadow, sum of views)"};
+        Core::FStat BatShadowDrawCalls{"crowd", "BAT draw calls (shadow, sum of views)"};
+        Core::FStat BatUploadBytes{"crowd", "BAT instance upload bytes (all passes)", Core::EStatUnit::Bytes};
     }
 
 }

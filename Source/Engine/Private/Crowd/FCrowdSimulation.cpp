@@ -5,6 +5,7 @@
  */
 
 #include "Crowd/FCrowdSimulation.h"
+#include "Engine/EngineStats.h"
 #include "Engine/UWorld.h"
 
 #include <algorithm>
@@ -198,6 +199,8 @@ namespace Engine {
 
         const double TotalMilliseconds{std::chrono::duration<double, std::milli>(FClock::now() - FrameStart).count()};
         mTotalMilliseconds = mTotalMilliseconds * 0.9 + TotalMilliseconds * 0.1;
+        Engine::EngineStats::CrowdSimulation.Add(TotalMilliseconds);
+        Engine::EngineStats::CrowdAgents.Set(static_cast<double>(mAgents.Num()));
 
         // 그리기 연결은 처리 단계와 따로 잽니다. 박스 액터 비용이 군중 계산 시간에 섞이지 않게 합니다.
         // 렌더 방식은 설정에서 고릅니다. 쓰지 않는 쪽은 올려 둔 것을 내려 두 방식이 겹치지 않게 합니다.
@@ -210,6 +213,7 @@ namespace Engine {
         }
 
         if (Mode != Engine::ECrowdRenderMode::Boxes) {
+            const Core::FScopedStatTimer StatTimer{Engine::EngineStats::BatSync};
             mBat.Sync(World, mAgents, mSettings, DeltaTime);
         } else {
             mBat.Clear(World);

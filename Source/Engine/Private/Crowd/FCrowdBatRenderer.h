@@ -54,6 +54,8 @@ namespace Engine {
             Int32 mJumpLoop{-1};
             Int32 mJumpEnd{-1};
             Int32 mFall{-1};
+            Int32 mFallEnd{-1};    ///< 낙하 착지 클립. Fall_End가 없으면 Jump_End를 씁니다
+            float mFallEndDuration{};
             float mJumpStartDuration{};
             float mJumpEndDuration{};
             bool mFailed{};

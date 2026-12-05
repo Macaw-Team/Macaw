@@ -30,7 +30,7 @@ namespace Core {
         /**
          * @brief 기본으로 기록하는 그룹입니다. 프레임 시간 해석에 필요한 그룹만 모았습니다.
          */
-        const char* const DefaultGroups[]{"fps", "unit", "render", "shadow", "world", "game", "scene", "crowd", "memory", "assets"};
+        const char* const DefaultGroups[]{"fps", "unit", "render", "shadow", "world", "game", "scene", "crowd", "skinning", "memory", "assets"};
 
         /**
          * @brief 쉼표나 따옴표가 있는 값을 CSV 필드로 감쌉니다.

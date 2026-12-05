@@ -4,7 +4,7 @@
     "SkeletonPath": "Characters/SK_AdultFemale_Regular_Skirt/SK_AdultFemale_Regular_Skirt_Skeleton.masset",
     "BoneCount": 20,
     "Width": 60,
-    "Height": 233,
+    "Height": 243,
     "Clips": [
         {
             "Name": "Idle",
@@ -37,7 +37,7 @@
             "Name": "Jump_Start",
             "AnimationPath": "Characters/SK_AdultFemale_Regular_Skirt/Animations/AdultFemale_Anim_Jump_Start_Anim.masset",
             "StartRow": 168,
-            "FrameCount": 8,
+            "FrameCount": 12,
             "FrameRate": 30.0,
             "Looping": false,
             "NativeSpeed": 0.0
@@ -45,7 +45,7 @@
         {
             "Name": "Jump_Loop",
             "AnimationPath": "Characters/SK_AdultFemale_Regular_Skirt/Animations/AdultFemale_Anim_Jump_Loop_Anim.masset",
-            "StartRow": 176,
+            "StartRow": 180,
             "FrameCount": 24,
             "FrameRate": 30.0,
             "Looping": true,
@@ -54,8 +54,8 @@
         {
             "Name": "Jump_End",
             "AnimationPath": "Characters/SK_AdultFemale_Regular_Skirt/Animations/AdultFemale_Anim_Jump_End_Anim.masset",
-            "StartRow": 200,
-            "FrameCount": 9,
+            "StartRow": 204,
+            "FrameCount": 15,
             "FrameRate": 30.0,
             "Looping": false,
             "NativeSpeed": 0.0
@@ -63,7 +63,7 @@
         {
             "Name": "Fall",
             "AnimationPath": "Characters/SK_AdultFemale_Regular_Skirt/Animations/AdultFemale_Anim_Fall_Anim.masset",
-            "StartRow": 209,
+            "StartRow": 219,
             "FrameCount": 24,
             "FrameRate": 30.0,
             "Looping": true,
