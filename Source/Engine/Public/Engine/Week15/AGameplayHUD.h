@@ -3,6 +3,7 @@
 #include "Core/ReflectionMacros.h"
 #include "CoreUObject/TObjectRef.h"
 #include "Engine/AGameHUD.h"
+#include "Engine/UI/ESlateVisibility.h"
 
 #include "AGameplayHUD.generated.h"
 
@@ -18,6 +19,7 @@ namespace Engine {
 	class UPickupHelpOverlayWidget;
 	class UStageClearSubsystem;
 	class UStageTimerWidget;
+	class UUserWidget;
 	class AStageTimer;
 	enum class EControlsPromptSet : Uint8;
 	enum class EEscapeCommand : Uint8;
@@ -39,6 +41,11 @@ namespace Engine {
 		// 조작법 띠에 필요한 항목(ControlsKey 비트)만 띄운다. H를 누를 때까지 남으며, 이어서 부르면 항목이 더해진다
 		// 이 레벨에서 숨기는 항목은 빠지며, 더해지는 항목이 없으면 아무것도 바꾸지 않는다
 		void ShowControlsHint(Uint32 KeyMask);
+
+		// 컷씬 중에는 지금 있는 위젯을 일시정지 메뉴만 남기고 숨기며 HUD 갱신을 멈춘다. 끄면 숨기기 전 상태로 되돌린다
+		// 켠 뒤에 추가한 위젯은 숨기지 않는다
+		void SetCutsceneMode(bool Active);
+		bool IsCutsceneMode() const;
 
 	private:
 		// 도움말 액터에서 이 레벨에서 숨길 항목을 모으고, 시작부터 조작법을 켜는 액터가 있으면 켜며, 아니면 띠를 내린 채 시작한다
@@ -83,6 +90,14 @@ namespace Engine {
 		void UpdateFastForwardIndicator();
 
 	private:
+		// 컷씬 동안 숨긴 위젯과 숨기기 전의 표시 상태
+		struct FHiddenWidget {
+			CoreUObject::TObjectRef<Engine::UUserWidget> mWidget{};
+			Engine::ESlateVisibility mVisibility{};
+		};
+
+		bool mCutsceneMode{};
+		Core::TArray<FHiddenWidget> mCutsceneHidden{};
 		// 조작법 띠(HUD가 소유)
 		CoreUObject::TObjectRef<Engine::UControlsBarWidget> mControlsBar{};
 		// 화면 위 명령 목록(HUD가 소유)
