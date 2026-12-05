@@ -42,6 +42,12 @@ namespace Engine {
         virtual float GetGroundHeight(float X, float Y, float Z) const = 0;
 
         /**
+         * @brief 질문: 이 위치가 지형(벽·블록) 안인가. 점프·낙하로 공중에 뜬 사람이 벽을 뚫고 지나가지 않게 막을 때 씁니다.
+         * @return 막힌 칸 안이거나, 발이 그 칸 바닥 윗면보다 아래(옆면에 박힘)거나, 맵 밖(둘레 벽)이면 true입니다.
+         */
+        virtual bool IsInsideTerrain(float X, float Y, float Z) const = 0;
+
+        /**
          * @brief 질문 ④: 이 칸의 어느 변이 막혔나.
          * @return CrowdEdge 비트의 조합입니다. 군중은 그쪽으로 가려는 움직임을 지웁니다.
          */

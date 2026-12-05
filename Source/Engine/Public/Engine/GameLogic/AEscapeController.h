@@ -26,7 +26,8 @@ namespace Engine {
 		void EndPlay() override;
 
 		// 현재 폰을 마지막으로 밟은 안전한 칸(없으면 시작 위치)으로 되돌리고 이동 속도를 초기화
-		// 용암처럼 Respawn Z가 올라와 잠긴 칸은 건너뜀. 최근 칸이 모두 잠기면 시작 위치, 시작 위치도 잠기면 가장 높은 안전한 칸으로 되돌림
+		// 용암처럼 Respawn Z가 올라오므로 바닥이 Respawn Z보다 RespawnClearance 이상 높은 칸만 씀.
+		// 최근 칸이 모두 낮으면 시작 위치, 시작 위치도 낮으면 마지막 칸에서 가장 가까운 높은 안전한 칸으로 되돌림
 		bool RespawnPawn();
 
 		float GetRespawnZ() const;
@@ -46,8 +47,12 @@ namespace Engine {
 		FTransform ResolveRespawnTransform();
 		// 칸 중심 위로 HeightAboveFloor 만큼 띄운 부활 위치
 		FTransform MakeRespawnTransform(const Engine::AEscapeGrid& Grid, const Engine::FEscapeCellIndex& Cell, float HeightAboveFloor, float Yaw) const;
-		// 격자 전체에서 가장 높은 안전한 칸. 시작 위치보다 높은 칸이 없으면 시작 위치
-		FTransform ResolveHighestRespawnTransform(const Engine::AEscapeGrid& Grid) const;
+		// 바닥이 Respawn Z보다 충분히 높은 안전한 칸 중 Reference에서 가장 가까운 칸. 그런 칸이 없으면 가장 높은 안전한 칸(없으면 시작 위치)
+		FTransform ResolveNearestRespawnTransform(const Engine::AEscapeGrid& Grid, const FVector& Reference) const;
+		// 바닥 높이가 Respawn Z보다 RespawnClearance 이상 높은지
+		bool IsFloorAboveRespawnZ(float FloorZ) const;
+		// 폰 캡슐 반 높이(바닥에서 캡슐 중심까지). 캡슐이 없으면 0
+		float GetPawnHalfHeight() const;
 		// 폰이 안전한 칸 위에 서 있으면 그 칸을 기록
 		void RecordSafeCell();
 		bool IsSafeCell(const Engine::AEscapeGrid& Grid, const Engine::FEscapeCellIndex& Cell) const;
@@ -57,6 +62,10 @@ namespace Engine {
 		// 폰 위치가 이 높이(m)보다 낮아지면 부활
 		UPROPERTY(Edit, Serialize, Category = "Escape", Getter = GetRespawnZ, Setter = SetRespawnZ)
 		float mRespawnZ{-10.0f};
+
+		// 부활할 칸의 바닥이 Respawn Z보다 이만큼(m) 높아야 함. 용암이 올라오는 동안 부활하자마자 다시 잠기지 않게 함
+		UPROPERTY(Edit, Serialize, Category = "Escape")
+		float mRespawnClearance{1.5f};
 
 		CoreUObject::TObjectRef<Engine::APawn> mSpawnedPawn{};
 		FTransform mSpawnTransform{};

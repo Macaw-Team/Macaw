@@ -119,19 +119,37 @@ namespace Engine {
 				continue;
 			}
 
-			const FTransform Candidate{MakeRespawnTransform(*Grid, Safe.mCell, Safe.mHeightAboveFloor, Safe.mYaw)};
-
-			// Respawn Z는 용암처럼 올라올 수 있다. 그보다 낮은 칸에서 부활하면 곧바로 다시 부활하게 된다
-			if (Candidate.mLocation.z > mRespawnZ) {
-				return Candidate;
+			// Respawn Z는 용암처럼 올라올 수 있다. 캡슐 중심이 아니라 바닥으로 비교해야 발이 잠긴 칸에서 부활하지 않는다
+			if (IsFloorAboveRespawnZ(Grid->GetCellCenter(Safe.mCell).z)) {
+				return MakeRespawnTransform(*Grid, Safe.mCell, Safe.mHeightAboveFloor, Safe.mYaw);
 			}
 		}
 
-		if (mSpawnTransform.mLocation.z > mRespawnZ) {
+		if (IsFloorAboveRespawnZ(mSpawnTransform.mLocation.z - GetPawnHalfHeight())) {
 			return mSpawnTransform;
 		}
 
-		return ResolveHighestRespawnTransform(*Grid);
+		// 최근 칸이 모두 잠겼으면 마지막으로 밟은 칸(없으면 떨어진 곳) 가까이에서 찾음. 가장 높은 칸은 출구일 수 있어 먼저 고르지 않음
+		FVector Reference{mSpawnTransform.mLocation};
+
+		if (!mSafeCells.empty()) {
+			Reference = Grid->GetCellCenter(mSafeCells.back().mCell);
+		} else if (const Engine::APawn* Pawn{GetPawn()}) {
+			Reference = Pawn->GetActorTransform().mLocation;
+		}
+
+		return ResolveNearestRespawnTransform(*Grid, Reference);
+	}
+
+	bool AEscapeController::IsFloorAboveRespawnZ(float FloorZ) const {
+		return FloorZ >= mRespawnZ + std::max(mRespawnClearance, 0.0f);
+	}
+
+	float AEscapeController::GetPawnHalfHeight() const {
+		const Engine::ACharacter* Character{GetCharacter()};
+		const Engine::UCapsuleComponent* Capsule{Character != nullptr ? Character->GetCapsuleComponent() : nullptr};
+
+		return Capsule != nullptr ? Capsule->GetScaledCapsuleHalfHeight().GetBase() : 0.0f;
 	}
 
 	FTransform AEscapeController::MakeRespawnTransform(const Engine::AEscapeGrid& Grid, const Engine::FEscapeCellIndex& Cell, float HeightAboveFloor, float Yaw) const {
@@ -141,13 +159,14 @@ namespace Engine {
 		return FTransform{FVector{Floor.x, Floor.y, Floor.z + HeightAboveFloor + RespawnLift}, FQuat{FRotator{0.0f, Yaw, 0.0f}}, FVector{1.0f, 1.0f, 1.0f}};
 	}
 
-	FTransform AEscapeController::ResolveHighestRespawnTransform(const Engine::AEscapeGrid& Grid) const {
-		const Engine::ACharacter* Character{GetCharacter()};
-		const Engine::UCapsuleComponent* Capsule{Character != nullptr ? Character->GetCapsuleComponent() : nullptr};
-		const float HeightAboveFloor{Capsule != nullptr ? Capsule->GetScaledCapsuleHalfHeight().GetBase() : 0.0f};
+	FTransform AEscapeController::ResolveNearestRespawnTransform(const Engine::AEscapeGrid& Grid, const FVector& Reference) const {
+		const float HeightAboveFloor{GetPawnHalfHeight()};
 		const float Yaw{FRotator{mSpawnTransform.mRotation}.yaw};
 
 		FTransform Highest{mSpawnTransform};
+		FTransform Nearest{};
+		bool FoundNearest{};
+		float NearestDistanceSquared{};
 
 		for (Int32 Z{}; Z < Grid.GetGridDepth(); ++Z) {
 			for (Int32 Y{}; Y < Grid.GetGridHeight(); ++Y) {
@@ -163,11 +182,24 @@ namespace Engine {
 					if (Candidate.mLocation.z > Highest.mLocation.z) {
 						Highest = Candidate;
 					}
+
+					if (!IsFloorAboveRespawnZ(Grid.GetCellCenter(Cell).z)) {
+						continue;
+					}
+
+					const FVector Offset{Candidate.mLocation - Reference};
+					const float DistanceSquared{Offset.x * Offset.x + Offset.y * Offset.y + Offset.z * Offset.z};
+
+					if (!FoundNearest || DistanceSquared < NearestDistanceSquared) {
+						Nearest = Candidate;
+						NearestDistanceSquared = DistanceSquared;
+						FoundNearest = true;
+					}
 				}
 			}
 		}
 
-		return Highest;
+		return FoundNearest ? Nearest : Highest;
 	}
 
 	void AEscapeController::RecordSafeCell() {

@@ -19,6 +19,7 @@
 #include "Engine/GameLogic/UEscapeGridDebugComponent.h"
 #include "Engine/ULevel.h"
 #include "Engine/UWorld.h"
+#include "Engine/Week15/ALava.h"
 
 #include <algorithm>
 #include <cmath>
@@ -256,7 +257,9 @@ namespace Engine {
 
 			for (const auto& Actor : Level->GetActors()) {
 				if (Actor == nullptr || Actor->IsPendingDestroy() || Actor.get() == this || CoreUObject::Cast<Engine::APawn>(Actor.get()) != nullptr
-					|| CoreUObject::Cast<Engine::AEscapeRecruit>(Actor.get()) != nullptr) {
+					|| CoreUObject::Cast<Engine::AEscapeRecruit>(Actor.get()) != nullptr
+					// 용암 표면은 바닥이 아님. 격자 안 높이에 있으면 물결 면이 걸을 수 있는 칸·계단 칸으로 잡혀 떨어진 사람이 그 위에 서거나 공중에 뜸
+					|| CoreUObject::Cast<Engine::ALava>(Actor.get()) != nullptr) {
 					continue;
 				}
 

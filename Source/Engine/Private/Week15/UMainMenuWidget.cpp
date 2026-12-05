@@ -54,8 +54,8 @@ namespace Engine {
 		constexpr Int32 HowToZOrder{1000};
 		constexpr Int32 OptionsZOrder{1000};
 
-		// Start 버튼으로 들어갈 게임 맵(콘텐츠 루트 기준 경로)
-		constexpr const char* GameScenePath{"Maps/FlowTest0.masset"};
+		// Start 버튼으로 들어갈 게임 맵(콘텐츠 루트 기준 경로). 스테이지 목록의 첫 항목인 튜토리얼(컷신이 있는 맵)부터 시작한다
+		constexpr const char* GameScenePath{"Maps/FlowTest0Cutscene.masset"};
 	}
 
 	UMainMenuWidget::UMainMenuWidget() = default;
@@ -240,6 +240,8 @@ namespace Engine {
 
 		// 저장된 진행 상황이 아직 없으므로 메뉴에서는 모든 스테이지를 고를 수 있게 한다
 		Overlay->SetNextLevelIndex(-1);
+		// 메뉴에서 열면 첫 스테이지(튜토리얼)부터 보여 준다
+		Overlay->SetSelectedLevelIndex(0);
 		Overlay->SetCanClose(true);
 
 		Engine::ULevelSelectOverlayWidget* RawOverlay{Overlay.get()};

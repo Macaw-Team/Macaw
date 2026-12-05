@@ -64,6 +64,7 @@ namespace Engine {
         Engine::FCrowdCell FindCell(float X, float Y, float Z) const override;
         bool IsWalkable(float X, float Y, float Z) const override;
         float GetGroundHeight(float X, float Y, float Z) const override;
+        bool IsInsideTerrain(float X, float Y, float Z) const override;
         Uint8 GetBlockedEdges(const Engine::FCrowdCell& Cell) const override;
         Engine::FCrowdCellInfo GetCellInfo(const Engine::FCrowdCell& Cell, Engine::ECrowdHeading Heading) const override;
         Core::TArray<Engine::FCrowdCell> GetSpawnCells() const override;
