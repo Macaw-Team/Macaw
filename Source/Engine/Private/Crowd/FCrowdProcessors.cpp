@@ -490,8 +490,6 @@ namespace Engine {
                 continue;
             }
 
-            // 곡선 반지름 = 걷기 속도 ÷ 회전 속도. 90도로 꺾을 때는 이 반지름만큼 미리 돌기 시작해야
-            // 곡선의 가운데가 꺾는 지점을 지나갑니다. 늦게 돌면 바깥으로 부풀어 가장자리 밖으로 나갑니다.
             // 갇혀 있는 대기 무리: 풀려날 때까지 제자리에 섭니다. 회전·점프도 미룹니다(칸 명령은 이미 받아 두었다가 풀린 뒤 따릅니다).
             if (Agents.mHold[Index] != 0) {
                 Agents.mVelX[Index] = 0.0f;
@@ -499,6 +497,8 @@ namespace Engine {
                 continue;
             }
 
+            // 곡선 반지름 = 걷기 속도 ÷ 회전 속도. 90도로 꺾을 때는 이 반지름만큼 미리 돌기 시작해야
+            // 곡선의 가운데가 꺾는 지점을 지나갑니다. 늦게 돌면 바깥으로 부풀어 가장자리 밖으로 나갑니다.
             const float TurnRate{Agents.mTurnRate[Index]};
             const float TurnRadius{Agents.mWalkSpeed[Index] / TurnRate};
 
@@ -844,6 +844,15 @@ namespace Engine {
                 continue;
             }
 
+            // 갇혀 있는 대기 무리는 풀려날 때까지 아예 움직이지 않습니다. 좁은 우리에 빽빽이 서 있어 서로 밀어내는 힘만으로도
+            // 계속 꿈틀거리며 걸어 다니는 것처럼 보이고, 플레이어에게 밀쳐져 미리 빠져나올 수 있기 때문입니다.
+            if (Agents.mHold[Index] != 0) {
+                Agents.mVelX[Index] = 0.0f;
+                Agents.mVelY[Index] = 0.0f;
+                Agents.mKnockTime[Index] = 0.0f;
+                continue;
+            }
+
             // 앞이 막힌 만큼 감속해서 뒤에서 줄을 서게 하고, 밀려나는 속도를 더합니다.
             // 완전히 멈추지는 않고 조금씩 밀고 들어갑니다(mMinSpeedScale). 그래서 벽 앞에 쌓인 무리에 압력이 생겨 가장자리 사람이 밀려 떨어질 수 있습니다.
             const float Scale{std::max(Agents.mSpeedScale[Index], Context.mSettings.mMinSpeedScale)};
@@ -1044,7 +1053,7 @@ namespace Engine {
             const float Reach{Contact + MovedMargin};
 
             Context.mNeighbors.ForEachInBox(Obstacle.mX - Reach, Obstacle.mY - Reach, Obstacle.mX + Reach, Obstacle.mY + Reach, [&](Uint32 Index) {
-                if (Index >= Agents.Num() || !IsOnGround(Agents, Index) || !IsNearObstacleFloor(Agents, Index, Obstacle)) {
+                if (Index >= Agents.Num() || !IsOnGround(Agents, Index) || !IsNearObstacleFloor(Agents, Index, Obstacle) || Agents.mHold[Index] != 0) {
                     return true;
                 }
 
