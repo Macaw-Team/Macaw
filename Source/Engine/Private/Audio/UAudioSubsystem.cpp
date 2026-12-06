@@ -118,7 +118,7 @@ namespace Engine {
 		});
 	}
 
-	bool UAudioSubsystem::PlaySound2D(const Core::FString& Path, float Volume) {
+	bool UAudioSubsystem::PlaySound2D(const Core::FString& Path, float Volume, float Pitch, float Pan) {
 		if (mImpl == nullptr || !mImpl->mEngineReady) {
 			return false;
 		}
@@ -130,6 +130,8 @@ namespace Engine {
 		}
 
 		ma_sound_set_volume(Sound.get(), std::clamp(Volume, 0.0f, 1.0f));
+		ma_sound_set_pitch(Sound.get(), std::isfinite(Pitch) ? std::clamp(Pitch, 0.1f, 4.0f) : 1.0f);
+		ma_sound_set_pan(Sound.get(), std::isfinite(Pan) ? std::clamp(Pan, -1.0f, 1.0f) : 0.0f);
 
 		if (ma_sound_start(Sound.get()) != MA_SUCCESS) {
 			ma_sound_uninit(Sound.get());

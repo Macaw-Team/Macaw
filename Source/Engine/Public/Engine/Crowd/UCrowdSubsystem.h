@@ -117,6 +117,15 @@ namespace Engine {
         float MeasureWalkingLoudness(const FVector& Location, float Radius) const;
 
         /**
+         * @brief 마지막 군중 Tick에 용암에 빠져 타기 시작한 사람들의 위치입니다(용암 표면, 월드 좌표).
+         * @details 다음 Tick에 비워지므로, 같은 목록을 두 번 읽지 않으려면 GetBurnEventSerial()이 바뀌었을 때만 읽습니다.
+         */
+        const Core::TArray<FVector>& GetRecentBurnLocations() const;
+
+        /** @brief 용암에 빠진 사람이 있었던 군중 Tick마다 1씩 늘어나는 번호입니다. 처음은 0입니다. */
+        Uint32 GetBurnEventSerial() const;
+
+        /**
          * @brief 용암 표면 높이를 넘깁니다. 발이 이보다 낮은 사람은 용암에 빠진 것으로 지웁니다. ALava가 매 프레임 부릅니다.
          * @param[in] Height 용암 표면의 월드 Z입니다. 용암이 사라지면 -무한대를 넘겨 끕니다.
          */
@@ -154,6 +163,7 @@ namespace Engine {
         Uint32 mFallEventSerial{};                                      ///< GetFallEventSerial()이 돌려주는 번호
         Uint32 mBurnEventSerial{};                                      ///< GetBurnEventSerial()이 돌려주는 번호
         Uint32 mNextAgentTag{1};                                        ///< AllocateAgentTag()가 다음에 줄 번호
+        Uint32 mBurnEventSerial{};                                      ///< GetBurnEventSerial()이 돌려주는 번호
     };
 
 }

@@ -26,8 +26,10 @@ namespace Engine {
 		void Tick(float DeltaTime) override;
 
 		// Content 기준 경로의 소리를 한 번 재생한다. Volume은 0~1
+		// Pitch는 재생 속도 배율로, 1이면 원래 음높이다. 높이면 소리가 높고 짧아진다(0.1~4로 잘라 넣는다)
+		// Pan은 좌우 위치로 -1(왼쪽 끝)~1(오른쪽 끝), 0이면 가운데다
 		// 오디오 장치가 없거나 파일을 열지 못하면 false
-		bool PlaySound2D(const Core::FString& Path, float Volume = 1.0f);
+		bool PlaySound2D(const Core::FString& Path, float Volume = 1.0f, float Pitch = 1.0f, float Pan = 0.0f);
 
 		// Content 기준 경로의 소리를 멈출 때까지 반복 재생하고 그 반복 소리의 번호를 돌려준다. Volume은 0~1
 		// 오디오 장치가 없거나 파일을 열지 못하면 0. 월드가 바뀌어도 멈추지 않으므로 쓰는 쪽이 StopLoop로 멈춘다

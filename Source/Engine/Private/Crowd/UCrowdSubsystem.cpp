@@ -235,6 +235,10 @@ namespace Engine {
         return mSimulation->GetStats().mBurned;
     }
 
+    const Core::TArray<FVector>& UCrowdSubsystem::GetRecentBurnLocations() const {
+        return mSimulation->GetStats().mBurnStarts;
+    }
+
     Uint32 UCrowdSubsystem::GetBurnEventSerial() const {
         return mBurnEventSerial;
     }
