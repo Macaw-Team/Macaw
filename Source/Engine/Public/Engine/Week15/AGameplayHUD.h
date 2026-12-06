@@ -20,6 +20,7 @@ namespace Engine {
 	class UFastForwardIndicatorWidget;
 	class UPauseMenuWidget;
 	class UPickupHelpOverlayWidget;
+	class UPlayerLivesWidget;
 	class UStageClearSubsystem;
 	class ULavaGaugeWidget;
 	class UUserWidget;
@@ -183,6 +184,8 @@ namespace Engine {
 		CoreUObject::TObjectRef<Engine::UCommandSelectorWidget> mCommandList{};
 		// 화면 왼쪽 위 구출/추락 카운터(HUD가 소유)
 		CoreUObject::TObjectRef<Engine::UCrowdCounterWidget> mCrowdCounter{};
+		// 구출/추락 카운터 오른쪽 남은 목숨 아이콘(HUD가 소유)
+		CoreUObject::TObjectRef<Engine::UPlayerLivesWidget> mPlayerLives{};
 		// 화면 밖 추락 방향 표시(HUD가 소유)
 		CoreUObject::TObjectRef<Engine::UFallDirectionWidget> mFallDirection{};
 		// 화면 아래 가운데 이번 스테이지 VIP 목록

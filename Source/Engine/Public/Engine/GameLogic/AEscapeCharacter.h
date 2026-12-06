@@ -58,6 +58,10 @@ namespace Engine {
 		void BeginLavaDeath();
 		bool IsLavaDying() const;
 
+		// BeginLavaDeath 의 반대. 목숨이 남아 되살아날 때 부른다. 입력·이동(Falling)·애니메이션 고르기를 다시 켜고 재생 속도를 되돌린다
+		// 위치와 보이기는 부르는 쪽이 정한다. 타 죽는 중이 아니면 아무것도 하지 않는다
+		void EndLavaDeath();
+
 	protected:
 		float ResolveMaxWalkSpeed(bool Crouching, bool SprintPressed) const override;
 

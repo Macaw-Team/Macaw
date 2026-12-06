@@ -25,6 +25,7 @@
 #include "Engine/Week15/UCommandSelectorWidget.h"
 #include "Engine/Week15/UControlsBarWidget.h"
 #include "Engine/Week15/UCrowdCounterWidget.h"
+#include "Engine/Week15/UPlayerLivesWidget.h"
 #include "Engine/Week15/UFastForwardIndicatorWidget.h"
 #include "Engine/Week15/UFastForwardSubsystem.h"
 #include "Engine/Week15/UFallDirectionWidget.h"
@@ -142,6 +143,10 @@ namespace Engine {
 
 		if (Engine::UCrowdCounterWidget* CrowdCounter{CreateAndAddWidget<Engine::UCrowdCounterWidget>()}) {
 			mCrowdCounter = CoreUObject::MakeObjectRef(CrowdCounter);
+		}
+
+		if (Engine::UPlayerLivesWidget* PlayerLives{CreateAndAddWidget<Engine::UPlayerLivesWidget>()}) {
+			mPlayerLives = CoreUObject::MakeObjectRef(PlayerLives);
 		}
 
 		if (Engine::UFallDirectionWidget* FallDirection{CreateAndAddWidget<Engine::UFallDirectionWidget>(FallDirectionZOrder)}) {
@@ -737,6 +742,10 @@ namespace Engine {
 
 		if (CrowdCounter != nullptr) {
 			CrowdCounter->SetShouldShow(ShouldShow);
+		}
+
+		if (Engine::UPlayerLivesWidget* PlayerLives{mPlayerLives.Get()}) {
+			PlayerLives->SetShouldShow(ShouldShow);
 		}
 
 		if (FallDirection != nullptr) {

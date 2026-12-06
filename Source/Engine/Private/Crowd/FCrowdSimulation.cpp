@@ -136,6 +136,7 @@ namespace Engine {
         mTrails.Forget();
         mOrbit.Clear();
         mAscend.Clear();
+        mColumns.clear();
         mShowcase = false;
         mShowcasePending = 0;
         mShowcaseRate = 0.0f;
@@ -228,6 +229,8 @@ namespace Engine {
                 mOrbit.Add(Arrival, mSettings);
             } else if (mSettings.mAscendEnabled) {
                 mAscend.Add(Arrival);
+                // 출구 위로 빛줄기를 내립니다(출구마다 하나). 사라지는 높이보다 조금 더 높게 잡습니다
+                AddLightColumn(Arrival.mExitCenter, std::max(mSettings.mAscendVanishHeight, 1.0f) + 10.0f, mSettings.mAscendColumnRadius);
             }
         }
 
@@ -302,7 +305,23 @@ namespace Engine {
         SyncTrails(World, DeltaTime);
     }
 
+    void FCrowdSimulation::AddLightColumn(const FVector& Base, float Height, float Radius) {
+        for (const Engine::FCrowdLightColumn& Column : mColumns) {
+            const float DX{Column.mBase.x - Base.x};
+            const float DY{Column.mBase.y - Base.y};
+
+            if (DX * DX + DY * DY < 1.5f * 1.5f) {
+                return;
+            }
+        }
+
+        mColumns.push_back(Engine::FCrowdLightColumn{Base, std::max(Height, 1.0f), std::max(Radius, 0.1f)});
+    }
+
     void FCrowdSimulation::SyncTrails(Engine::UWorld& World, float DeltaTime) {
+        // 빛줄기는 꼬리 상한과 상관없이 뿌립니다.
+        mTrails.SyncColumns(World, mColumns, mSettings, DeltaTime);
+
         const Uint32 Limit{mSettings.mAscendTrailMax};
 
         if (Limit == 0) {

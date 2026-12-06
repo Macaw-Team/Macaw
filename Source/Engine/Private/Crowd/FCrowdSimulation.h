@@ -162,6 +162,15 @@ namespace Engine {
          */
         bool GetOrbitFocus(FVector& OutCenter, float& OutWidth, float& OutHeight, bool& OutLogo) const;
 
+        /**
+         * @brief 하늘에서 내려오는 빛줄기(빛 안개 + 떠오르는 금빛 알갱이)를 하나 둡니다. 지울 때까지(Reset/Stop) 계속 뿌립니다.
+         * @details 가로로 1.5 m 안에 이미 빛줄기가 있으면 새로 만들지 않습니다. 출구에서 사람이 솟을 때 자동으로 부르고, 천국 연출도 부릅니다.
+         * @param[in] Base 빛줄기 바닥 가운데(월드)입니다.
+         * @param[in] Height 빛줄기 높이(m)입니다.
+         * @param[in] Radius 빛줄기 반지름(m)입니다.
+         */
+        void AddLightColumn(const FVector& Base, float Height, float Radius);
+
         /** @brief 조정 변수입니다. 돌고 있는 중에도 바꿀 수 있습니다. */
         Engine::FCrowdSettings& GetSettings();
 
@@ -204,6 +213,7 @@ namespace Engine {
         Engine::FCrowdOrbit mOrbit{};                                          ///< 출구에 도착한 사람들로 이루어진 인간 구 (mOrbitEnabled일 때만 참)
         Engine::FCrowdAscend mAscend{};                                        ///< 출구에 도착해 하늘로 솟는 사람들 (mAscendEnabled일 때만 참)
         Engine::FCrowdTrailEffects mTrails{};                                  ///< 솟는·날아가는 사람 뒤의 빛 꼬리
+        Core::TArray<Engine::FCrowdLightColumn> mColumns{};                    ///< 하늘에서 내려오는 빛줄기들
         bool mShowcase{};                                                      ///< 걷는 군중 없이 구·로고만 보여 주는 연출 중이면 true
         Uint32 mShowcasePending{};                                             ///< 아직 내보내지 않은 연출 인원
         float mShowcaseRate{};                                                 ///< 연출 인원을 내보내는 빠르기(명/초)

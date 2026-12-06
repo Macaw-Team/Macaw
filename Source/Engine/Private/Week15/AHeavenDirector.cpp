@@ -172,7 +172,7 @@ namespace Engine {
 			GameInstance->RemoveSessionValue(Engine::UHeavenTransitionSubsystem::RescuedSessionKey);
 		}
 
-		// 군중: 걷는 사람 없이 로고만. 무작위 순서로 채우고, 날아가는 동안 빛나며 꼬리를 남긴다
+		// 군중: 걷는 사람 없이 로고만. 무작위 순서로 채우고, 날아가는 동안 빛 꼬리를 남긴다(몸은 사람으로 보이게 살짝만 빛난다)
 		if (Engine::UCrowdSubsystem* Crowd{World->GetSubsystem<Engine::UCrowdSubsystem>()}) {
 			Engine::FCrowdSettings& Settings{Crowd->GetSettings()};
 
@@ -186,7 +186,10 @@ namespace Engine {
 			Settings.mLogoYawDegrees = mLogoYawDegrees;
 			Settings.mOrbitLift = mLogoLift;
 			Settings.mOrbitFollowSpeed = mFlightFollowSpeed;
-			Settings.mOrbitFlightGlow = 1.0f;
+			Settings.mOrbitFlightGlow = mFlyerGlow;
+			Settings.mOrbitArriveBlendDistance = mFlyerArriveDistance;
+			Settings.mAscendColumnHaze = mLightColumnHaze;
+			Settings.mAscendColumnMotes = mLightColumnMotes;
 			Settings.mOrbitFlightTrail = true;
 			Settings.mOrbitMaxMembers = std::max(Settings.mOrbitMaxMembers, Rescued);
 			Settings.mShowcaseEnabled = true;
@@ -195,6 +198,12 @@ namespace Engine {
 				const FVector Normal{GetLogoNormal()};
 				const FVector From{mAnchor.x + Normal.x * mFlyerForward, mAnchor.y + Normal.y * mFlyerForward, mAnchor.z - mFlyerDepth};
 				Crowd->QueueShowcaseFlyers(Rescued, From, mFlyerRadius, mFillSeconds);
+
+				// 승천 빛줄기: 사람들이 나타나는 구름 아래부터 광장 높이까지 빛이 내려온다. 로고 앞은 가리지 않게 광장 위 6 m에서 끊는다
+				if (mLightColumnHaze > 0 || mLightColumnMotes > 0) {
+					const FVector Base{From.x, From.y, From.z - 10.0f};
+					Crowd->AddLightColumn(Base, mAnchor.z + 6.0f - Base.z, mLightColumnRadius);
+				}
 			}
 		}
 

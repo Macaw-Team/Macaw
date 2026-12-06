@@ -428,6 +428,11 @@ namespace Engine {
         UPROPERTY(Edit, Serialize, Category = "Crowd Orbit")
         bool mOrbitFlightTrail{false};
 
+        // 0보다 크면 날아가는 동안은 원래 크기로 똑바로 서서(Idle 클립) 오고, 자리까지 이 거리(m) 안에 들어와서야 로고 자세·크기로 바뀝니다.
+        // 0이면 예전처럼 들어온 뒤 OrbitTurnTime 동안 바로 바뀝니다(멀리서 작은 점처럼 보임)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Orbit")
+        float mOrbitArriveBlendDistance{0.0f};
+
         // 켜면 출구에 도착한 사람이 그 자리에서 흰빛으로 밝아지며 하늘로 솟아올라 사라집니다(인간 구를 켜면 구가 먼저입니다). 도착 수는 그대로 셉니다
         UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
         bool mAscendEnabled{false};
@@ -442,41 +447,61 @@ namespace Engine {
 
         // 튀어오르는 처음 속도(m/s)
         UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
-        float mAscendStartSpeed{4.0f};
+        float mAscendStartSpeed{1.2f};
 
         // 솟는 가속도(m/s²). 클수록 빠르게 빠집니다
         UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
-        float mAscendAcceleration{22.0f};
+        float mAscendAcceleration{2.5f};
 
         // 가장 빠른 상승 속도(m/s)
         UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
-        float mAscendMaxSpeed{45.0f};
+        float mAscendMaxSpeed{8.0f};
 
         // 출구 바닥보다 이만큼 올라가면 사라집니다(m)
         UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
-        float mAscendVanishHeight{70.0f};
+        float mAscendVanishHeight{45.0f};
 
-        // 솟는 사람의 흰빛 세기(0 = 끔, 1 = 가장 밝음)
+        // 솟는 사람의 흰빛 세기(0 = 끔, 1 = 가장 밝음). 크면 사람 대신 빛 덩어리로 보입니다
         UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
-        float mAscendGlow{1.0f};
+        float mAscendGlow{0.2f};
 
         // 도착한 순간부터 가장 밝아질 때까지 걸리는 시간(초)
         UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
-        float mAscendGlowTime{0.4f};
+        float mAscendGlowTime{1.0f};
 
         // 빛 꼬리를 동시에 다는 최대 인원. 나머지는 몸만 빛납니다. 0이면 꼬리 없음
         UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
-        Uint32 mAscendTrailMax{300};
+        Uint32 mAscendTrailMax{150};
 
         // 꼬리 파티클을 한 사람에게 뿌리는 간격(초)
         UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
-        float mAscendTrailInterval{0.04f};
+        float mAscendTrailInterval{0.08f};
 
         // 한 번에 뿌리는 꼬리 파티클 수
         UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
         Uint32 mAscendTrailBurst{1};
 
-        // 꼬리 파티클 에셋(에미터 0 하나, 스스로 뿜지 않음). 모양은 에셋에서 고칩니다
+        // 켜면 솟는 사람을 Idle 클립(똑바로 선 채 들려 올라감)으로 그립니다. 끄면 Fall 클립(팔다리를 휘저음)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
+        bool mAscendIdlePose{true};
+
+        // 사람이 솟는 출구 위에 내려오는 빛줄기(옅은 빛 안개 + 떠오르는 금빛 알갱이). 0이면 끔. 한 번에 뿌리는 빛 안개 수
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
+        Uint32 mAscendColumnHaze{3};
+
+        // 빛줄기에서 한 번에 뿌리는 금빛 알갱이 수
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
+        Uint32 mAscendColumnMotes{8};
+
+        // 빛줄기를 뿌리는 간격(초)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
+        float mAscendColumnInterval{0.12f};
+
+        // 빛줄기 반지름(m). 출구 가운데 둘레에 뿌립니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
+        float mAscendColumnRadius{3.0f};
+
+        // 꼬리 파티클 에셋(에미터 0 꼬리, 1 금빛 알갱이, 2 빛 안개, 스스로 뿜지 않음). 모양은 에셋에서 고칩니다
         UPROPERTY(Edit, Serialize, Category = "Crowd Ascend", Meta = (AssetType = "ParticleSystem", EmptyLabel = "None"))
         Core::FString mAscendTrailTemplate{"Particles/Heaven/P_AscendTrail.masset"};
 
@@ -503,6 +528,31 @@ namespace Engine {
         // 배속 중 한 프레임에 군중을 나눠 돌리는 최대 횟수(한 번 = 최대 0.05초). 클수록 정확하지만 프레임이 무거워집니다
         UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
         Uint32 mHeavenFinishMaxSubsteps{30};
+
+        // 켜면 흰 화면 전에 카메라가 맵(지옥)을 내려다보다가 하늘로 고개를 듭니다. 구원받아 올라간다는 걸 보여 줍니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
+        bool mHeavenLookEnabled{true};
+
+        // 맵을 내려다보는 시간(초)과 그때 고개 숙인 각도(도, 음수 = 아래)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
+        float mHeavenLookDownSeconds{2.5f};
+
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
+        float mHeavenLookDownPitch{-50.0f};
+
+        // 하늘로 고개를 드는 시간(초)과 마지막 각도(도, 양수 = 위). 흰 화면은 고개를 다 든 뒤 덮입니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
+        float mHeavenLookUpSeconds{3.5f};
+
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
+        float mHeavenLookUpPitch{70.0f};
+
+        // 내려다보는 동안 뒤로 물러나며 올라가는 높이(m)와, 고개를 들며 함께 솟는 높이(m)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
+        float mHeavenLookPullBack{15.0f};
+
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
+        float mHeavenLookRise{30.0f};
     };
 
 }

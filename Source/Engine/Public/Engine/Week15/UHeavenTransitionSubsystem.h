@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Core/ReflectionMacros.h"
+#include "Core/Math/FVector.h"
 #include "Core/Types.h"
 #include "CoreUObject/TObjectRef.h"
 #include "Engine/Subsystem/UWorldSubsystem.h"
@@ -9,6 +10,7 @@
 
 namespace Engine {
 
+	class ACameraActor;
 	class UHeavenFadeWidget;
 	class UWorld;
 
@@ -49,6 +51,8 @@ namespace Engine {
 			Idle,
 			// 클리어 뒤 맵을 보여 주는 중
 			Showing,
+			// 카메라가 맵(지옥)을 내려다보다가 하늘로 고개를 드는 중
+			Looking,
 			// 흰 화면으로 덮는 중
 			Fading,
 			// 흰 화면 뒤에서 남은 게임을 배속으로 끝내는 중
@@ -60,6 +64,10 @@ namespace Engine {
 		// 흰 덮개 위젯을 HUD에 띄운다. HUD가 없으면 덮개 없이 진행한다
 		void ShowFade();
 		void SetFadeAmount(float Amount);
+		// 지금 화면 그대로의 자리에 연출 카메라를 세운다. 실패하면 false(고개 들기 없이 바로 흰 화면)
+		bool StartLookCamera();
+		// 고개 들기 카메라를 단계 시간에 맞춰 옮긴다. Time = 고개 들기를 시작한 뒤 흐른 실제 시간(초)
+		void UpdateLookCamera(float Time);
 		// 남은 게임이 끝났는지 여부
 		bool IsFinished() const;
 		// 구출 인원을 남기고 천국으로 넘어간다
@@ -74,6 +82,20 @@ namespace Engine {
 		float mFinishScale{30.0f};
 		float mFinishMaxSeconds{8.0f};
 		Uint32 mFinishMaxSubsteps{30};
+		// 고개 들기 설정(시작할 때 군중 설정에서 읽음)
+		bool mLookEnabled{true};
+		float mLookDownSeconds{2.5f};
+		float mLookDownPitch{-50.0f};
+		float mLookUpSeconds{3.5f};
+		float mLookUpPitch{70.0f};
+		float mLookPullBack{15.0f};
+		float mLookRise{30.0f};
+		// 고개 들기 카메라와 시작 자세
+		CoreUObject::TObjectRef<Engine::ACameraActor> mLookCamera{};
+		FVector mLookStart{};
+		float mLookStartPitch{};
+		float mLookYaw{};
+		float mLookTime{};
 		// HUD가 소유하는 흰 덮개
 		CoreUObject::TObjectRef<Engine::UHeavenFadeWidget> mFade{};
 	};
