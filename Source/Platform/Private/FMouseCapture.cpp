@@ -126,6 +126,10 @@ bool FMouseCapture::IsCaptured() const {
     return mCaptured && (mShowCursor || GetCapture() == mWindow);
 }
 
+bool FMouseCapture::IsHolding() const {
+    return mCaptured;
+}
+
 void FMouseCapture::ReadInput(LPARAM Handle, Core::FInput& Input) {
     if (!IsCaptured() || !Input.IsFocused()) {
         return;

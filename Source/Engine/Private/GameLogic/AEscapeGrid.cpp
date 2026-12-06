@@ -33,6 +33,9 @@ namespace Engine {
 		// 크기가 0 이면 파티클 행렬의 역행렬이 없어 그려지지 않으므로 등장 연출은 아주 작은 크기에서 시작
 		constexpr float MinArrowScale{0.01f};
 
+		// 명령을 지울 때 가라앉으며 작아지는 연출 시간(초)
+		constexpr float ArrowRemoveDuration{0.25f};
+
 		// 지형 높이와 층 경계를 비교할 때의 여유(m)
 		constexpr float LayerTolerance{0.1f};
 
@@ -196,6 +199,24 @@ namespace Engine {
 		Engine::AActor::Tick(DeltaTime);
 
 		for (Engine::FEscapeArrowSlot& Slot : mArrowSlots) {
+			if (Slot.mRemoving) {
+				Slot.mRemoveElapsed += DeltaTime;
+
+				if (Slot.mRemoveElapsed >= ArrowRemoveDuration) {
+					Slot.mRemoving = false;
+
+					if (Engine::UParticleSystemComponent* Component{Slot.mComponent.Get()}) {
+						Component->DeactivateSystem();
+						Component->ResetParticles();
+						Component->SetHiddenInGame(true);
+					}
+				} else {
+					ApplyArrowSlotTransform(Slot);
+				}
+
+				continue;
+			}
+
 			if (!Slot.mInUse || Slot.mAppearElapsed >= mArrowAppearDuration) {
 				continue;
 			}
@@ -592,7 +613,7 @@ namespace Engine {
 		Cell.mCommand = Engine::EEscapeCommand::None;
 		Cell.mDirection = Engine::EEscapeDirection::None;
 		--mCommandCount;
-		ReleaseArrowSlot(Cell.mArrowSlot);
+		ReleaseArrowSlot(Cell.mArrowSlot, true);
 		Cell.mArrowSlot = -1;
 
 		NotifyCellInfoChanged(Index);
@@ -1086,7 +1107,7 @@ namespace Engine {
 		for (Index_t Candidate{}; Candidate < mArrowSlots.size(); ++Candidate) {
 			const Engine::FEscapeArrowSlot& Slot{mArrowSlots[Candidate]};
 
-			if (!Slot.mInUse && Slot.mComponent.IsValid()) {
+			if (!Slot.mInUse && !Slot.mRemoving && Slot.mComponent.IsValid()) {
 				Index = static_cast<Int32>(Candidate);
 				break;
 			}
@@ -1130,7 +1151,7 @@ namespace Engine {
 		return Index;
 	}
 
-	void AEscapeGrid::ReleaseArrowSlot(Int32 Index) {
+	void AEscapeGrid::ReleaseArrowSlot(Int32 Index, bool Animate) {
 		if (!IsValidArrowSlot(Index)) {
 			return;
 		}
@@ -1138,6 +1159,20 @@ namespace Engine {
 		Engine::FEscapeArrowSlot& Slot{mArrowSlots[static_cast<Index_t>(Index)]};
 		Slot.mInUse = false;
 		Slot.mCommand = Engine::EEscapeCommand::None;
+
+		// 방향은 가라앉는 동안 그대로 보이도록 연출일 때는 남겨 둠
+		if (Animate && Slot.mComponent.IsValid()) {
+			// 등장이 다 끝나기 전에 지워도 지금 모습에서 이어서 작아지게 시작 진행도를 잡음
+			const float Linear{mArrowAppearDuration > 0.0f ? std::clamp(Slot.mAppearElapsed / mArrowAppearDuration, 0.0f, 1.0f) : 1.0f};
+			const float Inverse{1.0f - Linear};
+
+			Slot.mRemoving = true;
+			Slot.mRemoveElapsed = 0.0f;
+			Slot.mRemoveStartProgress = 1.0f - Inverse * Inverse * Inverse;
+
+			return;
+		}
+
 		Slot.mDirection = Engine::EEscapeDirection::None;
 
 		if (Engine::UParticleSystemComponent* Component{Slot.mComponent.Get()}) {
@@ -1202,10 +1237,18 @@ namespace Engine {
 			return;
 		}
 
-		// 등장 진행도. 빠르게 올라오다 끝에서 부드럽게 멈추도록 ease-out 적용
-		const float Linear{mArrowAppearDuration > 0.0f ? std::clamp(Slot.mAppearElapsed / mArrowAppearDuration, 0.0f, 1.0f) : 1.0f};
-		const float Inverse{1.0f - Linear};
-		const float Progress{1.0f - Inverse * Inverse * Inverse};
+		float Progress{};
+
+		if (Slot.mRemoving) {
+			// 사라지는 진행도. 등장(ease-out)을 거꾸로 돌린 ease-in 으로 처음엔 천천히 가라앉다 빠르게 작아짐
+			const float Linear{std::clamp(Slot.mRemoveElapsed / ArrowRemoveDuration, 0.0f, 1.0f)};
+			Progress = Slot.mRemoveStartProgress * (1.0f - Linear * Linear * Linear);
+		} else {
+			// 등장 진행도. 빠르게 올라오다 끝에서 부드럽게 멈추도록 ease-out 적용
+			const float Linear{mArrowAppearDuration > 0.0f ? std::clamp(Slot.mAppearElapsed / mArrowAppearDuration, 0.0f, 1.0f) : 1.0f};
+			const float Inverse{1.0f - Linear};
+			Progress = 1.0f - Inverse * Inverse * Inverse;
+		}
 
 		const float Scale{std::max(Progress, MinArrowScale)};
 		const FVector Location{Slot.mFloorCenter + FVector{0.0f, 0.0f, mArrowHeightOffset * Progress}};

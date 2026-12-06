@@ -385,6 +385,11 @@ namespace Core {
         void ReleaseMouse();
 
         /**
+         * @brief 버튼 상태는 두고 이번 프레임의 마우스 이동량과 위치 차이 누적을 초기화합니다.
+         */
+        void ResetMouseMotion();
+
+        /**
          * @brief 게임 입력을 전환하고 전환 당시 눌린 키가 해제될 때까지 게임 전달을 막습니다.
          * @param[in] Enabled 해당 입력 경로 또는 스냅의 활성 여부입니다.
          */

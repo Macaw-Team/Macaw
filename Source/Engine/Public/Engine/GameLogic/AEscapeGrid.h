@@ -123,6 +123,12 @@ namespace Engine {
 
 		// 바닥에서 커지며 떠오르는 등장 연출 진행 시간(초)
 		float mAppearElapsed{};
+
+		// 지워지는 중(칸에서는 이미 떨어졌고 가라앉으며 작아지는 연출이 끝나면 빈 슬롯이 됨)
+		bool mRemoving{};
+		// 사라지는 연출 진행 시간(초)과 시작할 때의 등장 진행도(0~1)
+		float mRemoveElapsed{};
+		float mRemoveStartProgress{1.0f};
 	};
 
 	// 맵의 격자 설정을 들고, 게임 시작 시 지형을 읽어 칸 배열을 만들고, 플레이어가 놓은 명령과 화살표 파티클(컴포넌트 풀)을 관리
@@ -248,8 +254,8 @@ namespace Engine {
 
 		// 빈 슬롯을 켜서 칸에 화살표를 띄움. 빈 슬롯이 없으면 컴포넌트를 하나 추가. 실패하면 -1
 		Int32 AcquireArrowSlot(const Engine::FEscapeCellIndex& Cell, Engine::EEscapeCommand Command, Engine::EEscapeDirection Direction);
-		// 파티클을 지우고 숨겨 빈 슬롯으로 되돌림
-		void ReleaseArrowSlot(Int32 Slot);
+		// 파티클을 지우고 숨겨 빈 슬롯으로 되돌림. Animate 면 등장의 거꾸로(가라앉으며 작아짐)를 보여 준 뒤 되돌림
+		void ReleaseArrowSlot(Int32 Slot, bool Animate = false);
 		void SetArrowSlotDirection(Int32 Slot, Engine::EEscapeDirection Direction);
 		// 명령 종류가 바뀌면 그 종류의 파티클로 바꿔 다시 재생. 등장 연출 진행은 유지
 		void SetArrowSlotCommand(Int32 Slot, Engine::EEscapeCommand Command);
