@@ -5,6 +5,7 @@
 #include "Core/Math/FVector.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "CoreUObject/Reflection/NewObject.h"
+#include "Engine/Component/UBillboardTextComponent.h"
 #include "Engine/Component/USceneComponent.h"
 #include "Engine/Component/UStaticMeshComponent.h"
 #include "Engine/Crowd/ACrowdSpawner.h"
@@ -15,6 +16,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string>
 #include <utility>
 
 namespace Engine {
@@ -56,6 +58,13 @@ namespace Engine {
 			return 1.0f + PressOvershoot * (1.0f - Ease);
 		}
 		constexpr float SnapTolerance{0.001f};
+
+		// 필요 인원 눈금: 판 테두리(버튼 바깥) 둘레에 놓는 막대
+		constexpr Int32 MaxSegments{24};
+		constexpr float SegmentHeight{0.08f};
+		// 판 윗면에서 살짝 띄움. 같은 높이 면이 겹쳐 깜빡이는(z-fighting) 것을 막음
+		constexpr float SegmentLift{0.02f};
+		constexpr float SegmentFill{0.72f};
 	}
 
 	AEscapeSwitch::AEscapeSwitch() = default;
@@ -117,6 +126,7 @@ namespace Engine {
 		SnapToGrid();
 		ApplyButtonHeight();
 		ApplyMaterials();
+		BuildCountIndicator();
 	}
 
 	void AEscapeSwitch::Tick(float DeltaTime) {
@@ -147,7 +157,10 @@ namespace Engine {
 			return;
 		}
 
-		if (CountCrowdOnSwitch() >= static_cast<Uint32>(std::max(mRequiredCount, 1))) {
+		const Uint32 Count{CountCrowdOnSwitch()};
+		UpdateCountIndicator(Count);
+
+		if (Count >= static_cast<Uint32>(std::max(mRequiredCount, 1))) {
 			Press();
 		}
 	}
@@ -166,6 +179,7 @@ namespace Engine {
 		mPressed = true;
 		mPressElapsed = 0.0f;
 		ApplyButtonHeight();
+		UpdateCountIndicator(static_cast<Uint32>(std::max(mRequiredCount, 1)));
 		Engine::PlayWeek15Sound(GetWorld(), Engine::Week15Sound::SwitchPress, 0.8f);
 		UE_LOG(LogTemp, Log, "EscapeSwitch: {} pressed.", GetName());
 		ReleaseWaitingSpawners();
@@ -427,6 +441,116 @@ namespace Engine {
 		FTransform Transform{Button->GetTransform()};
 		Transform.mLocation = GetActorLocation() + FVector{0.0f, 0.0f, Lift};
 		Button->SetTransform(Transform);
+	}
+
+	void AEscapeSwitch::BuildCountIndicator() {
+		mShownCount = -1;
+
+		if (!mShowCountIndicator) {
+			return;
+		}
+
+		const FVector Center{GetActorLocation()};
+
+		// 맵마다 판·버튼 크기를 바꿔 둘 수 있으므로(칸 6 m 맵은 5.4 m 판) 실제 컴포넌트 크기로 테두리 자리를 잡음
+		const Engine::UStaticMeshComponent* FrameMesh{GetFrame()};
+		const Engine::UStaticMeshComponent* ButtonMesh{GetButton()};
+		const float FrameHalf{FrameMesh != nullptr ? FrameMesh->GetTransform().mScale.x * 0.5f : FrameSize * 0.5f};
+		const float ButtonHalf{ButtonMesh != nullptr ? ButtonMesh->GetTransform().mScale.x * 0.5f : ButtonSize * 0.5f};
+		const float FrameTop{FrameMesh != nullptr ? FrameMesh->GetTransform().mLocation.z + FrameMesh->GetTransform().mScale.z * 0.5f - Center.z : FrameThickness};
+		const float SegmentRing{(FrameHalf + ButtonHalf) * 0.5f};
+		const float SegmentWidth{std::max((FrameHalf - ButtonHalf) * 0.6f, 0.05f)};
+
+		// 이미 만들었으면(같은 월드에서 다시 BeginPlay) 그대로 씀
+		if (mSegments.empty()) {
+			const Int32 Count{std::clamp(mRequiredCount, 1, MaxSegments)};
+			const float Perimeter{SegmentRing * 8.0f};
+			const float Step{Perimeter / static_cast<float>(Count)};
+			const float Length{std::min(Step * SegmentFill, SegmentRing * 2.0f)};
+
+			for (Int32 Index{}; Index < Count; ++Index) {
+				auto Segment{CoreUObject::NewObject<Engine::UStaticMeshComponent>()};
+				Segment->SetName(("CountSegment_" + std::to_string(Index)).c_str());
+				Segment->SetPrimitiveType(Engine::EPrimitiveType::Cube);
+				Segment->SetCollisionEnabled(false);
+				Segment->SetCastShadow(false);
+				Segment->SetMaterialPath(mIndicatorDimMaterialPath);
+
+				// 북서쪽 모서리에서 시계 방향으로 둘레를 따라 놓음(북 → 동 → 남 → 서)
+				const float Along{(static_cast<float>(Index) + 0.5f) * Step};
+				const Int32 Edge{std::min(static_cast<Int32>(Along / (SegmentRing * 2.0f)), 3)};
+				const float U{Along - static_cast<float>(Edge) * SegmentRing * 2.0f - SegmentRing};
+				FVector Offset{};
+				FVector Scale{};
+
+				switch (Edge) {
+					case 0: Offset = {U, SegmentRing, 0.0f}; Scale = {Length, SegmentWidth, SegmentHeight}; break;
+					case 1: Offset = {SegmentRing, -U, 0.0f}; Scale = {SegmentWidth, Length, SegmentHeight}; break;
+					case 2: Offset = {-U, -SegmentRing, 0.0f}; Scale = {Length, SegmentWidth, SegmentHeight}; break;
+					default: Offset = {-SegmentRing, U, 0.0f}; Scale = {SegmentWidth, Length, SegmentHeight}; break;
+				}
+
+				Offset.z = FrameTop + SegmentLift + SegmentHeight * 0.5f;
+				Segment->SetTransform(FTransform{Center + Offset, FQuat{}, Scale});
+				Engine::UStaticMeshComponent* SegmentPtr{Segment.get()};
+
+				if (AddComponent(std::move(Segment))) {
+					mSegments.push_back(SegmentPtr);
+				}
+			}
+		}
+
+		if (mCountLabel == nullptr && mCountLabelHeight > 0.0f) {
+			auto Label{CoreUObject::NewObject<Engine::UBillboardTextComponent>()};
+			Label->SetName("CountLabel");
+			Label->SetTextSize(std::max(mCountLabelSize, 0.1f));
+			Label->SetTextColor({1.0f, 1.0f, 1.0f, 1.0f});
+			// 벽·메시에 가려지면 안 보이게 깊이 비교(끄면 늘 보임)
+			Label->SetDepthTest(mCountLabelDepthTest);
+			Label->SetTransform(FTransform{Center + FVector{0.0f, 0.0f, mCountLabelHeight}, FQuat{}, FVector{1.0f, 1.0f, 1.0f}});
+			Engine::UBillboardTextComponent* LabelPtr{Label.get()};
+
+			if (AddComponent(std::move(Label))) {
+				mCountLabel = LabelPtr;
+			}
+		}
+
+		UpdateCountIndicator(0);
+	}
+
+	void AEscapeSwitch::UpdateCountIndicator(Uint32 Count) {
+		if (!mShowCountIndicator) {
+			return;
+		}
+
+		const Int32 Required{std::max(mRequiredCount, 1)};
+		const Int32 Shown{std::min(static_cast<Int32>(std::min<Uint32>(Count, 1000000u)), Required)};
+
+		if (Shown == mShownCount) {
+			return;
+		}
+
+		mShownCount = Shown;
+
+		// 눈금 하나 = 필요 인원 / 눈금 수. 다 차야 마지막 눈금이 켜짐
+		const Int32 SegmentCount{static_cast<Int32>(mSegments.size())};
+		const Int32 Lit{SegmentCount > 0 ? Shown * SegmentCount / Required : 0};
+
+		for (Int32 Index{}; Index < SegmentCount; ++Index) {
+			Engine::UStaticMeshComponent* Segment{mSegments[static_cast<std::size_t>(Index)]};
+			const Core::FString& Path{Index < Lit ? mIndicatorLitMaterialPath : mIndicatorDimMaterialPath};
+
+			if (Segment != nullptr && Segment->GetMaterialPath() != Path) {
+				Segment->SetMaterialPath(Path);
+			}
+		}
+
+		if (mCountLabel != nullptr) {
+			mCountLabel->SetText(std::to_string(Shown) + "/" + std::to_string(Required));
+			// 아무도 없으면 흰색, 모이는 중이면 노랑, 다 차면(눌림) 초록
+			const FVector4 Color{Shown >= Required ? FVector4{0.4f, 1.0f, 0.45f, 1.0f} : Shown > 0 ? FVector4{1.0f, 0.85f, 0.25f, 1.0f} : FVector4{1.0f, 1.0f, 1.0f, 1.0f}};
+			mCountLabel->SetTextColor(Color);
+		}
 	}
 
 	void AEscapeSwitch::ApplyMaterials() {
