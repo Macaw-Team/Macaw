@@ -15,7 +15,9 @@ namespace Engine {
 	class UAmbientLightComponent;
 	class UDirectionalLightComponent;
 	class UHeavenFadeWidget;
+	class UHeavenRescuedWidget;
 	class UHeightFogComponent;
+	class UPrimitiveComponent;
 	class UWorld;
 	enum class EPlayerInputMode : Uint8;
 
@@ -27,7 +29,7 @@ namespace Engine {
 	// 로고 아래 팀원 이름이 엔딩 크레딧이다. Esc 일시정지 메뉴로만 나간다
 	// Start On Stage Clear를 켜면 스테이지 맵 위에 띄운 천국이다: 이름이 Stage Scene Prefix로 시작하는 액터를 플레이 중 숨겨 두고,
 	// 클리어 뒤 UHeavenTransitionSubsystem이 드러내고(RevealScene) 구출 인원으로 시작한다(StartFromStage). 흰 화면과 맵 이동이 없다
-	// 그 사이 플레이어가 그 자리에서 하늘로 떠오르고(StartStageAscend) 카메라가 따라 올라 천국 카메라로 이어진다
+	// 그 사이 카메라가 이어지는 두 장면으로 천국까지 간다(StartStageFinale): 대각선 위에서 출구의 승천을 내려다봄 → 그대로 솟으며 하늘로 고개를 들어 천국
 	UCLASS()
 	class AHeavenDirector final : public Engine::AActor {
 		GENERATED_BODY()
@@ -50,12 +52,12 @@ namespace Engine {
 		void StartFromStage(Uint32 Rescued);
 		// 천국 카메라가 처음 서는 높이(월드 Z). 승천을 따라가는 카메라가 이보다 높이 솟지 않는다
 		float GetStartCameraHeight() const;
-		// 플레이어를 그 자리에서 하늘로 띄우고 카메라가 따라 오른다. 떠오르는 동안 천국이 드러난다. 플레이어나 카메라가 없으면 false
-		bool StartStageAscend();
-		// 떠오른 높이가 Ascend Clear Height를 넘어 맵이 화면에서 벗어났는지 여부(남은 게임을 배속으로 끝내기 시작)
-		bool IsAscendClearOfStage() const;
-		// 떠오르는 사람이 천국 카메라 시작 높이에 닿았는지 여부(천국 연출로 넘길 때)
-		bool IsAscendDone() const;
+		// 목적지(플레이어에서 가장 가까운 출구)를 비추며 마지막 연출을 시작한다. 플레이어도 그 자리에서 군중처럼 승천한다. 카메라가 없으면 false
+		bool StartStageFinale();
+		// 하늘로 고개를 반쯤 들어 맵이 화면에서 벗어났는지 여부(남은 게임을 배속으로 끝내기 시작)
+		bool IsFinaleLookingUp() const;
+		// 하늘을 다 올려다봤는지 여부(천국 연출로 넘길 때)
+		bool IsFinaleDone() const;
 		// 클리어 뒤 승천을 시작하기 전까지 배너를 보여 주는 시간(초)
 		float GetClearHoldSeconds() const;
 
@@ -66,8 +68,8 @@ namespace Engine {
 		void SetSceneHidden(bool Hidden);
 		// 드러낸 뒤 빛·안개를 천국 값으로 옮긴다
 		void UpdateMood(float DeltaTime);
-		// 떠오르는 사람과 따라가는 카메라를 옮긴다
-		void UpdateAscend(float DeltaTime);
+		// 마지막 연출 카메라와 승천하는 플레이어를 옮긴다
+		void UpdateFinale(float DeltaTime);
 		// 로고 가운데(월드)와 로고가 향하는 쪽 단위 벡터
 		FVector GetLogoCenter() const;
 		FVector GetLogoNormal() const;
@@ -79,9 +81,9 @@ namespace Engine {
 		Uint32 ReadRescued() const;
 
 	private:
-		// 세션 값이 없을 때(에디터에서 이 맵을 바로 Play) 쓰는 구출 인원
-		UPROPERTY(Edit, Serialize, Category = "Heaven")
-		Uint32 mPreviewRescued{1930};
+		// 디버그 확인용: 구출 인원이 0명이거나 없을 때(에디터에서 천국 맵을 바로 Play 등) 로고를 만들 인원. 0이면 끔. 제출 전 0으로
+		UPROPERTY(Edit, Serialize, Category = "Heaven Debug")
+		Uint32 mDebugEmptyRescuedCount{3000};
 
 		// 기준점(액터 위치)에서 로고 맨 아래 줄까지의 높이(m)
 		UPROPERTY(Edit, Serialize, Category = "Heaven")
@@ -93,7 +95,7 @@ namespace Engine {
 
 		// 사람들이 자리로 날아가는 빠르기(1/초). 작을수록 오래 날아간다
 		UPROPERTY(Edit, Serialize, Category = "Heaven")
-		float mFlightFollowSpeed{1.0f};
+		float mFlightFollowSpeed{2.0f};
 
 		// 날아오르는 사람의 흰빛 세기(0..1). 크면 사람 대신 빛 덩어리로 보인다
 		UPROPERTY(Edit, Serialize, Category = "Heaven")
@@ -125,13 +127,13 @@ namespace Engine {
 
 		// 카메라 시간표(초): 구름 아래 상승 → 구름 뚫고 전경. 사람들은 처음부터 Fill Seconds 동안 고르게 나온다
 		UPROPERTY(Edit, Serialize, Category = "Heaven")
-		float mRiseSeconds{4.0f};
+		float mRiseSeconds{2.0f};
 
 		UPROPERTY(Edit, Serialize, Category = "Heaven")
-		float mRevealSeconds{2.0f};
+		float mRevealSeconds{1.0f};
 
 		UPROPERTY(Edit, Serialize, Category = "Heaven")
-		float mFillSeconds{6.0f};
+		float mFillSeconds{3.0f};
 
 		// 흰 화면이 걷히는 시간(초)
 		UPROPERTY(Edit, Serialize, Category = "Heaven")
@@ -236,45 +238,51 @@ namespace Engine {
 		UPROPERTY(Edit, Serialize, Category = "Heaven Stage")
 		float mClearHoldSeconds{1.5f};
 
-		// 카메라가 승천할 사람을 비스듬히 잡는 데 걸리는 시간(초). 이 동안은 아직 떠오르지 않는다
+		// 장면 1(목적지): 카메라가 목적지로 옮겨 가는 블렌드 시간(초)과, 그것을 포함해 대각선 위에서 승천을 내려다보는 시간(초)
 		UPROPERTY(Edit, Serialize, Category = "Heaven Stage")
-		float mAscendFrameSeconds{1.5f};
-
-		// 떠오르는 빠르기: 처음(m/s), 가속(m/s²), 최대(m/s). 천천히 떠서 점점 빨라진다
-		UPROPERTY(Edit, Serialize, Category = "Heaven Stage")
-		float mAscendStartSpeed{0.5f};
+		float mGoalBlendSeconds{1.5f};
 
 		UPROPERTY(Edit, Serialize, Category = "Heaven Stage")
-		float mAscendAcceleration{2.0f};
+		float mGoalWatchSeconds{4.5f};
+
+		// 장면 1 카메라: 출구 입구 쪽으로 떨어진 수평 거리(m), 높이(m), 바라보는 높이(목적지 위 m), 입구 정면에서 옆으로 돌린 각(도).
+		// 거리와 높이가 같으면 45도 위에서 내려다본다. 보는 동안 Goal Drift Height(m)만큼 천천히 오른다
+		UPROPERTY(Edit, Serialize, Category = "Heaven Stage")
+		float mGoalCameraDistance{24.0f};
 
 		UPROPERTY(Edit, Serialize, Category = "Heaven Stage")
-		float mAscendMaxSpeed{10.0f};
-
-		// 따라가는 카메라: 사람에게서 떨어진 수평 거리(m), 처음 높이(사람 위 m), 사람이 오른 높이를 따라 오르는 비율.
-		// 비율이 1보다 작으면 사람이 카메라보다 빨리 올라 점점 하늘을 올려다본다
-		UPROPERTY(Edit, Serialize, Category = "Heaven Stage")
-		float mAscendCameraDistance{14.0f};
+		float mGoalCameraHeight{22.0f};
 
 		UPROPERTY(Edit, Serialize, Category = "Heaven Stage")
-		float mAscendCameraHeight{4.0f};
+		float mGoalLookHeight{2.0f};
 
 		UPROPERTY(Edit, Serialize, Category = "Heaven Stage")
-		float mAscendCameraFollow{0.6f};
+		float mGoalDriftHeight{4.0f};
 
-		// 지금 카메라 쪽에서 옆으로 돌려 비스듬히(3/4) 잡는 각(도)
 		UPROPERTY(Edit, Serialize, Category = "Heaven Stage")
-		float mAscendCameraYawOffset{35.0f};
+		float mGoalCameraYawOffset{20.0f};
 
-		// 이만큼(m) 떠오르면 맵이 화면에서 벗어난 것으로 보고 남은 게임을 배속으로 끝낸다
+		// 장면 2(하늘): 한 번에 이어서 위로 솟으며 내려다보던 고개를 하늘(천국) 쪽으로 드는 시간(초)과, 그동안 뒤로 물러나는 거리(m).
+		// 솟는 동안 출구 둘레의 플레이한 맵이 넓게 보이다가 하늘로 넘어간다. 시작할 때 천국이 드러난다
 		UPROPERTY(Edit, Serialize, Category = "Heaven Stage")
-		float mAscendClearHeight{15.0f};
+		float mSkyTiltSeconds{5.0f};
 
-		// 떠오르는 자리에 내리는 빛기둥 반지름(m). 0이면 끔
 		UPROPERTY(Edit, Serialize, Category = "Heaven Stage")
-		float mAscendColumnRadius{3.0f};
+		float mSkyPullBackDistance{25.0f};
+
+		// 플레이어가 장면 1이 시작되고 이만큼(초) 뒤에 군중과 같은 빠르기(군중 설정 "Crowd Ascend")로 승천한다. 음수면 승천하지 않는다
+		UPROPERTY(Edit, Serialize, Category = "Heaven Stage")
+		float mPlayerAscendDelaySeconds{1.0f};
+
+		// 플레이어가 떠오르는 자리에 내리는 빛기둥 반지름(m). 0이면 끔
+		UPROPERTY(Edit, Serialize, Category = "Heaven Stage")
+		float mPlayerColumnRadius{3.0f};
 
 		CoreUObject::TObjectRef<Engine::ACameraActor> mCamera{};
 		CoreUObject::TObjectRef<Engine::UHeavenFadeWidget> mFade{};
+		// 왼쪽 위 살린 사람 수(HUD가 소유)와 로고를 만드는 인원
+		CoreUObject::TObjectRef<Engine::UHeavenRescuedWidget> mRescuedWidget{};
+		Uint32 mRescued{};
 		FVector mAnchor{};
 		float mTime{};
 		float mZoom{1.0f};
@@ -285,18 +293,25 @@ namespace Engine {
 		bool mStarted{};
 		// 스테이지 위 천국: 드러냈는지, 빛·안개를 옮긴 시간과 처음 값
 		bool mRevealed{};
+		// 플레이 중 숨겨 둔 천국 메시(드러낼 때 이것만 되돌린다)
+		Core::TArray<CoreUObject::TObjectRef<Engine::UPrimitiveComponent>> mSceneHiddenPrimitives{};
 		float mMoodTime{};
-		// 승천: 떠오르는 사람(플레이어), 따라가는 카메라, 흐른 시간, 빠르기, 오른 높이, 처음 자리, 사람에게서 카메라 쪽 수평 방향
+		// 마지막 연출: 카메라, 흐른 시간, 목적지, 목적지에서 맵 바깥쪽 수평 방향, 맵 가운데
+		// 승천하는 플레이어: 떠오르기 시작했는지, 사라졌는지, 빠르기, 오른 높이, 처음 자리
+		CoreUObject::TObjectRef<Engine::ACameraActor> mFinaleCamera{};
 		CoreUObject::TObjectRef<Engine::ACharacter> mAscender{};
-		CoreUObject::TObjectRef<Engine::ACameraActor> mAscendCamera{};
-		bool mAscending{};
+		bool mFinale{};
+		float mFinaleTime{};
+		FVector mGoal{};
+		FVector mFinaleOut{};
+		// 목적지에서 출구 입구 쪽 수평 방향(장면 1 카메라가 서는 쪽)
+		FVector mFinaleIn{};
+		FVector mMapCenter{};
 		bool mAscendRising{};
 		bool mAscendVanished{};
-		float mAscendTime{};
 		float mAscendSpeed{};
 		float mAscendRise{};
 		FVector mAscendStart{};
-		FVector mAscendBack{};
 		Engine::UDirectionalLightComponent* mSun{};
 		Engine::UAmbientLightComponent* mAmbient{};
 		Engine::UHeightFogComponent* mFog{};

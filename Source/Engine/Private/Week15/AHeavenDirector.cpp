@@ -26,12 +26,16 @@
 #include "Engine/Crowd/UCrowdSubsystem.h"
 #include "Engine/EMovementMode.h"
 #include "Engine/EPlayerInputMode.h"
+#include "Engine/GameLogic/AEscapeGoalVolume.h"
+#include "Engine/GameLogic/AEscapeGrid.h"
+#include "Engine/Component/UBoxComponent.h"
 #include "Engine/EViewTargetBlendFunction.h"
 #include "Engine/UGameInstance.h"
 #include "Engine/UWorld.h"
 #include "Engine/Week15/AGameplayHUD.h"
 #include "Engine/Week15/UFastForwardSubsystem.h"
 #include "Engine/Week15/UHeavenFadeWidget.h"
+#include "Engine/Week15/UHeavenRescuedWidget.h"
 #include "Engine/Week15/UHeavenTransitionSubsystem.h"
 #include "Engine/Week15/UStageClearSubsystem.h"
 
@@ -48,6 +52,8 @@ namespace Engine {
 		constexpr float DegreesPerRadian{180.0f / 3.14159265358979f};
 		// 흰 덮개는 다른 HUD 위젯보다 위에 둔다
 		constexpr Int32 FadeZOrder{1500};
+		// 살린 사람 수는 게임 HUD 위젯 위, 흰 덮개 아래에 둔다
+		constexpr Int32 RescuedZOrder{1400};
 		// 배경음을 다시 틀 때 앞 소리의 끝과 겹치는 시간(초). 소리 파일은 반복 길이보다 이만큼 길다
 		constexpr float AmbientOverlapSeconds{3.0f};
 		// 로고 크기를 아직 모를 때 쓰는 높이(m). 160칸 × 0.5 m 로고는 약 32 m다
@@ -105,7 +111,7 @@ namespace Engine {
 		mZoomTarget = 1.0f;
 		mRevealed = false;
 		mMoodTime = 0.0f;
-		mAscending = false;
+		mFinale = false;
 		mAscendRising = false;
 		mAscendVanished = false;
 
@@ -142,7 +148,13 @@ namespace Engine {
 
 		if (mStartOnStageClear) {
 			UpdateMood(Step);
-			UpdateAscend(Step);
+			UpdateFinale(Step);
+
+			// 이 맵에서는 출구에 닿은 사람이 사라지지 않고 사람 모습 그대로 하늘로 솟는다(인간 구·로고 맵 제외).
+			// 스포너가 군중을 시작할 때 설정을 덮으므로 매 Tick 켠다
+			if (Engine::UCrowdSubsystem* Crowd{GetWorld()->GetSubsystem<Engine::UCrowdSubsystem>()}; Crowd != nullptr && !Crowd->GetSettings().mOrbitEnabled) {
+				Crowd->GetSettings().mAscendEnabled = true;
+			}
 
 			// 클리어 뒤 UHeavenTransitionSubsystem이 StartFromStage를 부를 때까지 기다린다
 			if (!mStarted) {
@@ -156,6 +168,14 @@ namespace Engine {
 
 		if (Engine::UHeavenFadeWidget* Fade{mFade.Get()}) {
 			Fade->SetAmount(mFadeInSeconds > 0.0f ? 1.0f - mTime / mFadeInSeconds : 0.0f);
+		}
+
+		// 왼쪽 위 숫자는 로고 자리에 박힌 인원을 따라 오르고, 모두 내보낸 뒤 자리에 다 박히면 최종 인원에서 멈춘다
+		if (Engine::UHeavenRescuedWidget* RescuedWidget{mRescuedWidget.Get()}) {
+			const Engine::UCrowdSubsystem* Crowd{GetWorld()->GetSubsystem<Engine::UCrowdSubsystem>()};
+			const Uint32 Seated{Crowd != nullptr ? Crowd->GetOrbitSeatedCount() : mRescued};
+			const bool AllOut{Crowd == nullptr || Crowd->GetPendingShowcaseFlyers() == 0};
+			RescuedWidget->SetCount(AllOut && mTime > mFillSeconds + 3.0f ? mRescued : std::min(Seated, mRescued));
 		}
 
 		UpdateZoom(Step);
@@ -174,7 +194,7 @@ namespace Engine {
 			}
 		}
 
-		return mPreviewRescued;
+		return 0;
 	}
 
 	namespace {
@@ -252,12 +272,28 @@ namespace Engine {
 				// 스카이돔처럼 메시가 아닌 것은 액터 가시성으로, 메시는 게임 중 숨김으로 가린다
 				Actor->SetVisible(!Hidden);
 
-				for (const auto& Component : Actor->GetComponents()) {
-					if (auto* Primitive{CoreUObject::Cast<Engine::UPrimitiveComponent>(Component.get())}) {
-						Primitive->SetHiddenInGame(Hidden);
+				// 처음부터 게임 중 숨김이던 것(스포너 방향 화살표 등)은 건드리지 않는다. 숨긴 것만 기억했다가 드러낸다
+				if (Hidden) {
+					for (const auto& Component : Actor->GetComponents()) {
+						auto* Primitive{CoreUObject::Cast<Engine::UPrimitiveComponent>(Component.get())};
+
+						if (Primitive != nullptr && !Primitive->IsHiddenInGame()) {
+							Primitive->SetHiddenInGame(true);
+							mSceneHiddenPrimitives.push_back(CoreUObject::MakeObjectRef(Primitive));
+						}
 					}
 				}
 			}
+		}
+
+		if (!Hidden) {
+			for (const auto& Handle : mSceneHiddenPrimitives) {
+				if (Engine::UPrimitiveComponent* Primitive{Handle.Get()}) {
+					Primitive->SetHiddenInGame(false);
+				}
+			}
+
+			mSceneHiddenPrimitives.clear();
 		}
 	}
 
@@ -336,21 +372,19 @@ namespace Engine {
 		return std::max(mClearHoldSeconds, 0.0f);
 	}
 
-	bool AHeavenDirector::IsAscendClearOfStage() const {
-		return mAscendRising && mAscendRise >= mAscendClearHeight;
+	bool AHeavenDirector::IsFinaleLookingUp() const {
+		return !mFinale || mFinaleTime >= mGoalWatchSeconds + mSkyTiltSeconds * 0.5f;
 	}
 
-	bool AHeavenDirector::IsAscendDone() const {
-		return !mAscending || mAscendStart.z + mAscendRise >= GetStartCameraHeight();
+	bool AHeavenDirector::IsFinaleDone() const {
+		return !mFinale || mFinaleTime >= mGoalWatchSeconds + mSkyTiltSeconds;
 	}
 
-	bool AHeavenDirector::StartStageAscend() {
+	bool AHeavenDirector::StartStageFinale() {
 		Engine::UWorld* World{GetWorld()};
-		Engine::APlayerController* Controller{World != nullptr ? World->GetFirstPlayerController() : nullptr};
-		Engine::ACharacter* Player{Controller != nullptr ? CoreUObject::Cast<Engine::ACharacter>(Controller->GetPawn()) : nullptr};
 		Engine::APlayerCameraManager* CameraManager{World != nullptr ? World->GetPlayerCameraManager() : nullptr};
 
-		if (mAscending || Player == nullptr || CameraManager == nullptr || !CameraManager->HasCameraCache()) {
+		if (mFinale || CameraManager == nullptr || !CameraManager->HasCameraCache()) {
 			return false;
 		}
 
@@ -358,92 +392,203 @@ namespace Engine {
 		Engine::UCameraComponent* CameraComponent{Camera != nullptr ? Camera->GetCameraComponent() : nullptr};
 
 		if (CameraComponent == nullptr) {
-			MACAW_LOG(LogHeaven, Warning, "[Heaven] Could not spawn the ascend camera");
+			MACAW_LOG(LogHeaven, Warning, "[Heaven] Could not spawn the finale camera");
 			return false;
 		}
 
-		// 중력·바닥 판정·흐름 없이 이 액터가 위치를 옮긴다. 멈춰 있으니 캐릭터는 Idle 자세로 떠오른다
-		if (Engine::UCharacterMovementComponent* Movement{Player->GetCharacterMovement()}) {
-			Movement->StopMovementImmediately();
-			Movement->SetMovementMode(Engine::EMovementMode::None);
+		Engine::APlayerController* Controller{World->GetFirstPlayerController()};
+		Engine::ACharacter* Player{Controller != nullptr ? CoreUObject::Cast<Engine::ACharacter>(Controller->GetPawn()) : nullptr};
+		const FVector PlayerLocation{Player != nullptr ? Player->GetActorLocation() : CameraManager->GetCameraLocation()};
+
+		// 목적지: 플레이어에서 가장 가까운 출구(클리어는 보통 플레이어가 출구에 들어가서 일어난다). 출구가 없으면 플레이어 자리
+		mGoal = PlayerLocation;
+		FBox GoalBounds{};
+		bool HasGoal{};
+		float BestDistance{-1.0f};
+
+		for (const Engine::ULevel* Level : World->GetActiveLevels()) {
+			if (Level == nullptr) {
+				continue;
+			}
+
+			for (const auto& Actor : Level->GetActors()) {
+				const auto* Goal{CoreUObject::Cast<Engine::AEscapeGoalVolume>(Actor.get())};
+
+				if (Goal == nullptr || Goal->IsPendingDestroy() || !Goal->IsGoalEnabled() || Goal->GetTriggerBox() == nullptr) {
+					continue;
+				}
+
+				const FBox Bounds{Goal->GetTriggerBox()->GetWorldBounds()};
+				const FVector Center{(Bounds.mMinimum.x + Bounds.mMaximum.x) * 0.5f, (Bounds.mMinimum.y + Bounds.mMaximum.y) * 0.5f, Bounds.mMinimum.z};
+				const float DX{Center.x - PlayerLocation.x};
+				const float DY{Center.y - PlayerLocation.y};
+				const float Distance{DX * DX + DY * DY};
+
+				if (BestDistance < 0.0f || Distance < BestDistance) {
+					BestDistance = Distance;
+					mGoal = Center;
+					GoalBounds = Bounds;
+					HasGoal = true;
+				}
+			}
 		}
 
+		// 맵 가운데는 천국 기준점 아래(천국을 맵 가운데 위에 띄운다). 장면 2는 목적지에서 맵 바깥쪽으로 물러나 맵을 내려다본다
+		const FVector Anchor{GetActorTransform().mLocation};
+		mMapCenter = FVector{Anchor.x, Anchor.y, mGoal.z};
+		float OutX{mGoal.x - mMapCenter.x};
+		float OutY{mGoal.y - mMapCenter.y};
+		const float OutLength{std::sqrt(OutX * OutX + OutY * OutY)};
+
+		if (OutLength < 1.0f) {
+			const FVector View{CameraManager->GetCameraLocation()};
+			OutX = View.x - mGoal.x;
+			OutY = View.y - mGoal.y;
+		}
+
+		const float OutYaw{std::atan2(OutY, OutX)};
+		mFinaleOut = FVector{std::cos(OutYaw), std::sin(OutYaw), 0.0f};
+
+		// 장면 1은 출구 입구(사람들이 걸어 들어오는 쪽) 정면에서 본다. 출구 상자의 네 면 바깥으로 걷기 가능한 칸이 가장 길게 이어진 쪽이 입구다.
+		// 같으면 맵 가운데 쪽, 걸을 칸을 못 찾으면 맵 가운데 쪽을 입구로 본다
+		float InYaw{OutYaw + 3.14159265358979f};
+		const Engine::AEscapeGrid* Grid{Engine::AEscapeGrid::Find(World)};
+
+		if (HasGoal && Grid != nullptr && Grid->HasCells()) {
+			const float Cell{std::max(Grid->GetCellSize(), 0.1f)};
+			const float HalfX{(GoalBounds.mMaximum.x - GoalBounds.mMinimum.x) * 0.5f};
+			const float HalfY{(GoalBounds.mMaximum.y - GoalBounds.mMinimum.y) * 0.5f};
+			const FVector Sides[4]{{1.0f, 0.0f, 0.0f}, {-1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, -1.0f, 0.0f}};
+			Int32 BestCount{};
+			float BestToCenter{-2.0f};
+
+			for (const FVector& Side : Sides) {
+				const float Edge{Side.x != 0.0f ? HalfX : HalfY};
+				Int32 Count{};
+
+				for (Int32 Step{1}; Step <= 4; ++Step) {
+					const float Reach{Edge + Cell * (static_cast<float>(Step) - 0.5f)};
+					const FVector Probe{mGoal.x + Side.x * Reach, mGoal.y + Side.y * Reach, mGoal.z};
+					Engine::FEscapeCellIndex Found{};
+
+					if (!Grid->FindBestCell(Probe, Cell * 0.5f, Found)) {
+						break;
+					}
+
+					++Count;
+				}
+
+				const float ToCenter{-(Side.x * mFinaleOut.x + Side.y * mFinaleOut.y)};
+
+				if (Count > BestCount || (Count == BestCount && Count > 0 && ToCenter > BestToCenter)) {
+					BestCount = Count;
+					BestToCenter = ToCenter;
+					InYaw = std::atan2(Side.y, Side.x);
+				}
+			}
+		}
+
+		InYaw += mGoalCameraYawOffset * RadiansPerDegree;
+		mFinaleIn = FVector{std::cos(InYaw), std::sin(InYaw), 0.0f};
+
+		// 플레이어도 군중과 함께 승천한다: 중력·바닥 판정·흐름 없이 이 액터가 위치를 옮긴다(멈춰 있으니 Idle 자세)
 		mAscender = CoreUObject::MakeObjectRef(Player);
-		mAscendCamera = CoreUObject::MakeObjectRef(Camera);
-		mAscendStart = Player->GetActorLocation();
-		mAscendTime = 0.0f;
-		mAscendSpeed = std::max(mAscendStartSpeed, 0.0f);
-		mAscendRise = 0.0f;
 		mAscendRising = false;
 		mAscendVanished = false;
-		mAscending = true;
+		mAscendRise = 0.0f;
 
-		// 지금 카메라가 있는 쪽에서 옆으로 돌려 비스듬히 잡는다
-		const FVector View{CameraManager->GetCameraLocation()};
-		const float Yaw{std::atan2(View.y - mAscendStart.y, View.x - mAscendStart.x) + mAscendCameraYawOffset * RadiansPerDegree};
-		mAscendBack = FVector{std::cos(Yaw), std::sin(Yaw), 0.0f};
+		if (Player != nullptr) {
+			mAscendStart = PlayerLocation;
 
-		CameraComponent->SetFieldOfView(CameraManager->GetFieldOfView());
-		UpdateAscend(0.0f);
-
-		if (!CameraManager->SetViewTargetWithBlend(Camera, Core::FTime::FromBase(std::max(mAscendFrameSeconds, 0.0f)), Engine::EViewTargetBlendFunction::Cubic)) {
-			MACAW_LOG(LogHeaven, Warning, "[Heaven] Could not blend to the ascend camera");
+			if (Engine::UCharacterMovementComponent* Movement{Player->GetCharacterMovement()}) {
+				Movement->StopMovementImmediately();
+				Movement->SetMovementMode(Engine::EMovementMode::None);
+			}
 		}
 
-		MACAW_LOG(LogHeaven, Log, "[Heaven] The player ascends to heaven");
+		mFinaleCamera = CoreUObject::MakeObjectRef(Camera);
+		mFinaleTime = 0.0f;
+		mFinale = true;
+
+		CameraComponent->SetFieldOfView(CameraManager->GetFieldOfView());
+		UpdateFinale(0.0f);
+
+		if (!CameraManager->SetViewTargetWithBlend(Camera, Core::FTime::FromBase(std::max(mGoalBlendSeconds, 0.0f)), Engine::EViewTargetBlendFunction::Cubic)) {
+			MACAW_LOG(LogHeaven, Warning, "[Heaven] Could not blend to the finale camera");
+		}
+
+		MACAW_LOG(LogHeaven, Log, "[Heaven] Showing the crowd ascending at the destination");
 		return true;
 	}
 
-	void AHeavenDirector::UpdateAscend(float DeltaTime) {
-		if (!mAscending || mAscendVanished) {
+	void AHeavenDirector::UpdateFinale(float DeltaTime) {
+		if (!mFinale) {
 			return;
 		}
 
-		mAscendTime += DeltaTime;
+		mFinaleTime += DeltaTime;
+		const Engine::UCrowdSubsystem* Crowd{GetWorld()->GetSubsystem<Engine::UCrowdSubsystem>()};
 
-		// 카메라가 사람을 다 잡은 뒤 떠오르기 시작한다. 이때 위의 천국이 드러나고 빛기둥이 내려온다
-		if (mAscendTime >= mAscendFrameSeconds) {
+		// 플레이어 승천: 군중 설정 "Crowd Ascend"의 빠르기로 떠올라 같은 높이에서 빛 속으로 사라진다
+		Engine::ACharacter* Ascender{mAscender.Get()};
+
+		if (Ascender != nullptr && !Ascender->IsPendingDestroy() && !mAscendVanished && mPlayerAscendDelaySeconds >= 0.0f && mFinaleTime >= mPlayerAscendDelaySeconds && Crowd != nullptr) {
+			const Engine::FCrowdSettings& Settings{Crowd->GetSettings()};
+
 			if (!mAscendRising) {
 				mAscendRising = true;
-				RevealScene();
+				mAscendSpeed = std::max(Settings.mAscendStartSpeed, 0.0f);
 
-				if (Engine::UCrowdSubsystem* Crowd{GetWorld()->GetSubsystem<Engine::UCrowdSubsystem>()}; Crowd != nullptr && mAscendColumnRadius > 0.0f) {
+				if (mPlayerColumnRadius > 0.0f) {
 					const FVector Base{mAscendStart.x, mAscendStart.y, mAscendStart.z - 1.0f};
-					Crowd->AddLightColumn(Base, GetActorTransform().mLocation.z - Base.z, mAscendColumnRadius);
+					const_cast<Engine::UCrowdSubsystem*>(Crowd)->AddLightColumn(Base, std::max(Settings.mAscendVanishHeight, 1.0f) + 10.0f, mPlayerColumnRadius);
 				}
 			}
 
-			mAscendSpeed = std::min(mAscendSpeed + mAscendAcceleration * DeltaTime, std::max(mAscendMaxSpeed, mAscendStartSpeed));
+			mAscendSpeed = std::min(mAscendSpeed + Settings.mAscendAcceleration * DeltaTime, std::max(Settings.mAscendMaxSpeed, Settings.mAscendStartSpeed));
 			mAscendRise += mAscendSpeed * DeltaTime;
-		}
+			Ascender->SetActorLocation(FVector{mAscendStart.x, mAscendStart.y, mAscendStart.z + mAscendRise});
 
-		const FVector Position{mAscendStart.x, mAscendStart.y, mAscendStart.z + mAscendRise};
-		Engine::ACharacter* Ascender{mAscender.Get()};
-
-		if (Ascender != nullptr && !Ascender->IsPendingDestroy()) {
-			Ascender->SetActorLocation(Position);
-
-			// 구름 위(천국 기준점 높이)에 닿으면 빛 속으로 사라진 것처럼 숨긴다
-			if (Position.z >= GetActorTransform().mLocation.z) {
+			if (mAscendRise >= Settings.mAscendVanishHeight) {
 				Ascender->SetVisible(false);
 				mAscendVanished = true;
 			}
 		}
 
-		// 카메라는 사람보다 느리게 따라 올라 점점 하늘을 올려다본다. 천국 카메라 시작 높이(구름 아래)에서 멈춘다
-		Engine::ACameraActor* Camera{mAscendCamera.Get()};
+		Engine::ACameraActor* Camera{mFinaleCamera.Get()};
 
 		if (Camera == nullptr || Camera->IsPendingDestroy()) {
 			return;
 		}
 
-		const float StartHeight{mAscendStart.z + mAscendCameraHeight};
-		const float Height{std::min(StartHeight + mAscendRise * mAscendCameraFollow, std::max(GetStartCameraHeight(), StartHeight))};
-		const FVector CameraPosition{mAscendStart.x + mAscendBack.x * mAscendCameraDistance, mAscendStart.y + mAscendBack.y * mAscendCameraDistance, Height};
+		// 장면 1: 출구 입구 쪽 대각선 위에서 출구를 내려다본다. 보는 동안 천천히 오른다
+		const float Watch{SmoothStep(mFinaleTime / std::max(mGoalWatchSeconds, 0.01f))};
+		const FVector GoalPosition{mGoal.x + mFinaleIn.x * mGoalCameraDistance, mGoal.y + mFinaleIn.y * mGoalCameraDistance, mGoal.z + mGoalCameraHeight + mGoalDriftHeight * Watch};
+		const FVector GoalLook{mGoal.x, mGoal.y, mGoal.z + mGoalLookHeight};
+
+		// 장면 2: 한 번에 이어서 뒤로 물러나며 구름 아래(천국 카메라 시작 높이)까지 솟고, 내려다보던 고개를 천국 쪽으로 든다
+		const FVector Anchor{GetActorTransform().mLocation};
+		const FVector SkyPosition{GoalPosition.x + mFinaleIn.x * mSkyPullBackDistance, GoalPosition.y + mFinaleIn.y * mSkyPullBackDistance, std::max(GetStartCameraHeight(), GoalPosition.z)};
+		const FVector SkyLook{Anchor.x, Anchor.y, Anchor.z + 10.0f};
+
+		FVector Position{GoalPosition};
+		FVector Look{GoalLook};
+
+		if (mFinaleTime > mGoalWatchSeconds) {
+			if (!mRevealed) {
+				// 아직 내려다보는 동안(하늘이 화면 밖) 천국을 드러내고 빛·안개를 바꾸기 시작한다
+				RevealScene();
+			}
+
+			// 자리는 처음부터 부드럽게 솟고, 고개는 조금 늦게 들어 솟는 동안 플레이한 맵이 넓게 보인다
+			const float Rise{SmoothStep((mFinaleTime - mGoalWatchSeconds) / std::max(mSkyTiltSeconds, 0.01f))};
+			Position = Lerp(GoalPosition, SkyPosition, Rise);
+			Look = Lerp(GoalLook, SkyLook, Rise * Rise);
+		}
 
 		FTransform Transform{};
-		Transform.mLocation = CameraPosition;
-		Transform.mRotation = LookAt(CameraPosition, FVector{Position.x, Position.y, Position.z + 1.0f}).Quaternion();
+		Transform.mLocation = Position;
+		Transform.mRotation = LookAt(Position, Look).Quaternion();
 		Camera->SetActorTransform(Transform);
 	}
 
@@ -468,6 +613,13 @@ namespace Engine {
 		mAnchor = GetActorTransform().mLocation;
 
 		Engine::UWorld* World{GetWorld()};
+
+		// 디버그 확인용: 아무도 못 살렸거나 인원이 없으면 정한 인원으로 로고를 만든다
+		if (Rescued == 0 && mDebugEmptyRescuedCount > 0) {
+			Rescued = mDebugEmptyRescuedCount;
+		}
+
+		mRescued = Rescued;
 
 		// 다음에 이 맵을 바로 열었을 때 예전 판의 인원을 쓰지 않도록 읽은 뒤 지운다
 		if (Engine::UGameInstance* GameInstance{World->GetGameInstance()}) {
@@ -521,6 +673,19 @@ namespace Engine {
 
 			if (auto* GameplayHud{CoreUObject::Cast<Engine::AGameplayHUD>(Controller->GetHUD())}) {
 				GameplayHud->SetCutsceneMode(true);
+			}
+		}
+
+		// 왼쪽 위 살린 사람 수. 게임 HUD 위, 흰 덮개 아래에 둔다
+		if (Engine::AHUD* Hud{World->GetHUD()}) {
+			std::unique_ptr<Engine::UHeavenRescuedWidget> Widget{CoreUObject::NewObject<Engine::UHeavenRescuedWidget>()};
+
+			if (Widget != nullptr) {
+				Engine::UHeavenRescuedWidget* RawWidget{Widget.get()};
+
+				if (Hud->AddWidget(std::move(Widget), RescuedZOrder)) {
+					mRescuedWidget = CoreUObject::MakeObjectRef(RawWidget);
+				}
 			}
 		}
 
