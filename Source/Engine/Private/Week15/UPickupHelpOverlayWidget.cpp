@@ -62,9 +62,29 @@ namespace Engine {
 		constexpr float HoverScale{1.2f};
 		constexpr float HoverDuration{0.1f};
 
-		// 데모 GIF(콘텐츠 루트 기준). 파일이 없으면 경고만 남기고 그 내용은 데모 없이 보인다
-		constexpr Engine::EEscapeCommand DemoCommand{Engine::EEscapeCommand::Jump};
-		constexpr const char* DemoPath{"UI/Demos/demo_jump.gif"};
+		// 아이템 도움말 내용(명령별). 데모 GIF 경로는 콘텐츠 루트 기준이며 같은 경로는 한 번만 읽는다
+		// 문구나 영상을 바꾸려면 아래 항목의 값만 고친다
+		struct FHelpEntry {
+			Engine::EEscapeCommand mCommand;
+			const char* mTitle;
+			const char* mBody;
+			const char* mDemoPath;
+		};
+
+		constexpr FHelpEntry HelpEntries[]{
+			{Engine::EEscapeCommand::Jump, "JUMP", "한 칸 점프합니다.", "UI/Demos/HumanityJumpItem.gif"},
+			{Engine::EEscapeCommand::HighJump, "HIGH JUMP", "두 칸 점프합니다.", "UI/Demos/HumanityHighJumpItem.gif"},
+		};
+
+		const FHelpEntry* FindHelpEntry(Engine::EEscapeCommand Command) {
+			for (const FHelpEntry& Entry : HelpEntries) {
+				if (Entry.mCommand == Command) {
+					return &Entry;
+				}
+			}
+
+			return nullptr;
+		}
 		// 구출 발판 데모 GIF(콘텐츠 루트 기준). 크기·재생 방식은 점프 데모와 같다
 		constexpr const char* SwitchDemoPath{"UI/Demos/demo_rescue_switch.gif"};
 		// 명령 배치 안내 페이지별 데모 GIF. 순서는 mPlacementPages와 같다(배치, 따라가기, 취소)
@@ -84,7 +104,7 @@ namespace Engine {
 		constexpr float DemoBodyCenterY{246.0f};
 		constexpr float DemoCornerRadius{12.0f};
 
-		// 내용이 정해지기 전의 임시 글자
+		// 위 표에 없는 명령이 열릴 때의 기본 글자
 		constexpr const char* TitleText{"JUMP"};
 		constexpr const char* BodyText{"한 칸 점프합니다."};
 		constexpr const char* ConfirmText{"확인"};
@@ -352,6 +372,8 @@ namespace Engine {
 	}
 
 	void UPickupHelpOverlayWidget::ApplyContent(Engine::EEscapeCommand Command) {
+		const FHelpEntry* Entry{mCustomHelp || mPlacementHelp ? nullptr : FindHelpEntry(Command)};
+
 		if (mCustomHelp) {
 			mActiveDemo = mCustomDemo;
 		} else if (mPlacementHelp) {
@@ -362,8 +384,12 @@ namespace Engine {
 				mActiveDemo = &mPlacementDemos[mPlacementPageIndex];
 				BeginDemoLoad(*mActiveDemo, PlacementDemoPaths[mPlacementPageIndex]);
 			}
+		} else if (Entry != nullptr && Entry->mDemoPath != nullptr && Entry->mDemoPath[0] != '\0') {
+			// 명령 도움말 데모도 경로별 데모 맵을 쓴다. 미리 읽기 시작했으면 그대로 두고 아니면 지금 읽기 시작한다
+			mActiveDemo = &mCustomDemos[Entry->mDemoPath];
+			BeginDemoLoad(*mActiveDemo, Entry->mDemoPath);
 		} else {
-			mActiveDemo = Command == DemoCommand ? &mJumpDemo : nullptr;
+			mActiveDemo = nullptr;
 		}
 
 		mDemoWanted = mActiveDemo != nullptr;
@@ -377,7 +403,7 @@ namespace Engine {
 		}};
 
 		if (mBody != nullptr) {
-			mBody->SetText(BodyText);
+			mBody->SetText(Entry != nullptr ? Entry->mBody : BodyText);
 		}
 
 		Show(mDemo, mDemoShown);
@@ -406,6 +432,11 @@ namespace Engine {
 		}
 
 		RefreshPlacementPageText();
+
+		// 명령 도움말은 표의 제목을 쓴다(배치 안내 제목은 RefreshPlacementPageText가 정한다)
+		if (!mPlacementHelp && Entry != nullptr && mTitle != nullptr) {
+			mTitle->SetText(Entry->mTitle);
+		}
 	}
 
 	void UPickupHelpOverlayWidget::RefreshPlacementPageText() {
@@ -494,7 +525,10 @@ namespace Engine {
 		Demo->SetVisibility(Engine::ESlateVisibility::Collapsed);
 
 		// 레벨 시작을 막지 않게 워커 스레드에서 읽는다. 끝나기 전에 창을 열면 데모 없이 열고 끝나는 대로 보인다
-		BeginDemoLoad(mJumpDemo, DemoPath);
+		for (const FHelpEntry& Entry : HelpEntries) {
+			PreloadCustomDemo(Entry.mDemoPath);
+		}
+
 		PreloadCustomDemo(SwitchDemoPath);
 		// 배치 안내 데모는 크기만 잡아 두고 필요할 때(PreloadPlacementDemos나 안내를 열 때) 읽는다. 레벨마다 모두 읽으면 로딩이 길어진다
 		mPlacementDemos.resize(std::size(PlacementDemoPaths));
@@ -657,7 +691,7 @@ namespace Engine {
 	}
 
 	void UPickupHelpOverlayWidget::PollDemoLoad() {
-		bool ActiveFinished{PollDemo(mJumpDemo) && mActiveDemo == &mJumpDemo};
+		bool ActiveFinished{};
 
 		for (auto& Entry : mCustomDemos) {
 			if (PollDemo(Entry.second) && mActiveDemo == &Entry.second) {
