@@ -11,6 +11,7 @@
 #include "Engine/Crowd/UCrowdSubsystem.h"
 #include "Engine/ULevel.h"
 #include "Engine/UWorld.h"
+#include "Engine/Week15/MenuButtonSounds.h"
 
 #include <algorithm>
 #include <cmath>
@@ -165,6 +166,7 @@ namespace Engine {
 		mPressed = true;
 		mPressElapsed = 0.0f;
 		ApplyButtonHeight();
+		Engine::PlayWeek15Sound(GetWorld(), Engine::Week15Sound::SwitchPress, 0.8f);
 		UE_LOG(LogTemp, Log, "EscapeSwitch: {} pressed.", GetName());
 		ReleaseWaitingSpawners();
 		mOnSwitchPressed.Broadcast(this);

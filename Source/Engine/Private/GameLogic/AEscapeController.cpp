@@ -7,6 +7,7 @@
 #include "Engine/Component/UCharacterMovementComponent.h"
 #include "Engine/Component/USpringArmComponent.h"
 #include "Engine/UWorld.h"
+#include "Engine/Week15/MenuButtonSounds.h"
 
 #include <algorithm>
 #include <cmath>
@@ -85,6 +86,8 @@ namespace Engine {
 				Boom->UpdateDesiredArmLocation(0.0f);
 			}
 		}
+
+		Engine::PlayWeek15Sound(GetWorld(), Engine::Week15Sound::PlayerRespawn, 0.7f);
 
 		return true;
 	}

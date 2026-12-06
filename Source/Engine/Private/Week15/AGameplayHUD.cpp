@@ -157,9 +157,11 @@ namespace Engine {
 
 		if (Engine::UAudioSubsystem* Audio{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UAudioSubsystem>() : nullptr}) {
 			Audio->StopLoop(mCrowdWalkLoop);
+			Audio->StopLoop(mSizzleLoop);
 		}
 
 		mCrowdWalkLoop = 0;
+		mSizzleLoop = 0;
 
 		Engine::AGameHUD::EndPlay();
 	}
@@ -560,25 +562,6 @@ namespace Engine {
 		const Engine::UStageClearSubsystem* StageClear{GetStageClear()};
 		const bool Muted{StageClear != nullptr && StageClear->IsStageClearActive()};
 
-		// 누적 값이 늘었고 최소 간격이 지났으면 소리를 낸다. 간격 안에 늘어난 몫은 다음 소리에 합쳐진다
-		// 군중을 지워 값이 줄었으면 소리 없이 그 값을 받는다
-		auto Update{[&](FCrowdSoundChannel& Channel, Uint32 Value, float MinInterval, const char* Path, float Volume) {
-			Channel.mCooldown = std::max(0.0f, Channel.mCooldown - DeltaTime);
-
-			if (!mCrowdSoundsSynced || Value < Channel.mLastValue || (Muted && Value != Channel.mLastValue)) {
-				Channel.mLastValue = Value;
-				return;
-			}
-
-			if (Value == Channel.mLastValue || Channel.mCooldown > 0.0f) {
-				return;
-			}
-
-			Channel.mLastValue = Value;
-			Channel.mCooldown = MinInterval;
-			Engine::PlayWeek15Sound(World, Path, Volume);
-		}};
-
 		// 출구 도착 폭죽은 스테이지에서 처음 도착할 때 한 번만 낸다
 		if (!mFirstRescueHandled && Crowd->GetArrivedCount() > 0) {
 			mFirstRescueHandled = true;
@@ -588,7 +571,33 @@ namespace Engine {
 			}
 		}
 
-		Update(mSizzleSound, Crowd->GetFallEventSerial() + Crowd->GetBurnEventSerial(), 0.25f, Engine::Week15Sound::CrowdSizzle, 0.3f);
+		// 추락·용암 치익: 새로 빠진 사람이 있으면 크기를 가득 채우고, 없으면 SizzleFadeSeconds 동안 줄인다
+		// 계속 빠지는 동안은 크기가 다시 채워져 소리가 끊기지 않고 이어진다
+		constexpr float SizzleFadeSeconds{0.9f};
+		constexpr float SizzleMaxVolume{0.3f};
+		// 볼륨이 크기를 따라가는 빠르기(1/초). 갑자기 켜질 때 딸깍 소리가 나지 않을 만큼만 부드럽게
+		constexpr float SizzleFollowRate{25.0f};
+		const Uint32 SizzleSerial{Crowd->GetFallEventSerial() + Crowd->GetBurnEventSerial()};
+
+		if (mCrowdSoundsSynced && !Muted && SizzleSerial > mLastSizzleSerial) {
+			mSizzleLevel = 1.0f;
+		}
+
+		mLastSizzleSerial = SizzleSerial;
+		mSizzleLevel = std::max(0.0f, mSizzleLevel - std::max(0.0f, DeltaTime) / SizzleFadeSeconds);
+		mSizzleVolume += (SizzleMaxVolume * mSizzleLevel - mSizzleVolume) * std::min(1.0f, std::max(0.0f, DeltaTime) * SizzleFollowRate);
+
+		const Engine::UGameInstance* GameInstance{World->GetGameInstance()};
+
+		if (Engine::UAudioSubsystem* Audio{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UAudioSubsystem>() : nullptr}) {
+			// 처음 들려야 할 때 0 볼륨으로 틀어 두고 이후로는 볼륨만 바꾼다
+			if (mSizzleLoop == 0 && mSizzleLevel > 0.0f) {
+				mSizzleLoop = Audio->PlayLoop2D(Engine::Week15Sound::CrowdSizzleLoop, 0.0f);
+			}
+
+			Audio->SetLoopVolume(mSizzleLoop, mSizzleVolume);
+		}
+
 		mCrowdSoundsSynced = true;
 	}
 

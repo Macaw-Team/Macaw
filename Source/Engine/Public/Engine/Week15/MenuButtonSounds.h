@@ -20,10 +20,16 @@ namespace Engine {
 		constexpr const char* CommandCycle{"Audio/Week15/Generated/command_cycle.wav"};
 		// 스테이지 첫 출구 도착: 화려한 불꽃놀이
 		constexpr const char* CrowdRescue{"Audio/Week15/Generated/crowd_rescue.wav"};
-		// 추락과 용암에 빠짐: 치~익
-		constexpr const char* CrowdSizzle{"Audio/Week15/Generated/crowd_burn.wav"};
+		// 추락과 용암에 빠짐: 끊기지 않고 이어지는 치이이익 반복음. 빠지는 사람이 있는 동안 커지고 없으면 잦아든다
+		constexpr const char* CrowdSizzleLoop{"Audio/Week15/Generated/crowd_sizzle_loop.wav"};
 		// 군중 이동 반복음
 		constexpr const char* CrowdWalkLoop{"Audio/Week15/Generated/crowd_walk_loop.wav"};
+		constexpr const char* PickupCollect{"Audio/Week15/Generated/pickup_collect.wav"};
+		constexpr const char* SwitchPress{"Audio/Week15/Generated/switch_press.wav"};
+		constexpr const char* VipJoin{"Audio/Week15/Generated/vip_join.wav"};
+		constexpr const char* VipRescue{"Audio/Week15/Generated/vip_rescue.wav"};
+		constexpr const char* VipFall{"Audio/Week15/Generated/vip_fall.wav"};
+		constexpr const char* PlayerRespawn{"Audio/Week15/Generated/player_respawn.wav"};
 	}
 
 	// World의 게임 인스턴스 오디오 서브시스템으로 Path(Content 기준)의 소리를 한 번 재생한다. Volume은 0~1

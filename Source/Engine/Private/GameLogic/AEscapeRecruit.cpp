@@ -8,6 +8,7 @@
 #include "Engine/Crowd/UCrowdSubsystem.h"
 #include "Engine/UGameInstance.h"
 #include "Engine/UWorld.h"
+#include "Engine/Week15/MenuButtonSounds.h"
 
 #include <algorithm>
 #include <cmath>
@@ -84,8 +85,10 @@ namespace Engine {
 
 				if (mOutcome == Engine::ECrowdTagOutcome::Arrived) {
 					ReportVipStatus(Engine::EVipStatus::Saved);
+					Engine::PlayWeek15Sound(World, Engine::Week15Sound::VipRescue, 0.8f);
 				} else if (mOutcome == Engine::ECrowdTagOutcome::Fell) {
 					ReportVipStatus(Engine::EVipStatus::Dead);
+					Engine::PlayWeek15Sound(World, Engine::Week15Sound::VipFall, 0.8f);
 				}
 
 				UE_LOG(LogTemp, Log, "EscapeRecruit: {} left the crowd.", GetName());
@@ -154,6 +157,7 @@ namespace Engine {
 		mJoined = true;
 		mAgentTag = Tag;
 		mAgentFound = false;
+		Engine::PlayWeek15Sound(World, Engine::Week15Sound::VipJoin, 0.8f);
 		UE_LOG(LogTemp, Log, "EscapeRecruit: {} joined the crowd.", GetName());
 		mOnRecruitJoined.Broadcast(this);
 
@@ -178,7 +182,9 @@ namespace Engine {
 		mAgentFound = true;
 		// BAT 군중과 같은 방식(위 축으로 yaw 라디안 회전)으로 돌려 군중 사이에서 방향이 어긋나지 않게 함
 		const FVector Scale{GetActorTransform().mScale};
-		SetActorTransform(FTransform{FVector{Agent.mX, Agent.mY, Agent.mZ}, FQuat{FVector{0.0f, 0.0f, 1.0f}, Agent.mYaw}, Scale});
+		// MeshRotation 보정(누운 모델 세우기 등)을 함께 적용
+		const float FacingYawDegrees{Agent.mYaw * 180.0f / 3.14159265358979323846f};
+		SetActorTransform(FTransform{FVector{Agent.mX, Agent.mY, Agent.mZ}, MakeActorRotation(FacingYawDegrees), Scale});
 		PlayMotion(Agent.mState != Engine::ECrowdAgentState::Blocked && Agent.mSpeed > WalkMotionSpeed);
 
 		return true;
@@ -268,6 +274,53 @@ namespace Engine {
 		return true;
 	}
 
+	const FRotator& AEscapeRecruit::GetMeshRotation() const {
+		return mMeshRotation;
+	}
+
+	bool AEscapeRecruit::SetMeshRotation(const FRotator& Rotation) {
+		if (!std::isfinite(Rotation.pitch) || !std::isfinite(Rotation.yaw) || !std::isfinite(Rotation.roll)) {
+			return false;
+		}
+
+		// 이전 보정의 Yaw 를 빼야 바라보는 방향이 남음
+		const float FacingYaw{FRotator{GetActorTransform().mRotation}.yaw - mMeshRotation.yaw};
+		mMeshRotation = Rotation;
+
+		if (!mJoined) {
+			mSnapping = true;
+			FTransform Transform{GetActorTransform()};
+			Transform.mRotation = MakeActorRotation(FacingYaw);
+			SetActorTransform(Transform);
+			mSnapping = false;
+		}
+
+		return true;
+	}
+
+	FQuat AEscapeRecruit::MakeActorRotation(float FacingYawDegrees) const {
+		// 오일러 순서상 Roll·Pitch 가 먼저 모델 자체를 세우고, 그 뒤 Yaw 로 바라보는 방향을 돌림
+		return FQuat{FRotator{mMeshRotation.pitch, FacingYawDegrees + mMeshRotation.yaw, mMeshRotation.roll}};
+	}
+
+	void AEscapeRecruit::ApplyMeshRotation() {
+		if (mJoined || mSnapping) {
+			return;
+		}
+
+		const FRotator Current{GetActorTransform().mRotation};
+
+		if (std::abs(Current.pitch - mMeshRotation.pitch) <= 0.01f && std::abs(Current.roll - mMeshRotation.roll) <= 0.01f) {
+			return;
+		}
+
+		mSnapping = true;
+		FTransform Transform{GetActorTransform()};
+		Transform.mRotation = MakeActorRotation(Current.yaw - mMeshRotation.yaw);
+		SetActorTransform(Transform);
+		mSnapping = false;
+	}
+
 	bool AEscapeRecruit::IsSnapToGrid() const {
 		return mSnapToGrid;
 	}
@@ -324,6 +377,7 @@ namespace Engine {
 		(void)PreviousWorld;
 
 		SnapToGrid();
+		ApplyMeshRotation();
 		// 월드에 들어와야 에셋을 불러올 수 있으므로 여기서 다시 적용
 		ApplyMeshAssets();
 	}
@@ -332,6 +386,7 @@ namespace Engine {
 		(void)PreviousTransform;
 
 		SnapToGrid();
+		ApplyMeshRotation();
 	}
 
 	void AEscapeRecruit::SnapToGrid() {

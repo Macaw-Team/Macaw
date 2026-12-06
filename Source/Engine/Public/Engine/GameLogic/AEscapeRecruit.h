@@ -1,6 +1,8 @@
 #pragma once
 
 #include "Core/ReflectionMacros.h"
+#include "Core/Math/FQuat.h"
+#include "Core/Math/FRotator.h"
 #include "Core/Types.h"
 #include "CoreUObject/TDelegate.h"
 #include "CoreUObject/TObjectRef.h"
@@ -76,6 +78,9 @@ namespace Engine {
 		bool IsRecruitEnabled() const;
 		bool SetRecruitEnabled(bool Enabled);
 
+		const FRotator& GetMeshRotation() const;
+		bool SetMeshRotation(const FRotator& Rotation);
+
 		Engine::USkeletalMeshComponent* GetMesh() const;
 
 	private:
@@ -84,6 +89,10 @@ namespace Engine {
 		void OnActorTransformChanged(const FTransform& PreviousTransform) override;
 
 		void SnapToGrid();
+		// 지금 바라보는 방향(Yaw)은 두고 Pitch·Roll(과 Yaw 보정)을 MeshRotation 으로 맞춤
+		void ApplyMeshRotation();
+		// 바라보는 방향 Yaw(도)에 MeshRotation 을 더한 액터 회전
+		FQuat MakeActorRotation(float FacingYawDegrees) const;
 		// 격자가 칸을 만들었으면 서 있는 칸을 찾아 둠
 		bool ResolveCell();
 		void ApplyMeshAssets();
@@ -122,6 +131,12 @@ namespace Engine {
 		// 전체를 덮는 머티리얼. 비우면 메시에 들어 있는 머티리얼
 		UPROPERTY(Edit, Serialize, Category = "Look", Meta = (AssetType = "Material", EmptyLabel = "Mesh Default"), Getter = GetMaterialPath, Setter = SetMaterialPath)
 		Core::FString mMaterialPath{};
+
+		// 모델이 눕거나 옆을 보고 임포트됐을 때 바로 세우는 보정 회전(도). 예: 옆으로 누운 모델이면 Roll -90
+		// Pitch·Roll 은 그대로 적용하고 Yaw 는 바라보는 방향에 더함. 기다리는 동안과 군중을 따라 걸을 때 모두 적용
+		// 액터 회전의 Pitch·Roll 은 이 값으로 덮어쓰므로, 에디터에서는 액터 회전 대신 이 값을 바꿈
+		UPROPERTY(Edit, Serialize, Category = "Look", Getter = GetMeshRotation, Setter = SetMeshRotation)
+		FRotator mMeshRotation{};
 
 		UPROPERTY(ReadOnly, Serialize, Category = "Components")
 		CoreUObject::TObjectRef<Engine::USkeletalMeshComponent> mMesh{};

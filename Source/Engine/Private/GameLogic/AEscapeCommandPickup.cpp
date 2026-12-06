@@ -7,6 +7,7 @@
 #include "Engine/Component/UBoxComponent.h"
 #include "Engine/Component/UParticleSystemComponent.h"
 #include "Engine/GameLogic/AEscapeCharacter.h"
+#include "Engine/Week15/MenuButtonSounds.h"
 
 #include <cmath>
 #include <utility>
@@ -118,6 +119,7 @@ namespace Engine {
 
 		mCollected = true;
 		Character.UnlockCommand(mCommand);
+		Engine::PlayWeek15Sound(GetWorld(), Engine::Week15Sound::PickupCollect, 0.8f);
 		Character.ClearNearbyPickup(this);
 		mOverlappingCharacter = nullptr;
 

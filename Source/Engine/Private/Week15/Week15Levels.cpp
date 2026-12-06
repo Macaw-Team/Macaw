@@ -19,11 +19,10 @@ namespace Engine::Week15 {
 			// 지금 스테이지는 맵의 다음 맵(Default Target Map) 바로 앞 항목으로 찾으므로, 맵의 다음 맵이 이 목록 순서와 맞아야 한다
 			{"Maps/FlowTest0Cutscene.masset", "TUTORIAL", PlaceholderThumbnail, PlaceholderUVRect, {}},
 			{"Maps/Level01.masset", "LEVEL 1", PlaceholderThumbnail, PlaceholderUVRect, {"[VIP 이름 1]"}},
-			{"Maps/Level02.masset", "LEVEL 2", PlaceholderThumbnail, PlaceholderUVRect, {"[VIP 이름 1]"}},
+			{"Maps/Level02Collapse.masset", "LEVEL 2", PlaceholderThumbnail, PlaceholderUVRect, {"[VIP 이름 1]"}},
 			{"Maps/Level03.masset", "LEVEL 3", PlaceholderThumbnail, PlaceholderUVRect, {"[VIP 이름 1]"}},
-			{"Maps/FlowTest0.masset", "FLOW TEST 0", PlaceholderThumbnail, PlaceholderUVRect, {"[VIP 이름 1]"}},
-			{"Maps/FlowTest1.masset", "FLOW TEST 1", PlaceholderThumbnail, PlaceholderUVRect, {"[VIP 이름 1]"}},
-			{"Maps/FlowTest2.masset", "FLOW TEST 2", PlaceholderThumbnail, PlaceholderUVRect, {"[VIP 이름 1]"}},
+			{"Maps/FlowTestHard.masset", "LEVEL 4", PlaceholderThumbnail, PlaceholderUVRect, {"[VIP 이름 1]"}},
+			{"Maps/FlowTest5.masset", "LEVEL 5", PlaceholderThumbnail, PlaceholderUVRect, {"[VIP 이름 1]"}},
 		};
 
 		return Levels;

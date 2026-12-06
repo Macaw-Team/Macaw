@@ -93,8 +93,8 @@ namespace Engine {
 		void UpdateLavaGauge();
 		// 배속(UFastForwardSubsystem) 중이면 빨리감기 아이콘을 띄운다
 		void UpdateFastForwardIndicator();
-		// 군중(UCrowdSubsystem)의 추락·용암 누적 값이 늘었으면 효과음을 낸다. 출구 도착 폭죽은 스테이지에서 처음 도착할 때 한 번만 낸다
-		// 한꺼번에 여럿이 생겨도 종류마다 최소 간격 안에서는 한 번만 내며, 스테이지 클리어 중에는 내지 않는다
+		// 출구 도착 폭죽은 스테이지에서 처음 도착할 때 한 번만 낸다
+		// 추락·용암은 끊기지 않는 치익 반복음으로, 빠지는 사람이 생기면 커졌다가 없으면 천천히 잦아든다. 스테이지 클리어 중에는 내지 않는다
 		void UpdateCrowdSounds(float DeltaTime);
 		// 플레이어 둘레에서 걷는 사람이 가깝고 많을수록 군중 발소리 반복음을 크게 튼다. 일시정지 중에는 줄여 끈다
 		void UpdateCrowdWalkSound(float DeltaTime);
@@ -108,17 +108,16 @@ namespace Engine {
 
 		bool mCutsceneMode{};
 		Core::TArray<FHiddenWidget> mCutsceneHidden{};
-		// 군중 효과음 한 종류의 상태: 마지막으로 소리를 낸 누적 값과 다음 소리까지 남은 시간(초)
-		struct FCrowdSoundChannel {
-			Uint32 mLastValue{};
-			float mCooldown{};
-		};
 		// 처음 Tick에 군중의 현재 누적 값을 받아 두었는지. 받기 전에는 소리를 내지 않는다
 		bool mCrowdSoundsSynced{};
 		// 이 스테이지에서 처음 출구에 도착한 폭죽 소리를 냈는지(이미 도착한 사람이 있었으면 내지 않은 채로 true)
 		bool mFirstRescueHandled{};
-		// 추락과 용암에 빠짐은 같은 소리라 한 채널로 센다(같은 Tick에 겹쳐 두 번 울리지 않게)
-		FCrowdSoundChannel mSizzleSound{};
+		// 추락·용암 치익 반복음: 마지막으로 본 추락+용암 번호, 반복음 번호(0이면 아직 틀지 않음),
+		// 남은 크기(사람이 빠지면 1이 되고 시간이 지나며 0으로 줄어듦), 지금 볼륨
+		Uint32 mLastSizzleSerial{};
+		Uint32 mSizzleLoop{};
+		float mSizzleLevel{};
+		float mSizzleVolume{};
 		// 군중 발소리 반복음 번호(UAudioSubsystem). 0이면 아직 틀지 않음
 		Uint32 mCrowdWalkLoop{};
 		// 지금 반복음 볼륨. 목표 볼륨을 향해 부드럽게 따라간다
