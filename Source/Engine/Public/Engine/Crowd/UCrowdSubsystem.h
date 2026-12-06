@@ -177,6 +177,9 @@ namespace Engine {
         /** @brief 아직 생기지 않은 인원(스포너 요청의 남은 수)입니다. */
         Uint32 GetPendingSpawnCount() const;
 
+        /** @brief 우리에 갇히지 않은 인원과 갇히지 않은 채 생길 인원의 합입니다. 0이면 바닥 스위치를 밟을 사람이 없습니다. */
+        Uint32 GetFreeCrowdCount() const;
+
         /**
          * @brief 한 프레임에 군중을 나눠 돌리는 최대 횟수입니다. 1이면 예전처럼 한 번(최대 0.05초)만 돌립니다.
          * @details 천국 전환(UHeavenTransitionSubsystem)이 흰 화면 뒤에서 남은 게임을 배속으로 끝낼 때 올립니다.

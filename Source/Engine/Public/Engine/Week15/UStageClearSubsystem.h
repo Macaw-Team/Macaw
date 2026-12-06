@@ -15,12 +15,17 @@ namespace Engine {
 	class AStageClearCameraArea;
 	class ULevelSelectOverlayWidget;
 	class UStageClearBannerWidget;
+	class UWorld;
 
 	// 스테이지 클리어 연출을 진행하는 월드 서브시스템
 	// 플레이어가 골(AEscapeGoalVolume)에 들어가면 시작한다. 제한 시간이 남아 있으면 용암이 다 차오를 때까지
 	// 월드를 빠르게 돌리고(UFastForwardSubsystem), 그동안은 계속 진행 입력을 받지 않는다
 	// 맵에 AStageTimer가 있으면 골에 들어갈 때만 시작한다. 골에 못 들어간 채 제한 시간이 끝나면 실패(UStageFailSubsystem)이고 클리어 연출은 하지 않는다
 	// 타이머가 없는 맵은 군중(UCrowdSubsystem)이 한 명이라도 골에 도착하면 시작한다
+	// 종료 조건(12/7): 스테이지가 끝날 때(용암이 다 차오름, 또는 맵에 걷는 군중이 한 명도 안 남음) 구출이 0명이면 클리어가 아니라 실패(UStageFailSubsystem)다
+	// 스위치를 밟을 수 있는(우리에 갇히지 않은) 군중이 한 명도 안 남으면 용암을 기다리지 않고 바로 끝낸다: 구출이 있으면 클리어, 없으면 실패
+	// 스테이지마다 구출·추락 인원을 게임 인스턴스 세션 값에 남긴다. 다음 스테이지는 앞 스테이지 구출 인원만큼 첫 스포너에 사람을 더하고,
+	// 추락 수(UCrowdCounterWidget)는 앞 스테이지들의 합(GetCarriedFell)을 이어서 센다. 메인 메뉴로 돌아가면 모두 지운다
 	// 카메라가 맵 전체를 비추는 궤도로 블렌드한 뒤 맵 중심을 보며 공전하고(AStageClearCameraArea가 있는 맵은 그 영역 안에서 돈다),
 	// 좌클릭·스페이스·엔터를 누르면 스테이지 선택 오버레이를 띄운다.
 	// 스테이지 선택과 전환은 오버레이(ULevelSelectOverlayWidget)가 맡는다. 메인 메뉴에서는 클리어 연출을 하지 않는다.
@@ -53,6 +58,12 @@ namespace Engine {
 		// 띄운 배너가 있으면 사라지게 한다(스테이지 위 천국 연출이 시작할 때도 부른다)
 		void DismissBanner();
 
+		// 앞(지금 판을 뺀) 스테이지들에서 추락·용암으로 잃은 인원의 합. 메인 메뉴로 돌아가면 0부터 다시 센다
+		static Uint32 GetCarriedFell(const Engine::UWorld* World);
+
+		// 구출 0명으로 실패시킨다. 클리어 연출 중이면 배너를 거두고 계속 진행 입력을 막는다(천국 연출도 부른다). 실패를 시작했으면 true
+		bool FailNoRescue();
+
 	private:
 		enum class EPhase : Uint8 {
 			Idle,
@@ -72,6 +83,12 @@ namespace Engine {
 		bool IsClearConditionMet() const;
 		// 골에 도착한 군중이 한 명이라도 있는지 여부
 		bool HasCrowdArrived() const;
+		// 스위치를 밟을 수 있는(갇히지 않은) 군중도, 생길 군중도, 풀려나는 중인 우리도 없는지. 군중이 한 번도 안 나온 맵(이벤트 스폰 전)은 false
+		bool IsCrowdExhausted() const;
+		// 첫 Tick에 한 번: 메인 메뉴면 남긴 값을 모두 지우고, 스테이지면 바로 앞 스테이지 구출 인원만큼 첫 스포너에 사람을 더한다
+		void ApplyCarriedCrowd();
+		// 클리어 연출 중 이번 판의 구출·추락 인원을 세션 값에 남긴다(바뀌었을 때만 쓴다). 실패한 판은 남기지 않는다
+		void UpdateRescuedRecord();
 		// 플레이어 폰의 위치가 켜져 있는 골 볼륨 안에 있는지 여부
 		bool IsPlayerInGoal() const;
 		// 클리어한 이번 판의 VIP 결과를 스테이지 선택 메뉴가 볼 기록에 남긴다
@@ -107,6 +124,16 @@ namespace Engine {
 		bool mGoalHandled{};
 		// 제한 시간이 끝나기를 기다리는 중. VIP 기록은 끝난 뒤에 남긴다
 		bool mAwaitingLava{};
+		// 군중이 다 사라진 것을 이미 처리했다
+		bool mExhaustHandled{};
+		// 구출 0명으로 실패시켰다. 계속 진행 입력을 받지 않는다
+		bool mNoRescueFailed{};
+		// 아직 구출이 없어 "STAGE COMPLETED" 배너를 첫 구출 때까지 미뤘다
+		bool mBannerPending{};
+		// 이번 판에 세션 값으로 남긴 구출·추락 인원(아직 안 남겼으면 ~0)과, 첫 Tick 처리(메뉴 정리·인원 넘겨받기)를 했는지 여부
+		Uint32 mRecordedRescued{~0u};
+		Uint32 mRecordedFell{~0u};
+		bool mRecordChecked{};
 		CoreUObject::TObjectRef<Engine::ACameraActor> mOrbitCamera{};
 		// HUD가 소유하는 스테이지 선택 오버레이
 		CoreUObject::TObjectRef<Engine::ULevelSelectOverlayWidget> mStageSelect{};

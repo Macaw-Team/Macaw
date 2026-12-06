@@ -70,6 +70,10 @@ namespace Engine {
 		// 실패 연출을 시작한다. 이미 실패했거나, 클리어 연출 중이거나, 실행 중인 스테이지가 아니면 false
 		bool StartStageFail();
 
+		// 구출 0명으로 스테이지가 끝났을 때의 실패. 플레이어를 태우지 않고 곧바로 실패 화면을 띄운다
+		// 클리어 연출 중이어도 받는다(UStageClearSubsystem·UHeavenTransitionSubsystem이 부름). 이미 실패했거나 실행 중인 스테이지가 아니면 false
+		bool StartNoRescueFail();
+
 		// 지금 스테이지를 처음부터 다시 연다. 실패 화면이 떠 있을 때만 받는다. 전환을 시작하면 true
 		bool RetryStage();
 
@@ -142,6 +146,8 @@ namespace Engine {
 		EPhase mPhase{EPhase::Idle};
 		// 남은 목숨
 		Int32 mLives{StartingLives};
+		// 실패 화면 안내 문구. 비어 있으면 위젯 기본 문구(용암)
+		Core::FString mFailSubtitle{};
 		// 이번 죽음이 목숨을 쓴 것이라 다 타면 실패 화면 대신 되살린다
 		bool mReviveAfterBurn{};
 		// 이번 죽음에 불·연기 파티클과 색 변화를 쓰는지(맵 밖 낙하는 쓰지 않음)

@@ -51,6 +51,18 @@ namespace Engine {
         /** @brief 스위치를 기다리는 대기 무리를 미리 보여 주는 중이면(ShowWaitingCrowd) true입니다. */
         bool IsHoldingCrowd() const { return mHoldGroup != 0; }
 
+        /** @brief 플레이 시작 때 바로 만드는 스포너인지(SpawnOnBeginPlay이고 스위치를 기다리지 않음) 여부입니다. 앞 스테이지 구출 인원을 더할 스포너를 고를 때 씁니다. */
+        bool SpawnsOnBeginPlay() const { return mSpawnOnBeginPlay && mWaitSwitchTag.empty(); }
+
+        /** @brief 스위치가 눌려 풀림 연출 중이고 아직 사람을 내보내지 않았으면 true입니다. */
+        bool IsReleasePending() const { return mReleasing && !mCrowdReleased; }
+
+        /**
+         * @brief 이 스포너 자리에서 Count명을 바로 걷는 사람으로 더 만듭니다(앞 스테이지에서 구출한 인원 넘겨받기).
+         * @return 요청을 받았으면 true입니다.
+         */
+        bool SpawnExtra(Uint32 Count) { return Count > 0 && SpawnAmount(Count, 0); }
+
         /**
          * @brief 바닥 스위치가 눌렸을 때 스위치가 부릅니다. 태그가 WaitSwitchTag와 같고 아직 내보내지 않았으면 SpawnCrowd()를 부릅니다.
          * @return 이번 호출로 군중을 내보냈으면 true입니다.

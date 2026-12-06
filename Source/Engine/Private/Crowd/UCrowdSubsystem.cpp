@@ -362,6 +362,10 @@ namespace Engine {
         return mSimulation->GetPendingSpawnCount();
     }
 
+    Uint32 UCrowdSubsystem::GetFreeCrowdCount() const {
+        return mSimulation->GetFreeCrowdCount();
+    }
+
     void UCrowdSubsystem::SetSubstepLimit(Uint32 Limit) {
         mSimulation->SetSubstepLimit(Limit);
     }

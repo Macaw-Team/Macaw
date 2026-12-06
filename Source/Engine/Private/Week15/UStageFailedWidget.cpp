@@ -129,6 +129,14 @@ namespace Engine {
 		return true;
 	}
 
+	void UStageFailedWidget::SetSubtitle(const Core::FString& Text) {
+		mSubtitleText = Text;
+
+		if (mSubtitle != nullptr) {
+			mSubtitle->SetText(mSubtitleText.empty() ? Core::FString{SubtitleText} : mSubtitleText);
+		}
+	}
+
 	bool UStageFailedWidget::IsInteractive() const {
 		return !mRetryRequested && mElapsed >= DetailStartSeconds + DetailSeconds;
 	}
@@ -168,7 +176,7 @@ namespace Engine {
 		mRootCanvas->AddChild(std::move(Title));
 
 		std::unique_ptr<Engine::UTextBlock> Subtitle{};
-		mSubtitle = MakeText("StageFailedSubtitle", SubtitleText, SubtitleColor, Subtitle);
+		mSubtitle = MakeText("StageFailedSubtitle", mSubtitleText.empty() ? Core::FString{SubtitleText} : mSubtitleText, SubtitleColor, Subtitle);
 		mSubtitle->SetFontSize(SubtitleFontSize);
 		mSubtitle->SetZOrder(ContentZOrder);
 		PlaceCentered(*mSubtitle, SubtitleCenterY, SubtitleBoxWidth, SubtitleBoxHeight);

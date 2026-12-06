@@ -607,6 +607,37 @@ namespace Engine {
 		return true;
 	}
 
+	bool UStageFailSubsystem::StartNoRescueFail() {
+		Engine::UWorld* World{GetWorld()};
+
+		if (mPhase != EPhase::Idle || World == nullptr || World->GetPlayState() != Engine::EWorldPlayState::Playing) {
+			return false;
+		}
+
+		// 메인 메뉴는 스테이지가 아니다
+		if (CoreUObject::Cast<Engine::AMainMenuGameMode>(World->GetAuthGameMode()) != nullptr) {
+			return false;
+		}
+
+		mFailHandled = true;
+		mBurnEffects = false;
+		mReviveAfterBurn = false;
+		mElapsed = 0.0f;
+		mBurnDuration = BurnSeconds;
+		mFailSubtitle = "실패 - 인간들이 다 죽었습니다";
+
+		if (Engine::APlayerController* Controller{World->GetFirstPlayerController()}) {
+			Controller->SetInputMode(Engine::EPlayerInputMode::UIOnly);
+		}
+
+		ShowFailedScreen();
+		mPhase = EPhase::AwaitingRetry;
+
+		MACAW_LOG(LogStageFail, Log, "[StageFail] Stage failed: nobody was rescued");
+
+		return true;
+	}
+
 	bool UStageFailSubsystem::BeginPlayerBurn() {
 		Engine::UWorld* World{GetWorld()};
 		Engine::APlayerController* Controller{World != nullptr ? World->GetFirstPlayerController() : nullptr};
@@ -913,6 +944,10 @@ namespace Engine {
 		}
 
 		mWidget = CoreUObject::MakeObjectRef(RawWidget);
+
+		if (!mFailSubtitle.empty()) {
+			RawWidget->SetSubtitle(mFailSubtitle);
+		}
 	}
 
 	bool UStageFailSubsystem::WasRetryKeyPressed() const {

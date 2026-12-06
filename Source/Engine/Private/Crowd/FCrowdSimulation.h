@@ -141,6 +141,9 @@ namespace Engine {
         /** @brief 지금 인원입니다. */
         Uint32 GetAgentCount() const;
 
+        /** @brief 우리에 갇히지 않은(mHold 0) 인원과 갇히지 않은 채 생길 인원의 합입니다. 스위치를 밟을 수 있는 군중이 남았는지 볼 때 씁니다. */
+        Uint32 GetFreeCrowdCount() const;
+
         /** @brief 격자 칸(X, Y, 층 Z)에 마지막으로 들어선 뒤 아직 그 칸에 있는 인원입니다. 떨어지는 사람과 지울 사람은 뺍니다. (스위치용) */
         Uint32 CountAgentsInCell(Int32 X, Int32 Y, Int32 Z) const;
 

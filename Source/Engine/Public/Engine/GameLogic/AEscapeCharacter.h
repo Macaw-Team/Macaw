@@ -90,6 +90,8 @@ namespace Engine {
 		// 땅에 서 있을 때 발밑 칸의 흐름(컨베이어)만큼 밀림. 막히면 벽을 따라 미끄러짐
 		void ApplyGroundFlow(float DeltaTime);
 		void ApplyEscapeCameraSettings();
+		// 플레이 시작 때 카메라가 입구 정문(본대 스포너)을 바라보게 함
+		void FaceCameraTowardCrowdGate();
 		// 마우스 휠: 위로 굴리면 줌인(카메라가 가까워짐), 아래로 굴리면 줌아웃
 		void HandleZoomInput(const Core::FInput& Input);
 		// 카메라 거리를 목표 거리로 부드럽게 옮김

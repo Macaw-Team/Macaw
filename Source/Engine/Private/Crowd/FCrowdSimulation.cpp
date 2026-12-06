@@ -371,7 +371,7 @@ namespace Engine {
             }
         }
 
-        // 구·로고로 날아가는 사람: 아직 자리에 박히지 않은 사람만. 맨 나중에 들어온 사람부터 상한까지 뿌립니다.
+        // 구·로고로 날아가는 사람: 아직 자리에 박히지 않은 사람만. 맨 나중에 들어온 사람부터 상한까지, 솟는 사람처럼 몸 가운데(발 + 0.9 m)에 뿌립니다.
         if (mSettings.mOrbitFlightTrail && mOrbit.Num() != 0 && mOrbit.mHasCenter) {
             const float Cos{std::cos(mOrbit.mSpin)};
             const float Sin{std::sin(mOrbit.mSpin)};
@@ -386,7 +386,7 @@ namespace Engine {
 
                 const float LX{mOrbit.mLocalX[Member]};
                 const float LY{mOrbit.mLocalY[Member]};
-                Positions.push_back(FVector{mOrbit.mCenterX + LX * Cos - LY * Sin, mOrbit.mCenterY + LX * Sin + LY * Cos, CenterZ + mOrbit.mLocalZ[Member]});
+                Positions.push_back(FVector{mOrbit.mCenterX + LX * Cos - LY * Sin, mOrbit.mCenterY + LX * Sin + LY * Cos, CenterZ + mOrbit.mLocalZ[Member] + 0.9f});
             }
         }
 
@@ -468,6 +468,24 @@ namespace Engine {
 
     Uint32 FCrowdSimulation::GetAgentCount() const {
         return mAgents.Num();
+    }
+
+    Uint32 FCrowdSimulation::GetFreeCrowdCount() const {
+        Uint32 Count{};
+
+        for (Uint32 Index{}; Index < mAgents.Num(); ++Index) {
+            if (mAgents.mHold[Index] == 0) {
+                ++Count;
+            }
+        }
+
+        for (const FSpawnRequest& Request : mSpawnRequests) {
+            if (Request.mHold == 0) {
+                Count += Request.mPending;
+            }
+        }
+
+        return Count;
     }
 
     Uint32 FCrowdSimulation::CountAgentsInCell(Int32 X, Int32 Y, Int32 Z) const {

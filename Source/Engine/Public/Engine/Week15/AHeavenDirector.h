@@ -14,6 +14,7 @@ namespace Engine {
 	class ACharacter;
 	class UAmbientLightComponent;
 	class UDirectionalLightComponent;
+	struct FCrowdSettings;
 	class UHeavenFadeWidget;
 	class UHeavenRescuedWidget;
 	class UHeightFogComponent;
@@ -70,6 +71,8 @@ namespace Engine {
 		void UpdateMood(float DeltaTime);
 		// 마지막 연출 카메라와 승천하는 플레이어를 옮긴다
 		void UpdateFinale(float DeltaTime);
+		// 승천하는 플레이어 몸을 군중과 같은 빛기둥(P_AscendTrail의 Beam)으로 감싼다
+		void SpawnPlayerBeam(const FVector& BodyCenter, const Engine::FCrowdSettings& Settings, float DeltaTime);
 		// 로고 가운데(월드)와 로고가 향하는 쪽 단위 벡터
 		FVector GetLogoCenter() const;
 		FVector GetLogoNormal() const;
@@ -317,6 +320,9 @@ namespace Engine {
 		float mAscendSpeed{};
 		float mAscendRise{};
 		FVector mAscendStart{};
+		// 플레이어 빛기둥을 뿌리는 파티클 액터와 다음에 뿌릴 때까지 남은 시간(초)
+		CoreUObject::TObjectRef<Engine::AActor> mBeamActor{};
+		float mBeamTimer{};
 		Engine::UDirectionalLightComponent* mSun{};
 		Engine::UAmbientLightComponent* mAmbient{};
 		Engine::UHeightFogComponent* mFog{};

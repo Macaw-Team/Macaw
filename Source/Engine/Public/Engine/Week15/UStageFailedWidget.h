@@ -32,6 +32,9 @@ namespace Engine {
 		// 등장 연출이 끝나 RETRY를 받을 수 있는지 여부
 		bool IsInteractive() const;
 
+		// "실패" 아래 안내 문구를 바꾼다(기본: 용암). 화면을 띄운 뒤에 불러도 된다
+		void SetSubtitle(const Core::FString& Text);
+
 	private:
 		void BuildWidgetTree();
 		// 연출 진행값에 맞게 흐림·글자 크기·불투명도·버튼 호버를 정한다
@@ -48,6 +51,8 @@ namespace Engine {
 		Engine::UButton* mRetryButton{};
 		Engine::UTextBlock* mRetryLabel{};
 		Engine::UTextBlock* mHint{};
+		// 안내 문구. 비어 있으면 기본 문구
+		Core::FString mSubtitleText{};
 
 		// 등장 연출 경과 시간(초)
 		float mElapsed{};
