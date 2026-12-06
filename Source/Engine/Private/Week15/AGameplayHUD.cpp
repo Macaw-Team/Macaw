@@ -2,8 +2,12 @@
 
 #include "Core/Input.h"
 #include "CoreUObject/Reflection/Cast.h"
+#include "Engine/ACameraActor.h"
 #include "Engine/APawn.h"
+#include "Engine/APlayerCameraManager.h"
 #include "Engine/APlayerController.h"
+#include "Engine/Audio/UAudioSubsystem.h"
+#include "Engine/Crowd/UCrowdSubsystem.h"
 #include "Engine/FWorldContext.h"
 #include "Engine/GameLogic/AEscapeCharacter.h"
 #include "Engine/GameLogic/AEscapeCommandPickup.h"
@@ -13,18 +17,24 @@
 #include "Engine/ULevel.h"
 #include "Engine/UWorld.h"
 #include "Engine/Week15/AHelpTriggerVolume.h"
+#include "Engine/Week15/AIntroCutsceneDirector.h"
+#include "Engine/Week15/AMainMenuGameMode.h"
 #include "Engine/Week15/UCommandSelectorWidget.h"
 #include "Engine/Week15/UControlsBarWidget.h"
 #include "Engine/Week15/UCrowdCounterWidget.h"
 #include "Engine/Week15/UFastForwardIndicatorWidget.h"
 #include "Engine/Week15/UFastForwardSubsystem.h"
 #include "Engine/Week15/UFallDirectionWidget.h"
+#include "Engine/Week15/MenuButtonSounds.h"
 #include "Engine/Week15/UPauseMenuWidget.h"
 #include "Engine/Week15/UPickupHelpOverlayWidget.h"
 #include "Engine/Week15/UStageClearSubsystem.h"
 #include "Engine/Week15/ALava.h"
 #include "Engine/Week15/ULavaGaugeWidget.h"
 #include "Engine/Week15/UVipStatusWidget.h"
+
+#include <algorithm>
+#include <cmath>
 
 namespace Engine {
 	namespace {
@@ -41,6 +51,10 @@ namespace Engine {
 		constexpr float CommandListIntroDelaySeconds{0.3f};
 		// 명령 목록이 출발한 뒤 조작법 띠가 출발하기까지의 간격(초)
 		constexpr float ControlsBarIntroGapSeconds{0.25f};
+		// 시작 연출을 마치고 플레이어 카메라로 돌아오는 블렌드 시간(초). 스테이지 클리어의 블렌드와 같다
+		constexpr float IntroReturnBlendSeconds{1.5f};
+		// 첫 프레임처럼 긴 프레임이 공전을 건너뛰지 않게 한 프레임 시간을 제한한다
+		constexpr float IntroMaxStepSeconds{1.0f / 30.0f};
 
 		// 활성 레벨에서 처음 만나는 T 액터. 없으면 nullptr
 		template <typename T>
@@ -119,9 +133,21 @@ namespace Engine {
 	void AGameplayHUD::Tick(float DeltaTime) {
 		Engine::AGameHUD::Tick(DeltaTime);
 
+		// 군중 효과음은 컷씬 중에도 낸다(누적 값을 계속 따라가야 컷씬이 끝날 때 한꺼번에 울리지 않는다)
+		UpdateCrowdSounds(DeltaTime);
+		UpdateCrowdWalkSound(DeltaTime);
+
 		// 컷씬 중에는 일시정지만 받는다
 		if (mCutsceneMode) {
 			HandlePauseInput();
+			return;
+		}
+
+		// 시작 연출 중에는 게임 위젯을 숨기고 연출만 다룬다. 연출 중에는 Esc 일시정지도 받지 않는다
+		if (UpdateIntroTour(DeltaTime)) {
+			UpdateCommandList();
+			UpdateCrowdCounter();
+			UpdateLavaGauge();
 			return;
 		}
 
@@ -141,12 +167,159 @@ namespace Engine {
 		HandlePauseInput();
 	}
 
+	void AGameplayHUD::EndPlay() {
+		// 반복음은 게임 인스턴스의 오디오가 들고 있어 월드가 바뀌어도 남으므로 여기서 멈춘다
+		const Engine::UWorld* World{GetWorld()};
+		const Engine::UGameInstance* GameInstance{World != nullptr ? World->GetGameInstance() : nullptr};
+
+		if (Engine::UAudioSubsystem* Audio{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UAudioSubsystem>() : nullptr}) {
+			Audio->StopLoop(mCrowdWalkLoop);
+			Audio->StopLoop(mSizzleLoop);
+		}
+
+		mCrowdWalkLoop = 0;
+		mSizzleLoop = 0;
+
+		Engine::AGameHUD::EndPlay();
+	}
+
+	bool AGameplayHUD::UpdateIntroTour(float DeltaTime) {
+		Engine::UWorld* World{GetWorld()};
+
+		if (mIntroPhase == EIntroPhase::Done || World == nullptr) {
+			return false;
+		}
+
+		if (mIntroPhase == EIntroPhase::Pending && !BeginIntroTour(*World)) {
+			mIntroPhase = EIntroPhase::Done;
+
+			return false;
+		}
+
+		Engine::APlayerCameraManager* CameraManager{World->GetPlayerCameraManager()};
+		Engine::UControlsBarWidget* ControlsBar{mControlsBar.Get()};
+
+		if (CameraManager == nullptr) {
+			FinishIntroTour(*World);
+
+			return false;
+		}
+
+		// 월드가 멈춰 있어 카메라 관리자가 스스로 갱신하지 않으므로 직접 갱신한다
+		const float Step{std::isfinite(DeltaTime) ? std::clamp(DeltaTime, 0.0f, IntroMaxStepSeconds) : 0.0f};
+		mIntroOrbit.Advance(Step);
+		CameraManager->UpdateCamera(Core::FTime::FromBase(Step));
+
+		if (mIntroPhase == EIntroPhase::Returning) {
+			if (!CameraManager->IsBlending()) {
+				FinishIntroTour(*World);
+
+				return false;
+			}
+
+			return true;
+		}
+
+		// 화면 전환이 끝나 연출이 보이기 시작한 뒤에 안내를 올리고 입력을 받는다
+		if (!IsScreenTransitioning()) {
+			ShowControlsBar(Engine::EControlsPromptSet::StageClear, Engine::ControlsKey::All);
+
+			const Core::FInput* Input{World->GetFrameInput()};
+			const bool Continue{Input != nullptr && (Input->WasPressed(Core::EKey::MouseLeft, Core::EInputRoute::Game) ||
+				Input->WasPressed(Core::EKey::Space, Core::EInputRoute::Game) ||
+				Input->WasPressed(Core::EKey::Enter, Core::EInputRoute::Game))};
+
+			if (Continue) {
+				if (ControlsBar != nullptr) {
+					ControlsBar->SlideOut();
+				}
+
+				Engine::AActor* ReturnTarget{mIntroReturnTarget.Get()};
+
+				if (ReturnTarget != nullptr && !ReturnTarget->IsPendingDestroy() &&
+					CameraManager->SetViewTargetWithBlend(ReturnTarget, Core::FTime::FromBase(IntroReturnBlendSeconds), Engine::EViewTargetBlendFunction::Cubic)) {
+					mIntroPhase = EIntroPhase::Returning;
+				} else {
+					FinishIntroTour(*World);
+
+					return false;
+				}
+			}
+		}
+
+		return true;
+	}
+
+	bool AGameplayHUD::IsIntroTourActive() const {
+		return mIntroPhase == EIntroPhase::Orbiting || mIntroPhase == EIntroPhase::Returning;
+	}
+
+	bool AGameplayHUD::BeginIntroTour(Engine::UWorld& World) {
+		Engine::APlayerCameraManager* CameraManager{World.GetPlayerCameraManager()};
+		Engine::APlayerController* Controller{World.GetFirstPlayerController()};
+
+		// 이미 멈춘 월드(편집 등)나 메인 메뉴, 컷씬이 있는 맵은 연출하지 않는다
+		if (World.GetPlayState() != Engine::EWorldPlayState::Playing || CameraManager == nullptr || Controller == nullptr ||
+			CoreUObject::Cast<Engine::AMainMenuGameMode>(World.GetAuthGameMode()) != nullptr ||
+			FindFirstActor<Engine::AIntroCutsceneDirector>(World) != nullptr) {
+			return false;
+		}
+
+		mIntroReturnTarget = CoreUObject::MakeObjectRef(CameraManager->GetViewTarget());
+
+		// 플레이어가 보던 방향의 뒤쪽에서 공전을 시작한다
+		const FRotator ViewRotation{CameraManager->GetCameraRotation()};
+
+		if (!mIntroOrbit.Begin(World, *CameraManager, ViewRotation.yaw + 180.0f)) {
+			return false;
+		}
+
+		// 화면 전환이 걷히면 곧바로 공전 화면이 보이도록 블렌드 없이 바꾼다
+		if (!CameraManager->SetViewTarget(mIntroOrbit.GetCamera()) || !World.SetPaused(true)) {
+			mIntroOrbit.Destroy();
+
+			return false;
+		}
+
+		// 캐릭터 조작을 막는다. 연출이 끝나면 원래 모드로 돌린다
+		mIntroInputMode = Controller->GetInputMode();
+		Controller->SetInputMode(Engine::EPlayerInputMode::UIOnly);
+
+		// 조작법 띠는 연출 안내를 올릴 때까지 내려 둔다
+		if (Engine::UControlsBarWidget* ControlsBar{mControlsBar.Get()}) {
+			ControlsBar->SlideOut();
+		}
+
+		mIntroPhase = EIntroPhase::Orbiting;
+
+		return true;
+	}
+
+	void AGameplayHUD::FinishIntroTour(Engine::UWorld& World) {
+		mIntroOrbit.Destroy();
+		mIntroReturnTarget = {};
+
+		if (Engine::APlayerCameraManager* CameraManager{World.GetPlayerCameraManager()}; CameraManager != nullptr && CameraManager->IsBlending()) {
+			// 블렌드를 건너뛰는 경우에도 플레이어 카메라로 확실히 돌아간다
+			CameraManager->UpdateCamera(Core::FTime::FromBase(IntroReturnBlendSeconds));
+		}
+
+		if (Engine::APlayerController* Controller{World.GetFirstPlayerController()}) {
+			Controller->SetInputMode(mIntroInputMode);
+		}
+
+		World.SetPaused(false);
+		mIntroPhase = EIntroPhase::Done;
+		// 연출 동안 미뤄 둔 조작법 띠를 평소처럼 올린다
+		mHelpDirty = true;
+	}
+
 	bool AGameplayHUD::OpenCommandPlacementHelp() {
 		const Engine::UPauseMenuWidget* PauseMenu{mPauseMenu.Get()};
 		const Engine::UStageClearSubsystem* StageClear{GetStageClear()};
 		Engine::UPickupHelpOverlayWidget* Help{mPickupHelp.Get()};
 
-		if (Help == nullptr || mCutsceneMode || IsScreenTransitioning() || (PauseMenu != nullptr && PauseMenu->IsOpen()) ||
+		if (Help == nullptr || mCutsceneMode || IsIntroTourActive() || IsScreenTransitioning() || (PauseMenu != nullptr && PauseMenu->IsOpen()) ||
 			(StageClear != nullptr && StageClear->IsStageClearActive())) {
 			return false;
 		}
@@ -225,7 +398,7 @@ namespace Engine {
 		const Engine::ALava* Lava{mLava.Get()};
 		const Engine::AEscapeGoalVolume* Goal{mGoal.Get()};
 		const Engine::UStageClearSubsystem* StageClear{GetStageClear()};
-		const bool Visible{Lava != nullptr && Goal != nullptr && (StageClear == nullptr || !StageClear->IsStageClearActive())};
+		const bool Visible{Lava != nullptr && Goal != nullptr && !IsIntroTourActive() && (StageClear == nullptr || !StageClear->IsStageClearActive())};
 
 		if (Visible) {
 			// 골이 가장 높은 곳이 아닐 수 있으므로 용암이 멈추는 높이와 골 중 높은 쪽이 바의 위 끝이다
@@ -500,7 +673,7 @@ namespace Engine {
 
 		// 새로 얻은 명령은 루트 아이템 도움말 창이 닫힌 뒤에 나타나게 한다
 		CommandList->SetTransitionHeld(IsPickupHelpOpen());
-		CommandList->SetShouldShow(!StageClearActive && !LevelSelectOpen);
+		CommandList->SetShouldShow(!StageClearActive && !LevelSelectOpen && !IsIntroTourActive());
 	}
 
 	void AGameplayHUD::UpdateCrowdCounter() {
@@ -511,7 +684,7 @@ namespace Engine {
 
 		const bool StageClearActive{StageClear != nullptr && StageClear->IsStageClearActive()};
 		const bool LevelSelectOpen{PauseMenu != nullptr && PauseMenu->IsLevelSelectOpen()};
-		const bool ShouldShow{!StageClearActive && !LevelSelectOpen};
+		const bool ShouldShow{!StageClearActive && !LevelSelectOpen && !IsIntroTourActive()};
 
 		if (CrowdCounter != nullptr) {
 			CrowdCounter->SetShouldShow(ShouldShow);
@@ -524,6 +697,92 @@ namespace Engine {
 		if (Engine::UVipStatusWidget* VipStatus{mVipStatus.Get()}) {
 			VipStatus->SetShouldShow(ShouldShow);
 		}
+	}
+
+	void AGameplayHUD::UpdateCrowdSounds(float DeltaTime) {
+		const Engine::UWorld* World{GetWorld()};
+		const Engine::UCrowdSubsystem* Crowd{World != nullptr ? World->GetSubsystem<Engine::UCrowdSubsystem>() : nullptr};
+
+		if (Crowd == nullptr) {
+			return;
+		}
+
+		const Engine::UStageClearSubsystem* StageClear{GetStageClear()};
+		const bool Muted{StageClear != nullptr && StageClear->IsStageClearActive()};
+
+		// 출구 도착 폭죽은 스테이지에서 처음 도착할 때 한 번만 낸다
+		if (!mFirstRescueHandled && Crowd->GetArrivedCount() > 0) {
+			mFirstRescueHandled = true;
+
+			if (mCrowdSoundsSynced && !Muted) {
+				Engine::PlayWeek15Sound(World, Engine::Week15Sound::CrowdRescue, 0.7f);
+			}
+		}
+
+		// 추락·용암 치익: 새로 빠진 사람이 있으면 크기를 가득 채우고, 없으면 SizzleFadeSeconds 동안 줄인다
+		// 계속 빠지는 동안은 크기가 다시 채워져 소리가 끊기지 않고 이어진다
+		constexpr float SizzleFadeSeconds{0.9f};
+		constexpr float SizzleMaxVolume{0.3f};
+		// 볼륨이 크기를 따라가는 빠르기(1/초). 갑자기 켜질 때 딸깍 소리가 나지 않을 만큼만 부드럽게
+		constexpr float SizzleFollowRate{25.0f};
+		const Uint32 SizzleSerial{Crowd->GetFallEventSerial() + Crowd->GetBurnEventSerial()};
+
+		if (mCrowdSoundsSynced && !Muted && SizzleSerial > mLastSizzleSerial) {
+			mSizzleLevel = 1.0f;
+		}
+
+		mLastSizzleSerial = SizzleSerial;
+		mSizzleLevel = std::max(0.0f, mSizzleLevel - std::max(0.0f, DeltaTime) / SizzleFadeSeconds);
+		mSizzleVolume += (SizzleMaxVolume * mSizzleLevel - mSizzleVolume) * std::min(1.0f, std::max(0.0f, DeltaTime) * SizzleFollowRate);
+
+		const Engine::UGameInstance* GameInstance{World->GetGameInstance()};
+
+		if (Engine::UAudioSubsystem* Audio{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UAudioSubsystem>() : nullptr}) {
+			// 처음 들려야 할 때 0 볼륨으로 틀어 두고 이후로는 볼륨만 바꾼다
+			if (mSizzleLoop == 0 && mSizzleLevel > 0.0f) {
+				mSizzleLoop = Audio->PlayLoop2D(Engine::Week15Sound::CrowdSizzleLoop, 0.0f);
+			}
+
+			Audio->SetLoopVolume(mSizzleLoop, mSizzleVolume);
+		}
+
+		mCrowdSoundsSynced = true;
+	}
+
+	void AGameplayHUD::UpdateCrowdWalkSound(float DeltaTime) {
+		// 발소리가 들리는 거리(m), 최대 볼륨이 되는 발소리 크기(UCrowdSubsystem::MeasureWalkingLoudness), 최대 볼륨
+		constexpr float HearRadius{30.0f};
+		constexpr float FullLoudness{6.0f};
+		constexpr float MaxVolume{0.5f};
+		// 목표 볼륨을 따라가는 빠르기(1/초)
+		constexpr float FollowRate{4.0f};
+
+		const Engine::UWorld* World{GetWorld()};
+		const Engine::UGameInstance* GameInstance{World != nullptr ? World->GetGameInstance() : nullptr};
+		Engine::UAudioSubsystem* Audio{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UAudioSubsystem>() : nullptr};
+
+		if (Audio == nullptr) {
+			return;
+		}
+
+		float Target{};
+		const Engine::UCrowdSubsystem* Crowd{World->GetSubsystem<Engine::UCrowdSubsystem>()};
+		const Engine::APlayerController* Controller{World->GetFirstPlayerController()};
+		const Engine::APawn* Pawn{Controller != nullptr ? Controller->GetPawn() : nullptr};
+
+		if (Crowd != nullptr && Pawn != nullptr && World->GetPlayState() == Engine::EWorldPlayState::Playing) {
+			const float Loudness{Crowd->MeasureWalkingLoudness(Pawn->GetActorLocation(), HearRadius)};
+			Target = MaxVolume * std::min(1.0f, Loudness / FullLoudness);
+		}
+
+		mCrowdWalkVolume += (Target - mCrowdWalkVolume) * std::min(1.0f, std::max(0.0f, DeltaTime) * FollowRate);
+
+		// 처음 들릴 만해질 때 0 볼륨으로 틀어 두고 이후로는 볼륨만 바꾼다
+		if (mCrowdWalkLoop == 0 && Target > 0.0f) {
+			mCrowdWalkLoop = Audio->PlayLoop2D(Engine::Week15Sound::CrowdWalkLoop, 0.0f);
+		}
+
+		Audio->SetLoopVolume(mCrowdWalkLoop, mCrowdWalkVolume);
 	}
 
 	void AGameplayHUD::UpdateLevelSelectPrompt() {

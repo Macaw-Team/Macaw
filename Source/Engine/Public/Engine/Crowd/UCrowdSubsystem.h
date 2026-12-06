@@ -88,12 +88,12 @@ namespace Engine {
         Uint32 GetFellCount() const;
 
         /**
-         * @brief 마지막 군중 Tick에 떨어지기 시작한 사람들의 위치입니다(발 위치, 월드 좌표).
+         * @brief 마지막 군중 Tick에 떨어져 죽은 사람들이 떨어지기 시작한 위치입니다(발 위치, 월드 좌표). 아래층에 착지한 사람은 들어가지 않습니다.
          * @details 다음 Tick에 비워지므로, 같은 목록을 두 번 읽지 않으려면 GetFallEventSerial()이 바뀌었을 때만 읽습니다.
          */
         const Core::TArray<FVector>& GetRecentFallLocations() const;
 
-        /** @brief 떨어지기 시작한 사람이 있었던 군중 Tick마다 1씩 늘어나는 번호입니다. 처음은 0입니다. */
+        /** @brief 떨어져 죽은 사람이 있었던 군중 Tick마다 1씩 늘어나는 번호입니다. 처음은 0입니다. */
         Uint32 GetFallEventSerial() const;
 
         /**
@@ -104,6 +104,23 @@ namespace Engine {
 
         /** @brief 용암에 빠진 누적 인원입니다. */
         Uint32 GetBurnedCount() const;
+
+        /** @brief 용암에 빠지기 시작한 사람이 있었던 군중 Tick마다 1씩 늘어나는 번호입니다. 처음은 0입니다. */
+        Uint32 GetBurnEventSerial() const;
+
+        /**
+         * @brief Location 둘레에서 걷는 사람들의 발소리 크기입니다. 효과음 볼륨에 씁니다.
+         * @details Radius 안에서 걷기·계단 상태인 사람마다 (1 - 거리 / Radius)²를 더합니다. 가까운 사람일수록, 많을수록 커집니다.
+         * @param[in] Location 듣는 위치(월드 좌표)입니다.
+         * @param[in] Radius 들리는 거리(m)입니다. 0 이하이면 0을 돌려줍니다.
+         */
+        float MeasureWalkingLoudness(const FVector& Location, float Radius) const;
+
+        /**
+         * @brief 마지막 군중 Tick에 용암에 빠져 타기 시작한 사람들의 위치입니다(용암 표면, 월드 좌표).
+         * @details 다음 Tick에 비워지므로, 같은 목록을 두 번 읽지 않으려면 GetBurnEventSerial()이 바뀌었을 때만 읽습니다.
+         */
+        const Core::TArray<FVector>& GetRecentBurnLocations() const;
 
         /**
          * @brief 용암 표면 높이를 넘깁니다. 발이 이보다 낮은 사람은 용암에 빠진 것으로 지웁니다. ALava가 매 프레임 부릅니다.
@@ -177,6 +194,7 @@ namespace Engine {
         CoreUObject::TObjectRef<Engine::AEscapeGrid> mBoundGrid{};      ///< 칸 정보 변경을 구독 중인 격자. 지워지면 비어 보입니다
         CoreUObject::FDelegateHandle mCellInfoChangedHandle{};          ///< 그 구독의 핸들
         Uint32 mFallEventSerial{};                                      ///< GetFallEventSerial()이 돌려주는 번호
+        Uint32 mBurnEventSerial{};                                      ///< GetBurnEventSerial()이 돌려주는 번호
         Uint32 mNextAgentTag{1};                                        ///< AllocateAgentTag()가 다음에 줄 번호
     };
 

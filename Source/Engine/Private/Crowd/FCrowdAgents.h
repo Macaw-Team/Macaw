@@ -67,6 +67,9 @@ namespace Engine {
         Core::TArray<Uint8> mJumpIsHigh{};                      ///< 대기 중인 점프가 높이 점프면 1
         Core::TArray<float> mJumpTime{};                        ///< 점프를 시작한 뒤 흐른 시간(초). 점프 시작·반복·착지 클립 고르기에 씁니다
         Core::TArray<Uint8> mHasPendingJump{};                  ///< 대기 중인 점프가 있으면 1
+        Core::TArray<float> mFallOriginX{};                     ///< 마지막으로 떨어지기 시작한 위치 X (실제로 떨어져 죽을 때 HUD에 알리는 위치)
+        Core::TArray<float> mFallOriginY{};                     ///< 마지막으로 떨어지기 시작한 위치 Y
+        Core::TArray<float> mFallOriginZ{};                     ///< 마지막으로 떨어지기 시작한 위치 Z
         Core::TArray<Engine::ECrowdAgentState> mState{};        ///< 상태
         Core::TArray<Engine::ECrowdRemoveReason> mRemove{};     ///< 이번 프레임 끝에 지울 이유
         Core::TArray<Uint8> mVariant{};                         ///< 캐릭터 종류 번호. 생성할 때 한 번 정합니다. 순서가 바뀌는 RemoveSwap에도 사람과 함께 움직입니다
@@ -88,6 +91,7 @@ namespace Engine {
             Function(mCellX); Function(mCellY); Function(mCellZ);
             Function(mHeading); Function(mPendingHeading); Function(mHasPendingTurn);
             Function(mJumpPoint); Function(mJumpLandZ); Function(mJumpIsHigh); Function(mHasPendingJump); Function(mJumpTime);
+            Function(mFallOriginX); Function(mFallOriginY); Function(mFallOriginZ);
             Function(mState); Function(mRemove); Function(mVariant); Function(mTag);
         }
 
@@ -129,6 +133,7 @@ namespace Engine {
             mJumpIsHigh.push_back(0);
             mHasPendingJump.push_back(0);
             mJumpTime.push_back(0.0f);
+            mFallOriginX.push_back(X); mFallOriginY.push_back(Y); mFallOriginZ.push_back(Z);
             mState.push_back(Engine::ECrowdAgentState::Walk);
             mRemove.push_back(Engine::ECrowdRemoveReason::None);
             mVariant.push_back(Variant);

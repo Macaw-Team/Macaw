@@ -1,0 +1,3 @@
+이 폴더의 .wav 는 Tools/BuildGeneratedSounds.py 로 만든 소리입니다.
+crowd_walk_loop.wav 는 SourceArt/Audio/Footsteps/footsteps_sheet.wav 의 실제 발소리 녹음(HaelDB, CC0)을 섞어 만들고,
+나머지는 외부 소스 없이 합성했습니다.

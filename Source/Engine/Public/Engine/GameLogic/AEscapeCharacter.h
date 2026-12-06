@@ -4,6 +4,7 @@
 #include "CoreUObject/TObjectRef.h"
 #include "Engine/ATestCharacter.h"
 #include "Engine/GameLogic/EEscapeCommand.h"
+#include "Engine/GameLogic/EEscapeDirection.h"
 #include "AEscapeCharacter.generated.h"
 
 namespace Engine {
@@ -65,10 +66,14 @@ namespace Engine {
 		Engine::UEscapeCommandSubsystem* GetCommandSubsystem() const;
 		// F: 범위 안의 루트 아이템을 주움
 		void HandlePickupPress();
-		// 좌클릭 누름: 미리보기 시작(명령이 있는 칸이면 해제). 떼면 Input 에서 확정
-		void HandleArrowPress();
+		// 좌클릭 누름: 미리보기 시작(명령이 있는 칸이면 해제). 처음 방향은 누르고 있는 WASD 방향(카메라 기준). 떼면 Input 에서 확정
+		void HandleArrowPress(const Core::FInput& Input);
 		// 미리보기 중 WASD 로 방향 변경(카메라 기준)
 		void HandleArrowDirectionInput(const Core::FInput& Input);
+		// 카메라 전방을 W 로 본 입력(앞 +1/뒤 -1, 오른쪽 +1/왼쪽 -1)을 동서남북으로 맞춤. 입력이 없으면 None
+		Engine::EEscapeDirection ResolveCameraRelativeDirection(float ForwardInput, float RightInput) const;
+		// 지금 누르고 있는 WASD 의 카메라 기준 방향. 아무것도 누르지 않았으면 None
+		Engine::EEscapeDirection ResolveHeldDirection(const Core::FInput& Input) const;
 		// 미리보기 중 이동 대신 시점 회전만 처리
 		void HandleLookInput(const Core::FInput& Input);
 		Engine::AEscapeGrid* ResolveGrid();

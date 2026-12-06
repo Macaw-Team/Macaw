@@ -40,6 +40,12 @@ namespace Engine {
          */
         void BeginBurn(Engine::FCrowdAgents& Agents, Uint32 Index, Engine::FCrowdContext& Context) {
             const float SurfaceZ{Context.mKillHeight};
+
+            // 떨어지다가 용암에 닿은 사람은 떨어져 죽은 것으로 칩니다(HUD의 추락 방향 표시). 걸어서 들어간 사람은 아닙니다.
+            if (Agents.mState[Index] == Engine::ECrowdAgentState::Fall) {
+                Context.mStats.mFallDeaths.push_back(FVector{Agents.mFallOriginX[Index], Agents.mFallOriginY[Index], Agents.mFallOriginZ[Index]});
+            }
+
             Agents.mPosZ[Index] = SurfaceZ;
             Agents.mVelX[Index] = 0.0f;
             Agents.mVelY[Index] = 0.0f;
@@ -395,7 +401,9 @@ namespace Engine {
             // 질문 ②: 발밑을 걸을 수 없으면 떨어집니다. 구멍, 맵 밖, 접힌 다리가 모두 여기에 걸립니다.
             if (!Ground.IsWalkable(X, Y, Z)) {
                 Agents.mState[Index] = Engine::ECrowdAgentState::Fall;
-                Context.mStats.mFallStarts.push_back(FVector{X, Y, Z});
+                Agents.mFallOriginX[Index] = X;
+                Agents.mFallOriginY[Index] = Y;
+                Agents.mFallOriginZ[Index] = Z;
                 // 넉백으로 밀려 나간 사람은 위로 살짝 튀었다가 떨어집니다. 수평 속도는 지난 프레임 속도(넉백 포함)를 그대로 이어 갑니다.
                 Agents.mVelZ[Index] = Agents.mKnockTime[Index] > 0.0f ? std::max(Context.mSettings.mFallPopSpeed, 0.0f) : 0.0f;
                 Agents.mKnockTime[Index] = 0.0f;
@@ -887,6 +895,7 @@ namespace Engine {
 
                 if (Agents.mPosZ[Index] < RemoveHeight) {
                     Agents.mRemove[Index] = Engine::ECrowdRemoveReason::Fell;
+                    Context.mStats.mFallDeaths.push_back(FVector{Agents.mFallOriginX[Index], Agents.mFallOriginY[Index], Agents.mFallOriginZ[Index]});
                 }
 
                 continue;
@@ -923,7 +932,9 @@ namespace Engine {
                     } else {
                         // 내려앉을 바닥이 없으면 그대로 떨어집니다.
                         Agents.mState[Index] = Engine::ECrowdAgentState::Fall;
-                        Context.mStats.mFallStarts.push_back(FVector{Agents.mPosX[Index], Agents.mPosY[Index], Agents.mPosZ[Index]});
+                        Agents.mFallOriginX[Index] = Agents.mPosX[Index];
+                        Agents.mFallOriginY[Index] = Agents.mPosY[Index];
+                        Agents.mFallOriginZ[Index] = Agents.mPosZ[Index];
                     }
                 }
 

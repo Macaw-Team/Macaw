@@ -138,8 +138,12 @@ namespace Engine {
         mSimulation->SetObstacles(CollectObstacles(*World));
         mSimulation->Tick(*World, DeltaTime);
 
-        if (!mSimulation->GetStats().mFallStarts.empty()) {
+        if (!mSimulation->GetStats().mFallDeaths.empty()) {
             ++mFallEventSerial;
+        }
+
+        if (!mSimulation->GetStats().mBurnStarts.empty()) {
+            ++mBurnEventSerial;
         }
     }
 
@@ -216,7 +220,7 @@ namespace Engine {
     }
 
     const Core::TArray<FVector>& UCrowdSubsystem::GetRecentFallLocations() const {
-        return mSimulation->GetStats().mFallStarts;
+        return mSimulation->GetStats().mFallDeaths;
     }
 
     Uint32 UCrowdSubsystem::GetFallEventSerial() const {
@@ -239,6 +243,18 @@ namespace Engine {
 
     Uint32 UCrowdSubsystem::GetBurnedCount() const {
         return mSimulation->GetStats().mBurned;
+    }
+
+    const Core::TArray<FVector>& UCrowdSubsystem::GetRecentBurnLocations() const {
+        return mSimulation->GetStats().mBurnStarts;
+    }
+
+    Uint32 UCrowdSubsystem::GetBurnEventSerial() const {
+        return mBurnEventSerial;
+    }
+
+    float UCrowdSubsystem::MeasureWalkingLoudness(const FVector& Location, float Radius) const {
+        return mSimulation->MeasureWalkingLoudness(Location, Radius);
     }
 
     void UCrowdSubsystem::SetKillHeight(float Height) {

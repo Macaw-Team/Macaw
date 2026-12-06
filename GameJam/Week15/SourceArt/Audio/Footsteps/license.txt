@@ -1,0 +1,7 @@
+footsteps_sheet.wav
+"Footsteps Leather, Cloth, Armor" by HaelDB (CC0) 의 footsteps.zip 에서
+step_cloth1~4.ogg, step_lth1, step_lth2, step_lth33, step_lth4.ogg 를 모노 wav 로 풀어
+0.3초 칸마다 하나씩 이 순서대로 이어 붙인 것 (원본 음량 그대로)
+https://opengameart.org/content/footsteps-leather-cloth-armor
+
+Tools/BuildGeneratedSounds.py 가 이 파일로 군중 발소리 반복음(crowd_walk_loop.wav)을 만든다.

@@ -160,6 +160,7 @@ namespace Engine {
 		Engine::UUserWidget::NativeTick(DeltaTime);
 
 		UpdateAnimation(DeltaTime);
+		PollDemoLoad();
 		UpdateDemo(DeltaTime);
 
 		if (mState == EState::Closed) {
@@ -231,7 +232,8 @@ namespace Engine {
 	}
 
 	void UPickupHelpOverlayWidget::ApplyContent(Engine::EEscapeCommand Command) {
-		mDemoShown = !mPlacementHelp && mDemoAnimation != nullptr && Command == DemoCommand;
+		mDemoWanted = !mPlacementHelp && Command == DemoCommand;
+		mDemoShown = mDemoWanted && mDemoAnimation != nullptr;
 
 		const auto Show{[](Engine::UWidget* Widget, bool Shown) {
 			if (Widget != nullptr) {
@@ -320,12 +322,12 @@ namespace Engine {
 
 		const Engine::UWorld* World{GetOwningWorld()};
 
-		// 창을 열 때 끊기지 않게 레벨이 시작될 때 미리 읽는다
+		// 레벨 시작을 막지 않게 워커 스레드에서 읽는다. 끝나기 전에 창을 열면 데모 없이 열고 끝나는 대로 보인다
 		if (Asset::FAssetManager* Assets{World != nullptr ? World->GetAssets() : nullptr}) {
 			Core::FString Error{};
-			mDemoAnimation = Assets->LoadAnimatedTexture(Core::FilePath::FromUtf8(DemoPath), Error);
+			mDemoLoad = Assets->BeginLoadAnimatedTexture(Core::FilePath::FromUtf8(DemoPath), Error);
 
-			if (mDemoAnimation == nullptr) {
+			if (mDemoLoad == nullptr) {
 				MACAW_LOG(LogPickupHelp, Warning, "[PickupHelp] Cannot load demo '{}': {}", DemoPath, Error);
 			}
 		}
@@ -401,6 +403,38 @@ namespace Engine {
 			case EState::Open:
 			case EState::Closed:
 				break;
+		}
+	}
+
+	void UPickupHelpOverlayWidget::PollDemoLoad() {
+		if (mDemoLoad == nullptr) {
+			return;
+		}
+
+		const Engine::UWorld* World{GetOwningWorld()};
+		Asset::FAssetManager* Assets{World != nullptr ? World->GetAssets() : nullptr};
+		Core::FString Error{};
+
+		if (Assets == nullptr || !Assets->TryFinishLoadAnimatedTexture(*mDemoLoad, Error)) {
+			return;
+		}
+
+		mDemoAnimation = mDemoLoad->GetResult();
+		mDemoLoad.reset();
+
+		if (mDemoAnimation == nullptr) {
+			MACAW_LOG(LogPickupHelp, Warning, "[PickupHelp] Cannot load demo '{}': {}", DemoPath, Error);
+			return;
+		}
+
+		// 이미 열려 있는 창이면 지금부터 데모를 보인다
+		if (mState != EState::Closed && mDemoWanted && !mDemoShown) {
+			mDemoShown = true;
+			mDemoElapsed = 0.0f;
+
+			if (mDemo != nullptr) {
+				mDemo->SetVisibility(Engine::ESlateVisibility::HitTestInvisible);
+			}
 		}
 	}
 

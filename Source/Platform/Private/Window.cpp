@@ -38,6 +38,24 @@ namespace Platform {
         }
 
         /**
+         * @brief 마우스 캡처를 푼 직후 공통 입력의 마우스 좌표를 실제 커서 위치로 맞춥니다(이동량 누적 없음).
+         * @details 캡처 중에는 커서를 화면 중앙에 붙잡아 두고, 풀 때는 캡처 전 위치로 되돌립니다.
+         *          이 순간이동이 다음 WM_MOUSEMOVE 에서 이동량으로 쌓이면 시점이 한 번 휙 돌아가므로 미리 좌표를 맞춰 둡니다.
+         *          (예: 에디터의 ImGui 가 좌클릭을 뗄 때 ReleaseCapture 를 불러 게임 캡처가 한 프레임 풀리는 경우)
+         * @param[in] Window 커서 좌표를 클라이언트 좌표로 바꿀 창입니다.
+         * @param[in,out] Input 마우스 좌표를 맞출 공통 입력입니다.
+         */
+        void SyncMousePositionWithoutDelta(HWND Window, Core::FInput& Input) {
+            POINT Cursor{};
+
+            if (Window == nullptr || !GetCursorPos(&Cursor) || !ScreenToClient(Window, &Cursor)) {
+                return;
+            }
+
+            Input.SetMousePosition({static_cast<float>(Cursor.x), static_cast<float>(Cursor.y)}, false);
+        }
+
+        /**
          * @brief Win32 마우스 메시지에서 버튼의 공통 키 코드를 구합니다.
          * @param[in] Message 처리할 Win32 메시지 코드입니다.
          * @param[in] WParam Win32 메시지의 키 코드·부가 값입니다.
@@ -234,17 +252,31 @@ namespace Platform {
         if (mMouseCapture == nullptr) {
             mMouseCapture = std::make_unique<FMouseCapture>();
         }
-        return mMouseCapture->Capture(mWindow, Bounds, ShowCursor);
+
+        const bool WasCaptured{mMouseCapture->IsCaptured()};
+        const bool Captured{mMouseCapture->Capture(mWindow, Bounds, ShowCursor)};
+
+        // 캡처에 실패하면 안에서 캡처를 풀며 커서를 되돌리므로 그 순간이동을 이동량으로 세지 않게 함
+        if (WasCaptured && !Captured) {
+            SyncMousePositionWithoutDelta(mWindow, mInput);
+        }
+
+        return Captured;
     }
 
     void FWindowsApplication::ReleaseMouseCapture() {
-        if (mMouseCapture != nullptr) {
-            // 캡처 해제 때 커서가 복원 위치로 순간이동하므로, 그 점프가 시점 회전 이동량으로 들어가지 않게 비움
-            if (mMouseCapture->IsHolding()) {
-                mInput.ResetMouseMotion();
-            }
+        if (mMouseCapture == nullptr) {
+            return;
+        }
 
-            mMouseCapture->Release();
+        // 캡처 해제 때 커서가 복원 위치로 순간이동하므로, 그 점프가 시점 회전 이동량으로 들어가지 않게 비움
+        if (mMouseCapture->IsHolding()) {
+            mInput.ResetMouseMotion();
+        }
+
+        // WM_CAPTURECHANGED 로 불릴 때는 Win32 캡처가 이미 넘어가 IsCaptured() 가 false 이므로 Release 의 결과로 판단
+        if (mMouseCapture->Release()) {
+            SyncMousePositionWithoutDelta(mWindow, mInput);
         }
     }
 
@@ -550,7 +582,8 @@ namespace Platform {
 
             break;
         case WM_CAPTURECHANGED:
-            if (GetCapture() != Window) {
+            // 아무 창에도 넘기지 않고 풀린 경우(에디터 ImGui 가 좌클릭을 뗄 때 ReleaseCapture)는 게임 캡처를 유지하고 다음 프레임에 다시 가져옴
+            if (GetCapture() != Window && (mMouseCapture == nullptr || !mMouseCapture->KeepAfterExternalRelease(reinterpret_cast<HWND>(LParam)))) {
                 ReleaseMouseCapture();
             }
 

@@ -3,11 +3,14 @@
 #include "Core/ReflectionMacros.h"
 #include "CoreUObject/TObjectRef.h"
 #include "Engine/AGameHUD.h"
+#include "Engine/EPlayerInputMode.h"
+#include "Engine/Week15/FStageOrbitCamera.h"
 #include "Engine/UI/ESlateVisibility.h"
 
 #include "AGameplayHUD.generated.h"
 
 namespace Engine {
+	class AActor;
 	class AEscapeCommandPickup;
 	class UCommandSelectorWidget;
 	class UCrowdCounterWidget;
@@ -37,6 +40,7 @@ namespace Engine {
 
 	public:
 		void BeginPlay() override;
+		void EndPlay() override;
 		void Tick(float DeltaTime) override;
 
 		// 조작법 띠에 필요한 항목(ControlsKey 비트)만 띄운다. H를 누를 때까지 남으며, 이어서 부르면 항목이 더해진다
@@ -52,6 +56,15 @@ namespace Engine {
 		bool IsCutsceneMode() const;
 
 	private:
+		// 스테이지 시작 연출: 월드를 멈추고 스테이지 전체를 공전하며 비추다 좌클릭을 받으면 플레이어 카메라로 돌아가 게임을 시작한다
+		// 컷씬 디렉터가 있는 맵과 메인 메뉴는 건너뛴다. 연출 중이면 true
+		bool UpdateIntroTour(float DeltaTime);
+		// 연출을 시작할 수 있으면 공전 카메라로 바꾸고 월드를 멈춘다. 건너뛰어야 하면 false
+		bool BeginIntroTour(Engine::UWorld& World);
+		// 시작 연출이 진행 중인지 여부(공전 중이거나 돌아오는 중)
+		bool IsIntroTourActive() const;
+		// 카메라와 입력, 월드 정지를 원래대로 돌리고 게임을 시작한다
+		void FinishIntroTour(Engine::UWorld& World);
 		// 도움말 액터에서 이 레벨에서 숨길 항목을 모으고, 시작부터 조작법을 켜는 액터가 있으면 켜며, 아니면 띠를 내린 채 시작한다
 		void InitializeControlsHelp();
 		// 루트 아이템의 줍기 범위에 들어오면 켜져 있던 도움말을 끄고 줍기 안내를 올리며, 벗어나거나 주우면 내린다
@@ -92,6 +105,11 @@ namespace Engine {
 		void UpdateLavaGauge();
 		// 배속(UFastForwardSubsystem) 중이면 빨리감기 아이콘을 띄운다
 		void UpdateFastForwardIndicator();
+		// 출구 도착 폭죽은 스테이지에서 처음 도착할 때 한 번만 낸다
+		// 추락·용암은 끊기지 않는 치익 반복음으로, 빠지는 사람이 생기면 커졌다가 없으면 천천히 잦아든다. 스테이지 클리어 중에는 내지 않는다
+		void UpdateCrowdSounds(float DeltaTime);
+		// 플레이어 둘레에서 걷는 사람이 가깝고 많을수록 군중 발소리 반복음을 크게 튼다. 일시정지 중에는 줄여 끈다
+		void UpdateCrowdWalkSound(float DeltaTime);
 
 	private:
 		// 컷씬 동안 숨긴 위젯과 숨기기 전의 표시 상태
@@ -100,8 +118,38 @@ namespace Engine {
 			Engine::ESlateVisibility mVisibility{};
 		};
 
+		enum class EIntroPhase : Uint8 {
+			// 첫 Tick에 시작 여부를 정한다
+			Pending,
+			// 공전하며 좌클릭을 기다린다
+			Orbiting,
+			// 플레이어 카메라로 블렌드해 돌아가는 중
+			Returning,
+			Done
+		};
+
+		EIntroPhase mIntroPhase{EIntroPhase::Pending};
+		Engine::FStageOrbitCamera mIntroOrbit{};
+		// 연출 전의 뷰 타깃(레벨이 소유)과 입력 모드
+		CoreUObject::TObjectRef<Engine::AActor> mIntroReturnTarget{};
+		Engine::EPlayerInputMode mIntroInputMode{};
+
 		bool mCutsceneMode{};
 		Core::TArray<FHiddenWidget> mCutsceneHidden{};
+		// 처음 Tick에 군중의 현재 누적 값을 받아 두었는지. 받기 전에는 소리를 내지 않는다
+		bool mCrowdSoundsSynced{};
+		// 이 스테이지에서 처음 출구에 도착한 폭죽 소리를 냈는지(이미 도착한 사람이 있었으면 내지 않은 채로 true)
+		bool mFirstRescueHandled{};
+		// 추락·용암 치익 반복음: 마지막으로 본 추락+용암 번호, 반복음 번호(0이면 아직 틀지 않음),
+		// 남은 크기(사람이 빠지면 1이 되고 시간이 지나며 0으로 줄어듦), 지금 볼륨
+		Uint32 mLastSizzleSerial{};
+		Uint32 mSizzleLoop{};
+		float mSizzleLevel{};
+		float mSizzleVolume{};
+		// 군중 발소리 반복음 번호(UAudioSubsystem). 0이면 아직 틀지 않음
+		Uint32 mCrowdWalkLoop{};
+		// 지금 반복음 볼륨. 목표 볼륨을 향해 부드럽게 따라간다
+		float mCrowdWalkVolume{};
 		// 조작법 띠(HUD가 소유)
 		CoreUObject::TObjectRef<Engine::UControlsBarWidget> mControlsBar{};
 		// 화면 위 명령 목록(HUD가 소유)
