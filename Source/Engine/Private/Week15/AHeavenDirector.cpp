@@ -723,8 +723,8 @@ namespace Engine {
 			Rescued = mDebugEmptyRescuedCount;
 		}
 
-		// 디버그용: 실제 구출 수와 상관없이 정한 인원으로 로고를 만든다
-		if (mDebugRescuedOverride > 0) {
+		// 디버그용: 구출 0명일 때만 정한 인원으로 로고를 만든다(1명 이상이면 실제 구출 수)
+		if (Rescued == 0 && mDebugRescuedOverride > 0) {
 			Rescued = mDebugRescuedOverride;
 		}
 

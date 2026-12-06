@@ -95,7 +95,7 @@ namespace Engine {
 		UPROPERTY(Edit, Serialize, Category = "Heaven Debug")
 		Uint32 mDebugEmptyRescuedCount{4000};
 
-		// 디버그용: 0이 아니면 실제 구출 수 대신 이 인원으로 로고와 구출 인원 표시를 만든다. 제출 전 0으로
+		// 디버그용: 구출 0명일 때만 이 인원으로 로고와 구출 인원 표시를 만든다(구출 0명이어도 실패하지 않고 천국으로 간다). 0이면 꺼짐(구출 0명 = 실패). 제출 전 0으로
 		UPROPERTY(Edit, Serialize, Category = "Heaven Debug")
 		Uint32 mDebugRescuedOverride{4000};
 
