@@ -59,9 +59,29 @@ namespace Engine {
 		constexpr float HoverScale{1.2f};
 		constexpr float HoverDuration{0.1f};
 
-		// 점프 데모 GIF(콘텐츠 루트 기준)
-		constexpr Engine::EEscapeCommand DemoCommand{Engine::EEscapeCommand::Jump};
-		constexpr const char* DemoPath{"UI/Demos/demo_jump.gif"};
+		// 아이템 도움말 내용(명령별). 데모 GIF 경로는 콘텐츠 루트 기준이며 같은 경로는 한 번만 읽는다
+		// 하이점프는 새 문구와 영상이 준비되기 전까지 일반 점프와 같은 내용을 쓴다. 준비되면 아래 HighJump 항목의 세 값만 바꾼다
+		struct FHelpEntry {
+			Engine::EEscapeCommand mCommand;
+			const char* mTitle;
+			const char* mBody;
+			const char* mDemoPath;
+		};
+
+		constexpr FHelpEntry HelpEntries[]{
+			{Engine::EEscapeCommand::Jump, "JUMP", "한 칸 점프합니다.", "UI/Demos/demo_jump.gif"},
+			{Engine::EEscapeCommand::HighJump, "HIGH JUMP", "두 칸 점프합니다.", "UI/Demos/demo_jump.gif"},
+		};
+
+		const FHelpEntry* FindHelpEntry(Engine::EEscapeCommand Command) {
+			for (const FHelpEntry& Entry : HelpEntries) {
+				if (Entry.mCommand == Command) {
+					return &Entry;
+				}
+			}
+
+			return nullptr;
+		}
 		// 구출 발판 데모 GIF(콘텐츠 루트 기준). 크기·재생 방식은 점프 데모와 같다
 		constexpr const char* SwitchDemoPath{"UI/Demos/demo_rescue_switch.gif"};
 		// 데모를 보이는 폭(px). 높이는 GIF의 가로세로 비율을 따른다
@@ -74,7 +94,7 @@ namespace Engine {
 		constexpr float DemoBodyCenterY{246.0f};
 		constexpr float DemoCornerRadius{12.0f};
 
-		// 내용이 정해지기 전의 임시 글자
+		// 위 표에 없는 명령이 열릴 때의 기본 글자
 		constexpr const char* TitleText{"JUMP"};
 		constexpr const char* BodyText{"한 칸 점프합니다."};
 		constexpr const char* ConfirmText{"확인"};
@@ -252,7 +272,19 @@ namespace Engine {
 	}
 
 	void UPickupHelpOverlayWidget::ApplyContent(Engine::EEscapeCommand Command) {
-		mDemoWanted = mRescueSwitchHelp || (!mPlacementHelp && Command == DemoCommand);
+		const FHelpEntry* Entry{mPlacementHelp || mRescueSwitchHelp ? nullptr : FindHelpEntry(Command)};
+		const char* DemoPath{mRescueSwitchHelp ? SwitchDemoPath : (Entry != nullptr ? Entry->mDemoPath : nullptr)};
+
+		mCurrentDemoSlot = -1;
+
+		for (Index_t Index{}; DemoPath != nullptr && Index < mDemoSlots.size(); ++Index) {
+			if (mDemoSlots[Index].mPath == DemoPath) {
+				mCurrentDemoSlot = static_cast<Int32>(Index);
+				break;
+			}
+		}
+
+		mDemoWanted = DemoPath != nullptr;
 		mDemoShown = mDemoWanted && GetDemoAnimation() != nullptr;
 
 		const auto Show{[](Engine::UWidget* Widget, bool Shown) {
@@ -262,11 +294,11 @@ namespace Engine {
 		}};
 
 		if (mTitle != nullptr) {
-			mTitle->SetText(mPlacementHelp ? PlacementTitleText : (mRescueSwitchHelp ? SwitchTitleText : TitleText));
+			mTitle->SetText(mPlacementHelp ? PlacementTitleText : (mRescueSwitchHelp ? SwitchTitleText : (Entry != nullptr ? Entry->mTitle : TitleText)));
 		}
 
 		if (mBody != nullptr) {
-			mBody->SetText(mRescueSwitchHelp ? SwitchBodyText : BodyText);
+			mBody->SetText(mRescueSwitchHelp ? SwitchBodyText : (Entry != nullptr ? Entry->mBody : BodyText));
 		}
 
 		Show(mDemo, mDemoShown);
@@ -346,19 +378,38 @@ namespace Engine {
 
 		const Engine::UWorld* World{GetOwningWorld()};
 
-		// 레벨 시작을 막지 않게 워커 스레드에서 읽는다. 끝나기 전에 창을 열면 데모 없이 열고 끝나는 대로 보인다
-		if (Asset::FAssetManager* Assets{World != nullptr ? World->GetAssets() : nullptr}) {
-			Core::FString Error{};
-			mDemoLoad = Assets->BeginLoadAnimatedTexture(Core::FilePath::FromUtf8(DemoPath), Error);
+		// 표의 데모 경로와 구출 발판 데모를 중복 없이 슬롯으로 모은다
+		mDemoSlots.clear();
 
-			if (mDemoLoad == nullptr) {
-				MACAW_LOG(LogPickupHelp, Warning, "[PickupHelp] Cannot load demo '{}': {}", DemoPath, Error);
+		const auto AddSlot{[this](const char* Path) {
+			for (const FDemoSlot& Slot : mDemoSlots) {
+				if (Slot.mPath == Path) {
+					return;
+				}
 			}
 
-			mSwitchDemoLoad = Assets->BeginLoadAnimatedTexture(Core::FilePath::FromUtf8(SwitchDemoPath), Error);
+			FDemoSlot Slot{};
+			Slot.mPath = Path;
+			mDemoSlots.push_back(std::move(Slot));
+		}};
 
-			if (mSwitchDemoLoad == nullptr) {
-				MACAW_LOG(LogPickupHelp, Warning, "[PickupHelp] Cannot load demo '{}': {}", SwitchDemoPath, Error);
+		for (const FHelpEntry& Entry : HelpEntries) {
+			if (Entry.mDemoPath != nullptr) {
+				AddSlot(Entry.mDemoPath);
+			}
+		}
+
+		AddSlot(SwitchDemoPath);
+
+		// 레벨 시작을 막지 않게 워커 스레드에서 읽는다. 끝나기 전에 창을 열면 데모 없이 열고 끝나는 대로 보인다
+		if (Asset::FAssetManager* Assets{World != nullptr ? World->GetAssets() : nullptr}) {
+			for (FDemoSlot& Slot : mDemoSlots) {
+				Core::FString Error{};
+				Slot.mLoad = Assets->BeginLoadAnimatedTexture(Core::FilePath::FromUtf8(Slot.mPath), Error);
+
+				if (Slot.mLoad == nullptr) {
+					MACAW_LOG(LogPickupHelp, Warning, "[PickupHelp] Cannot load demo '{}': {}", Slot.mPath, Error);
+				}
 			}
 		}
 
@@ -437,7 +488,11 @@ namespace Engine {
 	}
 
 	void UPickupHelpOverlayWidget::PollDemoLoad() {
-		if (mDemoLoad == nullptr && mSwitchDemoLoad == nullptr) {
+		const bool Loading{std::any_of(mDemoSlots.begin(), mDemoSlots.end(), [](const FDemoSlot& Slot) {
+			return Slot.mLoad != nullptr;
+		})};
+
+		if (!Loading) {
 			return;
 		}
 
@@ -449,23 +504,20 @@ namespace Engine {
 		}
 
 		// 로드가 끝났으면 결과를 받아 두고 로드를 비운다
-		const auto Finish{[Assets](std::shared_ptr<Asset::FAnimatedTextureLoad>& Load, std::shared_ptr<const Asset::FAnimatedTexture>& Result, const char* Path) {
+		for (FDemoSlot& Slot : mDemoSlots) {
 			Core::FString Error{};
 
-			if (Load == nullptr || !Assets->TryFinishLoadAnimatedTexture(*Load, Error)) {
-				return;
+			if (Slot.mLoad == nullptr || !Assets->TryFinishLoadAnimatedTexture(*Slot.mLoad, Error)) {
+				continue;
 			}
 
-			Result = Load->GetResult();
-			Load.reset();
+			Slot.mAnimation = Slot.mLoad->GetResult();
+			Slot.mLoad.reset();
 
-			if (Result == nullptr) {
-				MACAW_LOG(LogPickupHelp, Warning, "[PickupHelp] Cannot load demo '{}': {}", Path, Error);
+			if (Slot.mAnimation == nullptr) {
+				MACAW_LOG(LogPickupHelp, Warning, "[PickupHelp] Cannot load demo '{}': {}", Slot.mPath, Error);
 			}
-		}};
-
-		Finish(mDemoLoad, mDemoAnimation, DemoPath);
-		Finish(mSwitchDemoLoad, mSwitchDemoAnimation, SwitchDemoPath);
+		}
 
 		// 이미 열려 있는 창이면 지금부터 데모를 보인다
 		if (mState != EState::Closed && mDemoWanted && !mDemoShown && GetDemoAnimation() != nullptr) {
@@ -479,7 +531,11 @@ namespace Engine {
 	}
 
 	const Asset::FAnimatedTexture* UPickupHelpOverlayWidget::GetDemoAnimation() const {
-		return mRescueSwitchHelp ? mSwitchDemoAnimation.get() : mDemoAnimation.get();
+		if (mCurrentDemoSlot < 0 || static_cast<Index_t>(mCurrentDemoSlot) >= mDemoSlots.size()) {
+			return nullptr;
+		}
+
+		return mDemoSlots[static_cast<Index_t>(mCurrentDemoSlot)].mAnimation.get();
 	}
 
 	void UPickupHelpOverlayWidget::UpdateDemo(float DeltaTime) {

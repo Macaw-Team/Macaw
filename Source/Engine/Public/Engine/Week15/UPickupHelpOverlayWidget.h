@@ -125,13 +125,19 @@ namespace Engine {
 		bool mConfirmHoverTarget{};
 		float mConfirmHoverProgress{};
 
-		// 데모 GIF의 프레임들. 아직 읽는 중이거나 못 읽었으면 nullptr이며 데모를 보이지 않는다
-		std::shared_ptr<const Asset::FAnimatedTexture> mDemoAnimation{};
-		// 백그라운드로 읽는 중인 데모 GIF. 마무리되면 비운다
-		std::shared_ptr<Asset::FAnimatedTextureLoad> mDemoLoad{};
-		// 구출 발판 데모 GIF와 그 로드. 점프 데모와 같은 방식으로 읽는다
-		std::shared_ptr<const Asset::FAnimatedTexture> mSwitchDemoAnimation{};
-		std::shared_ptr<Asset::FAnimatedTextureLoad> mSwitchDemoLoad{};
+		// 데모 GIF 하나의 경로와 로드 상태. 같은 경로를 쓰는 명령들은 슬롯을 공유한다
+		struct FDemoSlot {
+			Core::FString mPath{};
+			// 읽은 프레임들. 아직 읽는 중이거나 못 읽었으면 nullptr이며 데모를 보이지 않는다
+			std::shared_ptr<const Asset::FAnimatedTexture> mAnimation{};
+			// 백그라운드로 읽는 중인 GIF. 마무리되면 비운다
+			std::shared_ptr<Asset::FAnimatedTextureLoad> mLoad{};
+		};
+
+		// 명령별 도움말 표와 구출 발판 안내의 데모 슬롯
+		Core::TArray<FDemoSlot> mDemoSlots{};
+		// 이번에 연 창이 쓰는 mDemoSlots 번호. 데모가 없으면 -1
+		Int32 mCurrentDemoSlot{-1};
 		// 이번에 연 창이 데모가 있는 명령의 도움말인지. GIF가 아직 안 읽혔어도 true일 수 있다
 		bool mDemoWanted{};
 		// 이번에 연 창에서 데모를 보이는지
