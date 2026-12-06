@@ -60,11 +60,16 @@ namespace Engine {
 		float GetRotationRateYaw() const;
 		bool SetRotationRateYaw(float RateDegreesPerSecond);
 
+		float GetMaxStepHeight() const;
+		bool SetMaxStepHeight(float Height);
+
 	private:
 		FQuat ComputeNextRotation(const FQuat& CurrentRotation, const FVector& HorizontalVelocity, float DeltaTime) const;
 		void SimulateWalking(float DeltaTime, const FVector& InputVector);
 		void SimulateFalling(float DeltaTime, const FVector& InputVector);
 		void SimulateFlying(float DeltaTime, const FVector& InputVector);
+		// 걷다가 턱(벽처럼 서 있는 면)에 막혔을 때: 올라서기 → 앞으로 → 내려앉기. 걸을 수 있는 바닥에 내려앉으면 true, 아니면 제자리로 되돌리고 false
+		bool TryStepUp(const FVector& HorizontalDelta, const FQuat& Rotation);
 
 	private:
 		UPROPERTY(Edit, Serialize, Category = "Character Movement", Getter = GetMovementMode, Setter = SetMovementMode)
@@ -96,6 +101,10 @@ namespace Engine {
 
 		UPROPERTY(Edit, Serialize, Category = "Character Movement", Getter = GetRotationRateYaw, Setter = SetRotationRateYaw)
 		float mRotationRateYaw{540.0f};
+
+		// 걷다가 넘어갈 수 있는 턱 높이(m). 메시 이음매·장식 턱에 끼지 않게 함. 0이면 턱 오르기 없음
+		UPROPERTY(Edit, Serialize, Category = "Character Movement", Getter = GetMaxStepHeight, Setter = SetMaxStepHeight)
+		float mMaxStepHeight{0.45f};
 
 		FVector mWalkingFloorNormal{0.0f, 0.0f, 1.0f};
 	};
