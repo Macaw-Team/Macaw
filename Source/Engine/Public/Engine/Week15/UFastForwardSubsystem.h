@@ -21,6 +21,9 @@ namespace Engine {
 		static constexpr float LavaRushScale{4.0f};
 		// 클리어 후 용암을 기다리는데 맵에 남은 군중이 없을 때의 배속 배율
 		static constexpr float LavaRushEmptyScale{16.0f};
+		// 용암을 기다린 지 실제 LavaRushLateDelaySeconds가 지나도 안 끝나면(끼인 사람, 같은 길을 계속 도는 사람) 이 배율로 용암을 빨리 채운다
+		static constexpr float LavaRushLateScale{100.0f};
+		static constexpr float LavaRushLateDelaySeconds{8.0f};
 
 		UFastForwardSubsystem();
 		~UFastForwardSubsystem() override;

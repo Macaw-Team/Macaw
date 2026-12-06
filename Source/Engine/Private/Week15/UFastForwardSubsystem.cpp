@@ -86,6 +86,11 @@ namespace Engine {
 				return 1.0f;
 			}
 
+			// 오래 기다려도 안 끝나면(끼인 사람, 같은 길을 계속 도는 사람) 용암을 빨리 채운다
+			if (StageClear->GetAwaitingLavaSeconds() >= LavaRushLateDelaySeconds) {
+				return LavaRushLateScale;
+			}
+
 			const Engine::UCrowdSubsystem* Crowd{World->GetSubsystem<Engine::UCrowdSubsystem>()};
 
 			return Crowd != nullptr && Crowd->GetAgentCount() == 0 ? LavaRushEmptyScale : LavaRushScale;

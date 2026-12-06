@@ -34,6 +34,7 @@
 #include "Engine/Week15/AStageClearCameraArea.h"
 #include "Engine/Week15/UStageClearBannerWidget.h"
 #include "Engine/Week15/UStageFailSubsystem.h"
+#include "Engine/Week15/AHeavenDirector.h"
 #include "Engine/Week15/UHeavenTransitionSubsystem.h"
 #include "Engine/Week15/UVipRecordSubsystem.h"
 #include "Engine/Week15/Week15Levels.h"
@@ -95,6 +96,7 @@ namespace Engine {
 		mGoalHandled = false;
 		mAwaitingLava = false;
 		mExhaustHandled = false;
+		mAwaitingLavaSeconds = 0.0f;
 		mNoRescueFailed = false;
 		mBannerPending = false;
 		mRecordedRescued = ~0u;
@@ -130,6 +132,8 @@ namespace Engine {
 
 		ApplyCarriedCrowd();
 
+		mAwaitingLavaSeconds = mAwaitingLava ? mAwaitingLavaSeconds + Step : 0.0f;
+
 		if (mAwaitingLava) {
 			const Engine::AStageTimer* Timer{Engine::AStageTimer::FindInWorld(GetWorld())};
 
@@ -138,8 +142,9 @@ namespace Engine {
 				mAwaitingLava = false;
 
 				// 스테이지가 끝났는데 한 명도 못 구했으면 클리어가 아니라 실패다
-				// 천국으로 넘어가는 맵은 천국 연출(UHeavenTransitionSubsystem)이 남은 게임을 끝낸 뒤 판정한다
-				if (!HasCrowdArrived() && !Engine::UHeavenTransitionSubsystem::IsHeavenStage(GetWorld())) {
+				// 천국으로 넘어가는 맵도 같다. 천국 연출(UHeavenTransitionSubsystem)은 이 대기가 끝난 뒤 시작한다
+				// 디버그용 구출 인원(AHeavenDirector)을 정했으면 실패하지 않고 천국으로 간다
+				if (!HasCrowdArrived() && Engine::AHeavenDirector::GetDebugRescuedOverride(GetWorld()) == 0) {
 					FailNoRescue();
 				} else {
 					CommitVipRecord();
@@ -165,7 +170,7 @@ namespace Engine {
 		// 구출한 사람이 있으면 클리어(제한 시간을 기다리지 않음), 없으면 실패
 		// 플레이어가 죽어 되살아나는 중이면 받아 주지 않으므로, 처리될 때까지 매 Tick 다시 시도한다
 		if (mPhase == EPhase::Idle && !mExhaustHandled && IsCrowdExhausted()) {
-			if (HasCrowdArrived()) {
+			if (HasCrowdArrived() || Engine::AHeavenDirector::GetDebugRescuedOverride(GetWorld()) > 0) {
 				// 제한 시간이 남았어도 용암을 기다리지 않는다. 기다리지 않는 판은 StartStageClear가 VIP 기록을 이미 남겼다
 				mExhaustHandled = StartStageClear();
 
@@ -502,6 +507,10 @@ namespace Engine {
 		return mAwaitingLava;
 	}
 
+	float UStageClearSubsystem::GetAwaitingLavaSeconds() const {
+		return mAwaitingLava ? mAwaitingLavaSeconds : 0.0f;
+	}
+
 	bool UStageClearSubsystem::IsPlayerInGoal() const {
 		const Engine::UWorld* World{GetWorld()};
 		const Engine::APlayerController* Controller{World != nullptr ? World->GetFirstPlayerController() : nullptr};
@@ -643,11 +652,14 @@ namespace Engine {
 		UpdateOrbitCamera();
 
 		// 블렌드 시간은 월드 시간으로 흐르므로, 배속할 때는 그만큼 늘려 원래 속도로 보이게 한다
-		// 천국으로 넘어가는 맵은 클리어 뒤에도 배속하지 않는다(UHeavenTransitionSubsystem)
-		const bool Rushing{mAwaitingLava && !Engine::UHeavenTransitionSubsystem::IsHeavenStage(World)};
+		// 천국으로 넘어가는 맵도 용암을 기다리는 동안 배속한다(천국 연출은 대기가 끝난 뒤 시작)
+		const bool Rushing{mAwaitingLava};
 		const float BlendWorldSeconds{Rushing ? BlendSeconds * Engine::UFastForwardSubsystem::LavaRushScale : BlendSeconds};
 
-		if (!CameraManager->SetViewTargetWithBlend(Camera, Core::FTime::FromBase(BlendWorldSeconds), Engine::EViewTargetBlendFunction::Cubic)) {
+		// 맵 위 천국이 있는 맵(마지막 맵)은 공전 대신 출구를 비춘다. 남은 사람을 기다리는 동안 승천을 보여 주고, 끝나면 그 자리에서 하늘로 고개를 든다(AHeavenDirector)
+		Engine::AHeavenDirector* StageHeaven{Engine::AHeavenDirector::FindStageDirector(World)};
+
+		if ((StageHeaven == nullptr || !StageHeaven->StartStageFinale()) && !CameraManager->SetViewTargetWithBlend(Camera, Core::FTime::FromBase(BlendWorldSeconds), Engine::EViewTargetBlendFunction::Cubic)) {
 			MACAW_LOG(LogStageClear, Warning, "[StageClear] Could not blend to the orbit camera");
 			return false;
 		}
@@ -663,8 +675,8 @@ namespace Engine {
 			MACAW_LOG(LogStageClear, Warning, "[StageClear] WorldSettings has no DefaultTargetMap; input will not leave this stage");
 		}
 
-		// 용암을 기다려야 하는데 아직 구출이 없으면 실패할 수도 있으므로 배너는 첫 구출 때 띄운다(천국 맵은 그대로)
-		if (mAwaitingLava && !HasCrowdArrived() && !Engine::UHeavenTransitionSubsystem::IsHeavenStage(World)) {
+		// 용암을 기다려야 하는데 아직 구출이 없으면 실패할 수도 있으므로 배너는 첫 구출 때 띄운다
+		if (mAwaitingLava && !HasCrowdArrived() && Engine::AHeavenDirector::GetDebugRescuedOverride(World) == 0) {
 			mBannerPending = true;
 		} else {
 			ShowBanner();

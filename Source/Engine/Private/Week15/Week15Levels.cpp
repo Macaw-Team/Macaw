@@ -41,8 +41,8 @@ namespace Engine::Week15 {
 			{"Maps/Level01.masset", "JUMP", "UI/LevelThumbnails/Stage2.png", Stage2UVRect},
 			{"Maps/Level02Collapse.masset", "HIGH JUMP", "UI/LevelThumbnails/Stage3.png", Stage3UVRect, {JoHyuk}},
 			{"Maps/Level03.masset", "RUN", "UI/LevelThumbnails/Stage4.png", Stage4UVRect, {LeeJaeho}},
-			{"Maps/FlowTestHard.masset", "YOU CAN'T\n SAVE EVERYONE", "UI/LevelThumbnails/Stage5.png", Stage5UVRect, {LeeSeungeon}},
 			{"Maps/FlowTest5.masset", "CAN YOU MAKE IT?", "UI/LevelThumbnails/Stage6.png", Stage6UVRect, {LeeKyungho}},
+			{"Maps/FlowTestHard.masset", "YOU CAN'T\n SAVE EVERYONE", "UI/LevelThumbnails/Stage5.png", Stage5UVRect, {LeeSeungeon}},
 		};
 
 		return Levels;

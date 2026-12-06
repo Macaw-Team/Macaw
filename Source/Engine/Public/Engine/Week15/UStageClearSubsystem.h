@@ -46,6 +46,9 @@ namespace Engine {
 		// 제한 시간이 남은 채 클리어해 용암이 다 차오르기를 기다리는 중인지 여부
 		bool IsAwaitingLava() const;
 
+		// 용암을 기다리기 시작한 뒤 흐른 실제 시간(초). 기다리는 중이 아니면 0. UFastForwardSubsystem이 오래 걸리면 배속을 올린다
+		float GetAwaitingLavaSeconds() const;
+
 		// 클리어 연출을 시작한다. 실제 시작은 다음 서브시스템 Tick에서 이뤄지므로 콜백에서 불러도 된다
 		// 이미 연출 중이거나 실행 중인 게임 월드가 아니면 false
 		bool StartStageClear();
@@ -131,6 +134,8 @@ namespace Engine {
 		bool mAwaitingLava{};
 		// 군중이 다 사라진 것을 이미 처리했다
 		bool mExhaustHandled{};
+		// 용암을 기다린 실제 시간(초)
+		float mAwaitingLavaSeconds{};
 		// 구출 0명으로 실패시켰다. 계속 진행 입력을 받지 않는다
 		bool mNoRescueFailed{};
 		// 아직 구출이 없어 "STAGE COMPLETED" 배너를 첫 구출 때까지 미뤘다
