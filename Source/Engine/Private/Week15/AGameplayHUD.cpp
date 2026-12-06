@@ -15,6 +15,7 @@
 #include "Engine/Component/UStaticMeshComponent.h"
 #include "Core/Math/FMatrix.h"
 #include "Engine/GameLogic/AEscapeGoalVolume.h"
+#include "Engine/GameLogic/AEscapeSwitch.h"
 #include "Engine/Subsystem/UScreenTransitionSubsystem.h"
 #include "Engine/UGameInstance.h"
 #include "Engine/ULevel.h"
@@ -34,6 +35,7 @@
 #include "Engine/Week15/UPickupHelpOverlayWidget.h"
 #include "Engine/Week15/UStageClearSubsystem.h"
 #include "Engine/Week15/UStageFailSubsystem.h"
+#include "Engine/Week15/UTutorialRecordSubsystem.h"
 #include "Engine/Week15/ALava.h"
 #include "Engine/Week15/ULavaGaugeWidget.h"
 #include "Engine/Week15/UVipStatusWidget.h"
@@ -48,6 +50,10 @@ namespace Engine {
 		constexpr Int32 FallDirectionZOrder{-100};
 		// 루트 아이템 도움말 창은 클리어 배너(900) 위, 일시정지 메뉴 아래에 둔다
 		constexpr Int32 PickupHelpZOrder{1050};
+		// 플레이어가 안 눌린 구출 발판에 이 거리(m, 수평) 안으로 들어오면 구출 발판 안내를 띄운다
+		constexpr float RescueSwitchHelpRadius{8.0f};
+		// 구출 발판 안내는 발판이 처음 나오는 이 맵에서만 띄운다
+		constexpr const char* RescueSwitchHelpScenePath{"Maps/FlowTestHard.masset"};
 		// 명령 전환 안내를 띄운 뒤 Q나 E를 누르고 나서 내리기까지의 시간(초)
 		constexpr float CommandSwitchHintHideSeconds{1.0f};
 		// 일시정지 메뉴를 클리어 배너(900)와 스테이지 클리어의 레벨 선택 오버레이(1000)보다 위에 둔다
@@ -202,6 +208,7 @@ namespace Engine {
 
 		InitializeControlsHelp();
 		UpdatePickupPrompt();
+		UpdateRescueSwitchHelp();
 		ShowKeysAfterPickupHelp();
 		HandleHelpInput();
 		UpdateCommandSwitchHint(DeltaTime);
@@ -603,6 +610,102 @@ namespace Engine {
 		mAutoHideKeys = mKeysAfterPickupHelp;
 		mAutoHideCounting = false;
 		mKeysAfterPickupHelp = 0;
+	}
+
+	void AGameplayHUD::UpdateRescueSwitchHelp() {
+		if (mRescueSwitchHelpDone) {
+			return;
+		}
+
+		const Engine::UWorld* World{GetWorld()};
+		const Engine::UGameInstance* GameInstance{World != nullptr ? World->GetGameInstance() : nullptr};
+		Engine::UTutorialRecordSubsystem* Record{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UTutorialRecordSubsystem>() : nullptr};
+
+		if (World == nullptr || Record == nullptr) {
+			return;
+		}
+
+		// 이번 실행에서 이미 보여 줬으면(앞 맵·재시작 포함) 다시 띄우지 않는다
+		if (Record->IsRescueSwitchHelpShown()) {
+			mRescueSwitchHelpDone = true;
+			return;
+		}
+
+		// 레벨의 액터가 모두 준비된 첫 Tick에 발판을 한 번만 찾는다
+		if (!mRescueSwitchesSearched) {
+			mRescueSwitchesSearched = true;
+
+			// 발판이 처음 나오는 맵이 아니면 안내하지 않는다
+			if (UStageFailSubsystem::ResolveCurrentScenePath(World) != RescueSwitchHelpScenePath) {
+				mRescueSwitchHelpDone = true;
+				return;
+			}
+
+			for (const Engine::ULevel* Level : World->GetActiveLevels()) {
+				if (Level == nullptr) {
+					continue;
+				}
+
+				for (const auto& Actor : Level->GetActors()) {
+					Engine::AEscapeSwitch* Switch{CoreUObject::Cast<Engine::AEscapeSwitch>(Actor.get())};
+
+					if (Switch != nullptr && !Switch->IsPendingDestroy()) {
+						mRescueSwitches.push_back(CoreUObject::MakeObjectRef(Switch));
+					}
+				}
+			}
+
+			if (mRescueSwitches.empty()) {
+				mRescueSwitchHelpDone = true;
+				return;
+			}
+		}
+
+		const Engine::APlayerController* Controller{World->GetFirstPlayerController()};
+		const Engine::APawn* Pawn{Controller != nullptr ? Controller->GetPawn() : nullptr};
+
+		if (Pawn == nullptr) {
+			return;
+		}
+
+		const FVector PawnLocation{Pawn->GetActorLocation()};
+		bool Near{};
+
+		for (const auto& SwitchRef : mRescueSwitches) {
+			const Engine::AEscapeSwitch* Switch{SwitchRef.Get()};
+
+			if (Switch == nullptr || Switch->IsPendingDestroy() || Switch->IsPressed() || !Switch->IsSwitchEnabled()) {
+				continue;
+			}
+
+			const FVector SwitchLocation{Switch->GetActorLocation()};
+			const float DeltaX{SwitchLocation.x - PawnLocation.x};
+			const float DeltaY{SwitchLocation.y - PawnLocation.y};
+
+			if (DeltaX * DeltaX + DeltaY * DeltaY <= RescueSwitchHelpRadius * RescueSwitchHelpRadius) {
+				Near = true;
+				break;
+			}
+		}
+
+		if (!Near) {
+			return;
+		}
+
+		// 다른 창이 떠 있거나 화면 전환·클리어 중이면 다음 Tick에 다시 본다
+		const Engine::UPauseMenuWidget* PauseMenu{mPauseMenu.Get()};
+		const Engine::UStageClearSubsystem* StageClear{GetStageClear()};
+		Engine::UPickupHelpOverlayWidget* Help{mPickupHelp.Get()};
+
+		if (Help == nullptr || IsPickupHelpOpen() || IsScreenTransitioning() || (PauseMenu != nullptr && PauseMenu->IsOpen()) ||
+			(StageClear != nullptr && StageClear->IsStageClearActive())) {
+			return;
+		}
+
+		if (Help->OpenRescueSwitchHelp()) {
+			Record->MarkRescueSwitchHelpShown();
+			mRescueSwitchHelpDone = true;
+		}
 	}
 
 	void AGameplayHUD::UpdateCommandSwitchHint(float DeltaTime) {

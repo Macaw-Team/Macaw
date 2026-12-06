@@ -14,4 +14,12 @@ namespace Engine {
 		mCommandPlacementHelpShown = true;
 	}
 
+	bool UTutorialRecordSubsystem::IsRescueSwitchHelpShown() const {
+		return mRescueSwitchHelpShown;
+	}
+
+	void UTutorialRecordSubsystem::MarkRescueSwitchHelpShown() {
+		mRescueSwitchHelpShown = true;
+	}
+
 }

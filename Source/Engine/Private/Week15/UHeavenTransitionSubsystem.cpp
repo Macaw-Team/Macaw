@@ -16,6 +16,7 @@
 #include "Engine/UGameInstance.h"
 #include "Engine/UWorld.h"
 #include "Engine/UWorldSettings.h"
+#include "Engine/Week15/AHeavenDirector.h"
 #include "Engine/Week15/AStageTimer.h"
 #include "Engine/Week15/UFastForwardSubsystem.h"
 #include "Engine/Week15/UHeavenFadeWidget.h"
@@ -36,6 +37,9 @@ namespace Engine {
 
 		constexpr float RadiansPerDegree{3.14159265358979f / 180.0f};
 
+		// 맵 위 천국은 하늘을 오래 비추지 않도록 고개를 다 든 뒤 이만큼(실제 초)만 남은 게임을 기다린다. 남은 사람은 구출로 친다
+		constexpr float StageHeavenMaxWaitSeconds{2.0f};
+
 		float SmoothStep(float T) {
 			const float X{std::clamp(T, 0.0f, 1.0f)};
 			return X * X * (3.0f - 2.0f * X);
@@ -50,11 +54,18 @@ namespace Engine {
 		mPhase = EPhase::Idle;
 		mFade = {};
 		mLookCamera = {};
+		mStageHeaven = {};
+		mFastFinish = false;
 
 		Engine::UWorldSubsystem::Deinitialize();
 	}
 
 	bool UHeavenTransitionSubsystem::IsHeavenStage(const Engine::UWorld* World) {
+		// 맵 위에 천국을 띄운 맵은 다음 맵이 없어도 된다
+		if (Engine::AHeavenDirector::FindStageDirector(World) != nullptr) {
+			return true;
+		}
+
 		const Engine::UCrowdSubsystem* Crowd{World != nullptr ? World->GetSubsystem<Engine::UCrowdSubsystem>() : nullptr};
 		const Engine::UWorldSettings* WorldSettings{World != nullptr ? World->GetWorldSettings() : nullptr};
 
@@ -67,9 +78,15 @@ namespace Engine {
 
 	bool UHeavenTransitionSubsystem::GetTimeScaleOverride(float& OutScale) const {
 		switch (mPhase) {
+			case EPhase::Ascending:
+				// 맵 위 천국은 승천하는 사람을 따라 맵이 화면에서 벗어난 뒤부터 남은 게임을 배속으로 끝낸다
+				OutScale = mFastFinish ? mFinishScale : 1.0f;
+				return true;
+
 			case EPhase::Showing:
 			case EPhase::Looking:
 			case EPhase::Fading:
+			case EPhase::Heaven:
 			case EPhase::Leaving:
 				// 클리어 뒤 맵을 보여 주는 동안은 용암을 기다리는 4배속 대신 원래 빠르기로 보여 준다
 				OutScale = 1.0f;
@@ -89,7 +106,7 @@ namespace Engine {
 
 		Engine::UWorld* World{GetWorld()};
 
-		if (World == nullptr || mPhase == EPhase::Leaving) {
+		if (World == nullptr || mPhase == EPhase::Leaving || mPhase == EPhase::Heaven) {
 			return;
 		}
 
@@ -119,6 +136,18 @@ namespace Engine {
 			mLookUpPitch = std::clamp(Settings.mHeavenLookUpPitch, -89.0f, 89.0f);
 			mLookPullBack = Settings.mHeavenLookPullBack;
 			mLookRise = Settings.mHeavenLookRise;
+			mStageHeaven = CoreUObject::MakeObjectRef(Engine::AHeavenDirector::FindStageDirector(World));
+			mFastFinish = false;
+
+			if (const Engine::AHeavenDirector* Heaven{mStageHeaven.Get()}) {
+				// 맵 위 천국: 배너만 잠깐 보여 주고 승천으로 넘어간다. 이제부터 출구에 닿는 사람도 하늘로 솟는다(인간 구·로고 맵 제외)
+				mDelaySeconds = Heaven->GetClearHoldSeconds();
+				Engine::FCrowdSettings& CrowdSettings{World->GetSubsystem<Engine::UCrowdSubsystem>()->GetSettings()};
+
+				if (!CrowdSettings.mOrbitEnabled) {
+					CrowdSettings.mAscendEnabled = true;
+				}
+			}
 
 			mPhase = EPhase::Showing;
 			mPhaseSeconds = 0.0f;
@@ -134,8 +163,17 @@ namespace Engine {
 					mPhaseSeconds = 0.0f;
 					mLookTime = 0.0f;
 
+					// 맵 위 천국: 플레이어가 하늘로 떠오른다. 플레이어가 없으면 바로 천국을 드러내고 남은 게임을 끝낸다
+					if (Engine::AHeavenDirector* Heaven{mStageHeaven.Get()}) {
+						if (Heaven->StartStageAscend()) {
+							mPhase = EPhase::Ascending;
+						} else {
+							Heaven->RevealScene();
+							StartFastFinish();
+							mPhase = EPhase::Finishing;
+						}
 					// 지옥을 내려다보다 하늘로 고개를 든다. 카메라를 못 세우면 바로 흰 화면
-					if (mLookEnabled && StartLookCamera()) {
+					} else if (mLookEnabled && StartLookCamera()) {
 						mPhase = EPhase::Looking;
 					} else {
 						ShowFade();
@@ -155,6 +193,21 @@ namespace Engine {
 				}
 				break;
 
+			case EPhase::Ascending: {
+				// 떠오르는 사람과 카메라는 천국 연출 액터가 옮긴다. 여기서는 배속과 넘길 때만 정한다
+				const Engine::AHeavenDirector* Heaven{mStageHeaven.Get()};
+
+				if (Heaven == nullptr || Heaven->IsAscendClearOfStage()) {
+					StartFastFinish();
+				}
+
+				if (Heaven == nullptr || Heaven->IsAscendDone()) {
+					mPhase = EPhase::Finishing;
+					mPhaseSeconds = 0.0f;
+				}
+				break;
+			}
+
 			case EPhase::Fading:
 				// 흰 화면이 덮이는 동안에도 카메라는 계속 하늘로 솟는다
 				if (mLookCamera.Get() != nullptr) {
@@ -166,11 +219,7 @@ namespace Engine {
 
 				if (mPhaseSeconds >= mFadeSeconds) {
 					SetFadeAmount(1.0f);
-
-					if (Engine::UCrowdSubsystem* Crowd{World->GetSubsystem<Engine::UCrowdSubsystem>()}) {
-						Crowd->SetSubstepLimit(mFinishMaxSubsteps);
-					}
-
+					StartFastFinish();
 					mPhase = EPhase::Finishing;
 					mPhaseSeconds = 0.0f;
 					MACAW_LOG(LogHeavenTransition, Log, "[Heaven] Finishing the rest of the stage behind the white screen at {}x", mFinishScale);
@@ -178,7 +227,14 @@ namespace Engine {
 				break;
 
 			case EPhase::Finishing:
-				if (IsFinished()) {
+				if (mStageHeaven.Get() != nullptr) {
+					// 맵 위 천국: 승천하는 사람은 계속 구름 속으로 오른다
+					if (IsFinished()) {
+						EnterStageHeaven(false);
+					} else if (mPhaseSeconds >= std::min(mFinishMaxSeconds, StageHeavenMaxWaitSeconds)) {
+						EnterStageHeaven(true);
+					}
+				} else if (IsFinished()) {
 					Leave(false);
 				} else if (mPhaseSeconds >= mFinishMaxSeconds) {
 					Leave(true);
@@ -279,9 +335,22 @@ namespace Engine {
 		return Timer != nullptr && Timer->IsExpired();
 	}
 
-	void UHeavenTransitionSubsystem::Leave(bool TimedOut) {
-		Engine::UWorld* World{GetWorld()};
-		Engine::UCrowdSubsystem* Crowd{World->GetSubsystem<Engine::UCrowdSubsystem>()};
+	void UHeavenTransitionSubsystem::StartFastFinish() {
+		if (mFastFinish) {
+			return;
+		}
+
+		mFastFinish = true;
+
+		if (Engine::UCrowdSubsystem* Crowd{GetWorld()->GetSubsystem<Engine::UCrowdSubsystem>()}) {
+			Crowd->SetSubstepLimit(mFinishMaxSubsteps);
+		}
+
+		MACAW_LOG(LogHeavenTransition, Log, "[Heaven] Finishing the rest of the stage at {}x", mFinishScale);
+	}
+
+	Uint32 UHeavenTransitionSubsystem::FinishCrowd(bool TimedOut) {
+		Engine::UCrowdSubsystem* Crowd{GetWorld()->GetSubsystem<Engine::UCrowdSubsystem>()};
 		Uint32 Rescued{};
 
 		if (Crowd != nullptr) {
@@ -295,7 +364,36 @@ namespace Engine {
 			Crowd->SetSubstepLimit(1);
 		}
 
-		MACAW_LOG(LogHeavenTransition, Log, "[Heaven] Rescued {} ({}); leaving for heaven", Rescued, TimedOut ? "real-time limit reached, counting the living" : "stage finished");
+		mFastFinish = false;
+		MACAW_LOG(LogHeavenTransition, Log, "[Heaven] Rescued {} ({})", Rescued, TimedOut ? "real-time limit reached, counting the living" : "stage finished");
+		return Rescued;
+	}
+
+	void UHeavenTransitionSubsystem::EnterStageHeaven(bool TimedOut) {
+		Engine::UWorld* World{GetWorld()};
+		const Uint32 Rescued{FinishCrowd(TimedOut)};
+
+		if (Engine::UGameInstance* GameInstance{World->GetGameInstance()}) {
+			if (Engine::UVipRecordSubsystem* Records{GameInstance->GetSubsystem<Engine::UVipRecordSubsystem>()}) {
+				Records->CommitRun(World);
+			}
+		}
+
+		// 걷던 군중과 솟던 사람을 치운다. 군중이 멈추면 천국 연출이 로고만 돌린다
+		if (Engine::UCrowdSubsystem* Crowd{World->GetSubsystem<Engine::UCrowdSubsystem>()}) {
+			Crowd->Stop();
+		}
+
+		if (Engine::AHeavenDirector* Heaven{mStageHeaven.Get()}) {
+			Heaven->StartFromStage(Rescued);
+		}
+
+		mPhase = EPhase::Heaven;
+	}
+
+	void UHeavenTransitionSubsystem::Leave(bool TimedOut) {
+		Engine::UWorld* World{GetWorld()};
+		const Uint32 Rescued{FinishCrowd(TimedOut)};
 
 		Engine::UGameInstance* GameInstance{World->GetGameInstance()};
 

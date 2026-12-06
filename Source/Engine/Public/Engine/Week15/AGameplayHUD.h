@@ -12,6 +12,7 @@
 namespace Engine {
 	class AActor;
 	class AEscapeCommandPickup;
+	class AEscapeSwitch;
 	class UCommandSelectorWidget;
 	class UCrowdCounterWidget;
 	class UFallDirectionWidget;
@@ -81,6 +82,8 @@ namespace Engine {
 		void ShowKeysAfterPickupHelp();
 		// 그렇게 띄운 항목은 플레이어가 Q나 E를 누르고 잠시 뒤에 내린다
 		void UpdateCommandSwitchHint(float DeltaTime);
+		// 이번 실행에서 처음으로 플레이어가 안 눌린 구출 발판(AEscapeSwitch) 가까이 가면 게임을 멈추고 구출 발판 안내(GIF)를 띄운다
+		void UpdateRescueSwitchHelp();
 		// H가 눌리면 띠가 켜져 있을 때는 끄고, 꺼져 있을 때는 이 레벨의 조작법을 모두 켠다
 		void HandleHelpInput();
 		// 바뀐 조작법 상태를 띠에 반영한다. 화면 전환, 클리어, 레벨 선택 중에는 미룬다
@@ -209,6 +212,10 @@ namespace Engine {
 		float mAutoHideRemaining{};
 		// 루트 아이템을 주웠을 때 띄우는 도움말 창(HUD가 소유)
 		CoreUObject::TObjectRef<Engine::UPickupHelpOverlayWidget> mPickupHelp{};
+		// 첫 Tick에 찾은 구출 발판(레벨이 소유). 안내를 띄웠거나 발판이 없으면 mRescueSwitchHelpDone
+		Core::TArray<CoreUObject::TObjectRef<Engine::AEscapeSwitch>> mRescueSwitches{};
+		bool mRescueSwitchesSearched{};
+		bool mRescueSwitchHelpDone{};
 		// mHelpKeys나 mPickupPrompt를 아직 띠에 반영하지 못했는지
 		bool mHelpDirty{};
 		// 첫 Tick에서 도움말 시작 상태를 정했는지
