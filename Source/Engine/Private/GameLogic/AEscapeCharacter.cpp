@@ -7,6 +7,7 @@
 #include "Engine/Component/UCameraComponent.h"
 #include "Engine/Component/UCapsuleComponent.h"
 #include "Engine/Component/UCharacterMovementComponent.h"
+#include "Engine/Component/USkeletalMeshComponent.h"
 #include "Engine/Component/USpringArmComponent.h"
 #include "Engine/Collision/FHitResult.h"
 #include "Engine/GameLogic/AEscapeCommandPickup.h"
@@ -26,6 +27,26 @@ namespace Engine {
 		constexpr float EscapeSprintSpeed{13.0f};
 		constexpr float EscapeCrouchSpeed{3.0f};
 		constexpr float JumpZVelocity{ 6.0f };
+
+		// 플레이어 강아지 에셋. SourceArt/Pup/SK_Pup.fbx 를 Content/Characters/Pup 에 임포트한 결과(임포터가 SK_Pup 하위 폴더를 만듦)
+		constexpr const char* PupMeshPath{"Characters/Pup/SK_Pup/SK_Pup.masset"};
+		constexpr const char* PupSkeletonPath{"Characters/Pup/SK_Pup/SK_Pup_Skeleton.masset"};
+
+		// EPupClip 순서와 같은 클립 경로와, 한 번만 재생하는 클립의 길이(초, 30fps 기준). 0 이면 반복 클립
+		struct FPupClipInfo {
+			const char* mPath;
+			float mOneShotSeconds;
+		};
+
+		constexpr FPupClipInfo PupClips[]{
+			{"Characters/Pup/SK_Pup/Animations/SK_Pup_Anim_Idle.masset", 0.0f},
+			{"Characters/Pup/SK_Pup/Animations/SK_Pup_Anim_Run.masset", 0.0f},
+			{"Characters/Pup/SK_Pup/Animations/SK_Pup_Anim_Jump.masset", 0.4f},
+			{"Characters/Pup/SK_Pup/Animations/SK_Pup_Anim_DoubleJump.masset", 0.5f},
+			{"Characters/Pup/SK_Pup/Animations/SK_Pup_Anim_Fall.masset", 0.0f},
+			{"Characters/Pup/SK_Pup/Animations/SK_Pup_Anim_Land.masset", 0.3f},
+			{"Characters/Pup/SK_Pup/Animations/SK_Pup_Anim_Point.masset", 0.0f},
+		};
 
 	}
 
@@ -59,6 +80,8 @@ namespace Engine {
 		if (!HasCommand(mSelectedCommand)) {
 			mSelectedCommand = Engine::EEscapeCommand::Turn;
 		}
+
+		ApplyPupAssets();
 
 		// 줌은 처음 카메라 거리에서 시작
 		if (const Engine::USpringArmComponent* Boom{GetCameraBoom()}) {
@@ -138,14 +161,15 @@ namespace Engine {
 		}
 
 		// 점프 없이 떨어지는 중이면 땅 점프 한 번을 이미 쓴 것으로 침
-		mJumpCount = std::max(mJumpCount, 1);
+		mJumpCount = std::max(mJumpCount, 1u);
 
 		if (mJumpCount >= mMaxJumpCount) {
 			return;
 		}
 
+		// 첫 점프와 같은 높이로 뛰도록 땅 점프 속도(JumpZVelocity)를 그대로 씀. 떨어지던 속도는 버림
 		FVector Velocity{Movement->GetVelocity()};
-		Velocity.z = mAirJumpZVelocity;
+		Velocity.z = Movement->GetJumpZVelocity();
 
 		if (Movement->SetVelocity(Velocity)) {
 			++mJumpCount;
@@ -395,6 +419,105 @@ namespace Engine {
 
 		ApplyGroundFlow(DeltaTime);
 		UpdateCameraZoom(DeltaTime);
+		UpdatePupAnimation(DeltaTime);
+	}
+
+	void AEscapeCharacter::ApplyPupAssets() {
+		Engine::USkeletalMeshComponent* Mesh{GetMesh()};
+
+		if (Mesh == nullptr) {
+			return;
+		}
+
+		// 맵에는 사람 캐릭터 경로가 저장돼 있으므로 플레이 시작 때 덮어씀. 강아지 에셋이 아직 없으면 기존 캐릭터를 그대로 둠
+		if (!SetDefaultSkeletonPath(PupSkeletonPath) || !SetDefaultMeshPath(PupMeshPath)) {
+			return;
+		}
+
+		// 사람용 애니메이션 그래프는 본 구조가 달라 못 쓰므로 그래프를 끄고 시퀀스 하나씩 재생
+		SetDefaultAnimGraphPath({});
+		Mesh->SetAnimClass({});
+		// 강아지 FBX 는 사람 캐릭터와 정면이 반대라서, 사람용 보정(Yaw 90)에서 180도 더 돌림.
+		// SetTransform 은 월드 변환이므로 캡슐(루트) 기준 상대 변환에 루트의 월드 변환을 곱해 넣음
+		if (const Engine::USceneComponent* Root{GetRootComponent()}) {
+			const FTransform PupRelative{FVector{0.0f, 0.0f, -0.90f}, FQuat{FRotator{0.0f, -90.0f, 0.0f}}, FVector{1.0f, 1.0f, 1.0f}};
+			Mesh->SetTransform(PupRelative * Root->GetTransform());
+		}
+		mPupWasInAir = false;
+		mPupLastVerticalSpeed = 0.0f;
+		PlayPupClip(EPupClip::Idle);
+	}
+
+	void AEscapeCharacter::PlayPupClip(EPupClip Clip) {
+		Engine::USkeletalMeshComponent* Mesh{GetMesh()};
+
+		if (Mesh == nullptr) {
+			return;
+		}
+
+		const FPupClipInfo& Info{PupClips[static_cast<Uint8>(Clip)]};
+		mPupClip = Clip;
+		mPupOneShotTimeLeft = Info.mOneShotSeconds;
+		// 한 번 재생 클립은 끝 포즈에서 멈춤. 경로를 다시 넣으면 같은 클립이라도 처음부터 재생
+		Mesh->SetLooping(Info.mOneShotSeconds <= 0.0f);
+		Mesh->SetPlayRate(1.0f);
+		Mesh->SetAnimationPath(Info.mPath);
+	}
+
+	void AEscapeCharacter::UpdatePupAnimation(float DeltaTime) {
+		Engine::USkeletalMeshComponent* Mesh{GetMesh()};
+		const Engine::UCharacterMovementComponent* Movement{GetCharacterMovement()};
+
+		// 강아지 에셋을 못 불러 사람 캐릭터 그래프를 쓰는 중이면 손대지 않음
+		if (Mesh == nullptr || Movement == nullptr || Mesh->GetAnimationPath().empty()) {
+			return;
+		}
+
+		const FVector Velocity{Movement->GetVelocity()};
+		const float HorizontalSpeed{std::sqrt(Velocity.x * Velocity.x + Velocity.y * Velocity.y)};
+		const bool InAir{Movement->IsFalling()};
+
+		// TODO(human): 달리기로 바꿀 속도 기준과 달리기 재생 속도 배율을 정한다
+		constexpr float RunThreshold{0.5f};
+		const bool Running{HorizontalSpeed > RunThreshold};
+		const float RunPlayRate{std::clamp(HorizontalSpeed / 6.0f, 0.8f, 2.0f)};
+
+		// 공중에서 한 틱 만에 위로 이만큼(m/s) 빨라지면 공중 점프(2단 점프)로 봄. 중력만으로는 위로 빨라지지 않음
+		constexpr float PupAirJumpBoost{3.0f};
+
+		// 순간 동작: 이륙(점프면 Jump, 걸어서 떨어지면 Fall), 공중 점프, 착지(멈춰 있을 때만 Land, 달리던 중이면 바로 Run)
+		if (InAir && !mPupWasInAir) {
+			PlayPupClip(Velocity.z > 0.0f ? EPupClip::Jump : EPupClip::Fall);
+		} else if (InAir && Velocity.z - mPupLastVerticalSpeed > PupAirJumpBoost) {
+			PlayPupClip(EPupClip::DoubleJump);
+		} else if (!InAir && mPupWasInAir) {
+			PlayPupClip(Running ? EPupClip::Run : EPupClip::Land);
+		}
+
+		mPupWasInAir = InAir;
+		mPupLastVerticalSpeed = Velocity.z;
+		mPupOneShotTimeLeft -= DeltaTime;
+
+		// 한 번 재생 클립이 끝났으면 지금 상태에 맞는 반복 클립으로. 땅에서 움직이기 시작하면 착지 동작은 끊음
+		const bool OneShotPlaying{mPupOneShotTimeLeft > 0.0f && !(mPupClip == EPupClip::Land && Running)};
+
+		if (!OneShotPlaying) {
+			EPupClip Loop{EPupClip::Idle};
+
+			if (IsPlacingArrow()) {
+				Loop = EPupClip::Point;
+			} else if (InAir) {
+				Loop = EPupClip::Fall;
+			} else if (Running) {
+				Loop = EPupClip::Run;
+			}
+
+			if (Loop != mPupClip) {
+				PlayPupClip(Loop);
+			}
+		}
+
+		Mesh->SetPlayRate(mPupClip == EPupClip::Run ? RunPlayRate : 1.0f);
 	}
 
 	void AEscapeCharacter::HandleZoomInput(const Core::FInput& Input) {
