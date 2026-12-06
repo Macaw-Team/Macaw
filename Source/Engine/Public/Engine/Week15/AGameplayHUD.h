@@ -59,6 +59,9 @@ namespace Engine {
 		// OpenCustomHelp에 쓸 GIF를 미리 읽기 시작한다. 도움말 창이 아직 없으면 false
 		bool PreloadCustomHelpDemo(const Core::FString& DemoPath);
 
+		// 명령 배치 안내의 데모 GIF를 미리 읽는다. 끝날 때까지 매 프레임 부르며, 아직 읽는 중이면 true
+		bool PreloadCommandPlacementHelp();
+
 		// 컷씬 중에는 지금 있는 위젯을 일시정지 메뉴만 남기고 숨기며 HUD 갱신을 멈춘다. 끄면 숨기기 전 상태로 되돌린다
 		// 켠 뒤에 추가한 위젯은 숨기지 않는다
 		void SetCutsceneMode(bool Active);

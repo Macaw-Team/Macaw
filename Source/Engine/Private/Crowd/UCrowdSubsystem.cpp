@@ -180,6 +180,14 @@ namespace Engine {
         return mSimulation != nullptr ? mSimulation->ReleaseHoldGroup(HoldGroup) : 0;
     }
 
+    Uint32 UCrowdSubsystem::HoldAllAgents(Uint32 HoldGroup) {
+        return mSimulation != nullptr ? mSimulation->HoldAllAgents(HoldGroup) : 0;
+    }
+
+    Uint32 UCrowdSubsystem::CountHeldAgentsInCell(Uint32 HoldGroup, Int32 CellX, Int32 CellY, Int32 CellZ) const {
+        return mSimulation != nullptr ? mSimulation->CountHeldAgentsInCell(HoldGroup, CellX, CellY, CellZ) : 0;
+    }
+
     Uint32 UCrowdSubsystem::AllocateAgentTag() {
         // 0은 일반 사람이므로 건너뜁니다.
         if (mNextAgentTag == 0) {

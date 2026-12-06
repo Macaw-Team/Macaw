@@ -418,6 +418,12 @@ namespace Engine {
 		return true;
 	}
 
+	bool AGameplayHUD::PreloadCommandPlacementHelp() {
+		Engine::UPickupHelpOverlayWidget* Help{mPickupHelp.Get()};
+
+		return Help != nullptr && Help->PreloadPlacementDemos();
+	}
+
 	void AGameplayHUD::SetCutsceneMode(bool Active) {
 		if (Active == mCutsceneMode) {
 			return;
