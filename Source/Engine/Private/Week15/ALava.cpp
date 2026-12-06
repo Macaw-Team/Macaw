@@ -6,7 +6,10 @@
 #include "CoreUObject/Reflection/Cast.h"
 #include "CoreUObject/Reflection/NewObject.h"
 #include "Engine/ACharacter.h"
+#include "Engine/APlayerCameraManager.h"
+#include "Engine/APlayerController.h"
 #include "Engine/Component/UCapsuleComponent.h"
+#include "Engine/Component/UHeightFogComponent.h"
 #include "Engine/Component/UParticleSystemComponent.h"
 #include "Engine/Crowd/UCrowdSubsystem.h"
 #include "Engine/Curves/FFloatCurveKey.h"
@@ -23,8 +26,10 @@
 #include "Engine/Particles/UParticleEmitter.h"
 #include "Engine/Particles/UParticleLODLevel.h"
 #include "Engine/Particles/UParticleSystem.h"
+#include "Engine/ULevel.h"
 #include "Engine/UWorld.h"
 #include "Engine/Week15/AStageTimer.h"
+#include "Engine/Week15/UHeavenTransitionSubsystem.h"
 #include "Engine/Week15/UStageClearSubsystem.h"
 #include "Engine/Week15/UStageFailSubsystem.h"
 #include "Engine/Week15/UWaveGridComponent.h"
@@ -93,6 +98,30 @@ namespace Engine {
 		// 막 튄 불똥과 떨어지는 불똥의 색(밝기 1 기준). 떠오르는 불똥보다 노랗다
 		const FVector SparkHotColor{1.0f, 0.7f, 0.25f};
 		const FVector SparkCoolColor{1.0f, 0.3f, 0.05f};
+
+		// 안개 값이 바뀌었다고 볼 최소 차이. 이보다 작은 변화는 렌더 장면에 다시 보내지 않는다
+		constexpr float FogEpsilon{1.0e-5f};
+
+		float FogLerp(float A, float B, float T) {
+			return A + (B - A) * T;
+		}
+
+		FVector FogLerp(const FVector& A, const FVector& B, float T) {
+			return FVector{FogLerp(A.x, B.x, T), FogLerp(A.y, B.y, T), FogLerp(A.z, B.z, T)};
+		}
+
+		bool FogNearlyEqual(float A, float B) {
+			return std::fabs(A - B) <= FogEpsilon * std::max(1.0f, std::fabs(A));
+		}
+
+		bool FogNearlyEqual(const FVector& A, const FVector& B) {
+			return FogNearlyEqual(A.x, B.x) && FogNearlyEqual(A.y, B.y) && FogNearlyEqual(A.z, B.z);
+		}
+
+		FVector ReadFogColor(const Engine::UHeightFogComponent& Fog) {
+			const FVector4& Color{Fog.GetFogInscatteringColor()};
+			return FVector{Color.x, Color.y, Color.z};
+		}
 
 		Engine::FFloatCurveKey MakeCurveKey(float Time, float Value) {
 			Engine::FFloatCurveKey Key{};
@@ -217,6 +246,8 @@ namespace Engine {
 			Embers->ResetParticles();
 		}
 
+		RestoreFog();
+
 		// 용암이 사라지면 군중이 더는 빠지지 않게 끈다
 		Engine::UWorld* World{GetWorld()};
 
@@ -235,6 +266,7 @@ namespace Engine {
 		UpdateCrowdKillHeight();
 		UpdateSurfaceMaterial();
 		UpdateEmbers();
+		UpdateFog(DeltaTime);
 	}
 
 	void ALava::CreateEmberComponent() {
@@ -410,6 +442,208 @@ namespace Engine {
 		if (Engine::UCrowdSubsystem* Crowd{World != nullptr ? World->GetSubsystem<Engine::UCrowdSubsystem>() : nullptr}) {
 			Crowd->SetKillHeight(GetSurfaceZ());
 		}
+	}
+
+	void ALava::UpdateFog(float DeltaTime) {
+		if (!mFogEnabled) {
+			return;
+		}
+
+		Engine::UWorld* World{GetWorld()};
+
+		if (World == nullptr) {
+			return;
+		}
+
+		// 천국 연출은 지금 안개 값에서 천국 색으로 옮겨 간다. 그동안 값을 바꾸면 서로 싸우므로 손을 뗀다
+		const Engine::UHeavenTransitionSubsystem* Heaven{World->GetSubsystem<Engine::UHeavenTransitionSubsystem>()};
+
+		if (Heaven != nullptr && Heaven->IsActive()) {
+			return;
+		}
+
+		Engine::UHeightFogComponent* Fog{FindOrCreateFog()};
+
+		if (Fog == nullptr) {
+			return;
+		}
+
+		// 직접 만든 안개는 용암 표면에 깔리도록 표면 높이를 따라간다
+		if (mFogOwned) {
+			FTransform Transform{Fog->GetTransform()};
+
+			if (!FogNearlyEqual(Transform.mLocation.z, GetSurfaceZ())) {
+				Transform.mLocation.z = GetSurfaceZ();
+				Fog->SetTransform(Transform);
+			}
+		}
+
+		// 다른 연출이 안개를 바꿨으면 그 값을 새 기준으로 삼는다
+		const float CurrentDensity{Fog->GetFogDensity().GetBase()};
+		const float CurrentOpacity{Fog->GetFogMaxOpacity()};
+		const FVector CurrentColor{ReadFogColor(*Fog)};
+
+		if (mFogWritten && (!FogNearlyEqual(CurrentDensity, mFogWrittenDensity) || !FogNearlyEqual(CurrentOpacity, mFogWrittenOpacity) ||
+			!FogNearlyEqual(CurrentColor, mFogWrittenColor))) {
+			mFogBaseDensity = CurrentDensity;
+			mFogBaseOpacity = CurrentOpacity;
+			mFogBaseColor = CurrentColor;
+		}
+
+		// 목표 열기를 부드럽게 따라간다
+		const float Target{ComputeFogHeat()};
+		const float Blend{mFogBlendSeconds > 0.0f ? 1.0f - std::exp(-std::max(DeltaTime, 0.0f) / mFogBlendSeconds) : 1.0f};
+		mFogHeat = std::clamp(mFogHeat + (Target - mFogHeat) * Blend, 0.0f, 1.0f);
+
+		const float Heat{mFogHeat};
+		const float Density{std::clamp(mFogBaseDensity * FogLerp(1.0f, std::max(mFogDensityScale, 0.0f), Heat) + std::max(mFogAddDensity, 0.0f) * Heat, 0.0f, 10.0f)};
+		const float Opacity{std::clamp(FogLerp(mFogBaseOpacity, std::max(mFogBaseOpacity, mFogMaxOpacity), Heat), 0.0f, 1.0f)};
+		FVector Color{FogLerp(mFogBaseColor, mFogHotColor, Heat)};
+		Color = FVector{std::clamp(Color.x, 0.0f, 1.0f), std::clamp(Color.y, 0.0f, 1.0f), std::clamp(Color.z, 0.0f, 1.0f)};
+
+		if (!FogNearlyEqual(Density, CurrentDensity)) {
+			Fog->SetFogDensity(Core::FInverseLength::FromBase(Density));
+		}
+
+		if (!FogNearlyEqual(Opacity, CurrentOpacity)) {
+			Fog->SetFogMaxOpacity(Opacity);
+		}
+
+		if (!FogNearlyEqual(Color, CurrentColor)) {
+			Fog->SetFogInscatteringColor(FVector4{Color.x, Color.y, Color.z, 1.0f});
+		}
+
+		// 실제로 들어간 값을 기억한다(설정이 거절됐으면 지금 값이 남는다)
+		mFogWritten = true;
+		mFogWrittenDensity = Fog->GetFogDensity().GetBase();
+		mFogWrittenOpacity = Fog->GetFogMaxOpacity();
+		mFogWrittenColor = ReadFogColor(*Fog);
+	}
+
+	Engine::UHeightFogComponent* ALava::FindOrCreateFog() {
+		if (Engine::UHeightFogComponent* Fog{mFog.Get()}) {
+			return Fog;
+		}
+
+		// 한 번 찾았는데 사라졌으면(맵 안개 액터가 지워짐) 다시 찾지 않는다
+		if (mFogSearched) {
+			return nullptr;
+		}
+
+		mFogSearched = true;
+		Engine::UWorld* World{GetWorld()};
+		Engine::UHeightFogComponent* Found{};
+
+		for (const Engine::ULevel* Level : World->GetActiveLevels()) {
+			if (Level == nullptr || Found != nullptr) {
+				continue;
+			}
+
+			for (const auto& Actor : Level->GetActors()) {
+				if (Actor == nullptr || Actor.get() == this || Actor->IsPendingDestroy()) {
+					continue;
+				}
+
+				for (const auto& Component : Actor->GetComponents()) {
+					if (auto* Fog{CoreUObject::Cast<Engine::UHeightFogComponent>(Component.get())}) {
+						Found = Fog;
+						break;
+					}
+				}
+
+				if (Found != nullptr) {
+					break;
+				}
+			}
+		}
+
+		if (Found != nullptr) {
+			mFogOwned = false;
+			mFogBaseDensity = Found->GetFogDensity().GetBase();
+			mFogBaseOpacity = Found->GetFogMaxOpacity();
+			mFogBaseColor = ReadFogColor(*Found);
+			mFog = CoreUObject::MakeObjectRef(Found);
+			MACAW_LOG(LogLava, Log, "[Lava] Tinting the map fog red as the lava rises");
+			return Found;
+		}
+
+		// 맵에 안개가 없으면 용암 표면에 깔리는 안개를 만든다. 처음엔 밀도 0이라 보이지 않는다
+		std::unique_ptr<Engine::UHeightFogComponent> Haze{CoreUObject::NewObject<Engine::UHeightFogComponent>()};
+		Haze->SetName("LavaHaze");
+		Engine::UHeightFogComponent* HazePtr{Haze.get()};
+
+		if (!AddComponent(std::move(Haze))) {
+			MACAW_LOG(LogLava, Warning, "[Lava] Cannot add the lava haze fog component");
+			return nullptr;
+		}
+
+		FTransform Transform{HazePtr->GetTransform()};
+		Transform.mLocation = GetActorLocation();
+		HazePtr->SetTransform(Transform);
+		HazePtr->SetFogHeightFalloff(Core::FInverseLength::FromBase(std::clamp(mFogOwnHeightFalloff, 0.0f, 100.0f)));
+		HazePtr->SetFogDensity(Core::FInverseLength::FromBase(0.0f));
+		HazePtr->SetFogMaxOpacity(0.0f);
+		HazePtr->SetFogInscatteringColor(FVector4{mFogHotColor.x, mFogHotColor.y, mFogHotColor.z, 1.0f});
+
+		mFogOwned = true;
+		mFogBaseDensity = 0.0f;
+		mFogBaseOpacity = 0.0f;
+		mFogBaseColor = mFogHotColor;
+		mFog = CoreUObject::MakeObjectRef(HazePtr);
+		MACAW_LOG(LogLava, Log, "[Lava] No height fog in the map; added a red haze over the lava");
+		return HazePtr;
+	}
+
+	float ALava::ComputeFogHeat() const {
+		const Engine::UWorld* World{GetWorld()};
+
+		// 타 죽는 중에는 가장 붉다
+		if (const Engine::UStageFailSubsystem* StageFail{World->GetSubsystem<Engine::UStageFailSubsystem>()}; StageFail != nullptr && StageFail->IsStageFailed()) {
+			return 1.0f;
+		}
+
+		// 용암이 올라온 만큼 멀리 있어도 조금씩 붉어진다
+		const float RiseHeat{std::clamp(mFogRiseHeat, 0.0f, 1.0f) * mRiseProgress};
+
+		// 보는 높이: 플레이어 발, 없으면 카메라
+		const Engine::APlayerController* Controller{World->GetFirstPlayerController()};
+		const Engine::APawn* Pawn{Controller != nullptr ? Controller->GetPawn() : nullptr};
+		float ViewZ{};
+
+		if (Pawn != nullptr && !Pawn->IsPendingDestroy()) {
+			ViewZ = Pawn->GetActorLocation().z - GetFootOffset(Pawn);
+		} else if (const Engine::APlayerCameraManager* Camera{World->GetPlayerCameraManager()}; Camera != nullptr && Camera->HasCameraCache()) {
+			ViewZ = Camera->GetCameraLocation().z;
+		} else {
+			return RiseHeat;
+		}
+
+		// 높이 차가 Far에서 Near로 줄어드는 동안 0에서 1로, 처음엔 천천히 끝에서 빠르게 붉어진다
+		const float Near{std::max(mFogNearDistance, 0.0f)};
+		const float Far{std::max(mFogFarDistance, Near + 0.01f)};
+		const float Gap{ViewZ - GetSurfaceZ()};
+		const float Linear{std::clamp((Far - Gap) / (Far - Near), 0.0f, 1.0f)};
+		const float Close{Linear * Linear * (3.0f - 2.0f * Linear)};
+
+		return std::max(Close, RiseHeat);
+	}
+
+	void ALava::RestoreFog() {
+		Engine::UHeightFogComponent* Fog{mFog.Get()};
+
+		// 맵 안개를 마지막으로 바꾼 게 이 액터일 때만 되돌린다(다른 연출이 그 뒤에 바꿨으면 그쪽이 되돌린다)
+		if (Fog != nullptr && !mFogOwned && mFogWritten && FogNearlyEqual(Fog->GetFogDensity().GetBase(), mFogWrittenDensity) &&
+			FogNearlyEqual(Fog->GetFogMaxOpacity(), mFogWrittenOpacity) && FogNearlyEqual(ReadFogColor(*Fog), mFogWrittenColor)) {
+			Fog->SetFogDensity(Core::FInverseLength::FromBase(mFogBaseDensity));
+			Fog->SetFogMaxOpacity(mFogBaseOpacity);
+			Fog->SetFogInscatteringColor(FVector4{mFogBaseColor.x, mFogBaseColor.y, mFogBaseColor.z, 1.0f});
+		}
+
+		mFog = {};
+		mFogSearched = false;
+		mFogOwned = false;
+		mFogWritten = false;
+		mFogHeat = 0.0f;
 	}
 
 	void ALava::UpdateSurfaceZ() {

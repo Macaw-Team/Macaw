@@ -79,7 +79,7 @@ namespace Engine {
 	bool UHeavenTransitionSubsystem::GetTimeScaleOverride(float& OutScale) const {
 		switch (mPhase) {
 			case EPhase::Ascending:
-				// 맵 위 천국은 승천하는 사람을 따라 맵이 화면에서 벗어난 뒤부터 남은 게임을 배속으로 끝낸다
+				// 맵 위 천국은 하늘로 고개를 들어 맵이 화면에서 벗어난 뒤부터 남은 게임을 배속으로 끝낸다
 				OutScale = mFastFinish ? mFinishScale : 1.0f;
 				return true;
 
@@ -140,13 +140,8 @@ namespace Engine {
 			mFastFinish = false;
 
 			if (const Engine::AHeavenDirector* Heaven{mStageHeaven.Get()}) {
-				// 맵 위 천국: 배너만 잠깐 보여 주고 승천으로 넘어간다. 이제부터 출구에 닿는 사람도 하늘로 솟는다(인간 구·로고 맵 제외)
+				// 맵 위 천국: 배너만 잠깐 보여 주고 마지막 연출로 넘어간다
 				mDelaySeconds = Heaven->GetClearHoldSeconds();
-				Engine::FCrowdSettings& CrowdSettings{World->GetSubsystem<Engine::UCrowdSubsystem>()->GetSettings()};
-
-				if (!CrowdSettings.mOrbitEnabled) {
-					CrowdSettings.mAscendEnabled = true;
-				}
 			}
 
 			mPhase = EPhase::Showing;
@@ -163,9 +158,9 @@ namespace Engine {
 					mPhaseSeconds = 0.0f;
 					mLookTime = 0.0f;
 
-					// 맵 위 천국: 플레이어가 하늘로 떠오른다. 플레이어가 없으면 바로 천국을 드러내고 남은 게임을 끝낸다
+					// 맵 위 천국: 목적지를 내려다보다 고개를 들어 하늘을 보는 연출. 카메라를 못 세우면 바로 천국을 드러내고 남은 게임을 끝낸다
 					if (Engine::AHeavenDirector* Heaven{mStageHeaven.Get()}) {
-						if (Heaven->StartStageAscend()) {
+						if (Heaven->StartStageFinale()) {
 							mPhase = EPhase::Ascending;
 						} else {
 							Heaven->RevealScene();
@@ -194,14 +189,14 @@ namespace Engine {
 				break;
 
 			case EPhase::Ascending: {
-				// 떠오르는 사람과 카메라는 천국 연출 액터가 옮긴다. 여기서는 배속과 넘길 때만 정한다
+				// 카메라는 천국 연출 액터가 옮긴다. 여기서는 배속과 넘길 때만 정한다
 				const Engine::AHeavenDirector* Heaven{mStageHeaven.Get()};
 
-				if (Heaven == nullptr || Heaven->IsAscendClearOfStage()) {
+				if (Heaven == nullptr || Heaven->IsFinaleLookingUp()) {
 					StartFastFinish();
 				}
 
-				if (Heaven == nullptr || Heaven->IsAscendDone()) {
+				if (Heaven == nullptr || Heaven->IsFinaleDone()) {
 					mPhase = EPhase::Finishing;
 					mPhaseSeconds = 0.0f;
 				}
@@ -228,7 +223,7 @@ namespace Engine {
 
 			case EPhase::Finishing:
 				if (mStageHeaven.Get() != nullptr) {
-					// 맵 위 천국: 승천하는 사람은 계속 구름 속으로 오른다
+					// 맵 위 천국: 하늘을 올려다본 채 남은 게임이 끝나기를 잠깐 기다린다
 					if (IsFinished()) {
 						EnterStageHeaven(false);
 					} else if (mPhaseSeconds >= std::min(mFinishMaxSeconds, StageHeavenMaxWaitSeconds)) {
