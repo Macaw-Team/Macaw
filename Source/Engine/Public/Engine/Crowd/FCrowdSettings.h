@@ -528,6 +528,31 @@ namespace Engine {
         // 배속 중 한 프레임에 군중을 나눠 돌리는 최대 횟수(한 번 = 최대 0.05초). 클수록 정확하지만 프레임이 무거워집니다
         UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
         Uint32 mHeavenFinishMaxSubsteps{30};
+
+        // 켜면 흰 화면 전에 카메라가 맵(지옥)을 내려다보다가 하늘로 고개를 듭니다. 구원받아 올라간다는 걸 보여 줍니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
+        bool mHeavenLookEnabled{true};
+
+        // 맵을 내려다보는 시간(초)과 그때 고개 숙인 각도(도, 음수 = 아래)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
+        float mHeavenLookDownSeconds{2.5f};
+
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
+        float mHeavenLookDownPitch{-50.0f};
+
+        // 하늘로 고개를 드는 시간(초)과 마지막 각도(도, 양수 = 위). 흰 화면은 고개를 다 든 뒤 덮입니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
+        float mHeavenLookUpSeconds{3.5f};
+
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
+        float mHeavenLookUpPitch{70.0f};
+
+        // 내려다보는 동안 뒤로 물러나며 올라가는 높이(m)와, 고개를 들며 함께 솟는 높이(m)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
+        float mHeavenLookPullBack{15.0f};
+
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
+        float mHeavenLookRise{30.0f};
     };
 
 }

@@ -1,8 +1,15 @@
 #include "Engine/Week15/UHeavenTransitionSubsystem.h"
 
 #include "Core/Log/Log.h"
+#include "Core/Math/FQuat.h"
+#include "Core/Math/FRotator.h"
+#include "Core/Math/FTransform.h"
+#include "CoreUObject/Reflection/Cast.h"
 #include "CoreUObject/Reflection/NewObject.h"
+#include "Engine/ACameraActor.h"
 #include "Engine/AHUD.h"
+#include "Engine/APlayerCameraManager.h"
+#include "Engine/Component/UCameraComponent.h"
 #include "Engine/Crowd/FCrowdSettings.h"
 #include "Engine/Crowd/UCrowdSubsystem.h"
 #include "Engine/FWorldContext.h"
@@ -26,6 +33,13 @@ namespace Engine {
 
 		// 흰 덮개는 클리어 배너(900)와 스테이지 선택(1000)보다 위에 둔다
 		constexpr Int32 FadeZOrder{1500};
+
+		constexpr float RadiansPerDegree{3.14159265358979f / 180.0f};
+
+		float SmoothStep(float T) {
+			const float X{std::clamp(T, 0.0f, 1.0f)};
+			return X * X * (3.0f - 2.0f * X);
+		}
 	}
 
 	UHeavenTransitionSubsystem::UHeavenTransitionSubsystem() = default;
@@ -35,6 +49,7 @@ namespace Engine {
 	void UHeavenTransitionSubsystem::Deinitialize() {
 		mPhase = EPhase::Idle;
 		mFade = {};
+		mLookCamera = {};
 
 		Engine::UWorldSubsystem::Deinitialize();
 	}
@@ -53,6 +68,7 @@ namespace Engine {
 	bool UHeavenTransitionSubsystem::GetTimeScaleOverride(float& OutScale) const {
 		switch (mPhase) {
 			case EPhase::Showing:
+			case EPhase::Looking:
 			case EPhase::Fading:
 			case EPhase::Leaving:
 				// 클리어 뒤 맵을 보여 주는 동안은 용암을 기다리는 4배속 대신 원래 빠르기로 보여 준다
@@ -96,6 +112,13 @@ namespace Engine {
 			mFinishScale = std::clamp(Settings.mHeavenFinishTimeScale, 1.0f, 200.0f);
 			mFinishMaxSeconds = std::max(Settings.mHeavenFinishMaxSeconds, 0.0f);
 			mFinishMaxSubsteps = std::max(Settings.mHeavenFinishMaxSubsteps, 1u);
+			mLookEnabled = Settings.mHeavenLookEnabled;
+			mLookDownSeconds = std::max(Settings.mHeavenLookDownSeconds, 0.0f);
+			mLookDownPitch = std::clamp(Settings.mHeavenLookDownPitch, -89.0f, 89.0f);
+			mLookUpSeconds = std::max(Settings.mHeavenLookUpSeconds, 0.01f);
+			mLookUpPitch = std::clamp(Settings.mHeavenLookUpPitch, -89.0f, 89.0f);
+			mLookPullBack = Settings.mHeavenLookPullBack;
+			mLookRise = Settings.mHeavenLookRise;
 
 			mPhase = EPhase::Showing;
 			mPhaseSeconds = 0.0f;
@@ -108,6 +131,24 @@ namespace Engine {
 		switch (mPhase) {
 			case EPhase::Showing:
 				if (mPhaseSeconds >= mDelaySeconds) {
+					mPhaseSeconds = 0.0f;
+					mLookTime = 0.0f;
+
+					// 지옥을 내려다보다 하늘로 고개를 든다. 카메라를 못 세우면 바로 흰 화면
+					if (mLookEnabled && StartLookCamera()) {
+						mPhase = EPhase::Looking;
+					} else {
+						ShowFade();
+						mPhase = EPhase::Fading;
+					}
+				}
+				break;
+
+			case EPhase::Looking:
+				mLookTime += RealSeconds;
+				UpdateLookCamera(mLookTime);
+
+				if (mPhaseSeconds >= mLookDownSeconds + mLookUpSeconds) {
 					ShowFade();
 					mPhase = EPhase::Fading;
 					mPhaseSeconds = 0.0f;
@@ -115,6 +156,12 @@ namespace Engine {
 				break;
 
 			case EPhase::Fading:
+				// 흰 화면이 덮이는 동안에도 카메라는 계속 하늘로 솟는다
+				if (mLookCamera.Get() != nullptr) {
+					mLookTime += RealSeconds;
+					UpdateLookCamera(mLookTime);
+				}
+
 				SetFadeAmount(mFadeSeconds > 0.0f ? mPhaseSeconds / mFadeSeconds : 1.0f);
 
 				if (mPhaseSeconds >= mFadeSeconds) {
@@ -141,6 +188,77 @@ namespace Engine {
 			default:
 				break;
 		}
+	}
+
+	bool UHeavenTransitionSubsystem::StartLookCamera() {
+		Engine::UWorld* World{GetWorld()};
+		Engine::APlayerCameraManager* CameraManager{World != nullptr ? World->GetPlayerCameraManager() : nullptr};
+
+		if (CameraManager == nullptr || !CameraManager->HasCameraCache()) {
+			return false;
+		}
+
+		Engine::ACameraActor* Camera{CoreUObject::Cast<Engine::ACameraActor>(World->SpawnActor(Engine::ACameraActor::StaticClass()))};
+		Engine::UCameraComponent* CameraComponent{Camera != nullptr ? Camera->GetCameraComponent() : nullptr};
+
+		if (CameraComponent == nullptr) {
+			MACAW_LOG(LogHeavenTransition, Warning, "[Heaven] Could not spawn the look-up camera");
+			return false;
+		}
+
+		// 지금 클리어 카메라와 같은 자리·방향·시야각에서 시작해 화면이 튀지 않는다
+		CameraComponent->SetFieldOfView(CameraManager->GetFieldOfView());
+		const FRotator Rotation{CameraManager->GetCameraRotation().Rotator()};
+		mLookStart = CameraManager->GetCameraLocation();
+		mLookStartPitch = Rotation.pitch;
+		mLookYaw = Rotation.yaw;
+
+		FTransform Transform{};
+		Transform.mLocation = mLookStart;
+		Transform.mRotation = FRotator{mLookStartPitch, mLookYaw, 0.0f}.Quaternion();
+		Camera->SetActorTransform(Transform);
+
+		if (!CameraManager->SetViewTarget(Camera)) {
+			Camera->Destroy();
+			return false;
+		}
+
+		World->SetActiveCamera(CameraComponent);
+		mLookCamera = CoreUObject::MakeObjectRef(Camera);
+		MACAW_LOG(LogHeavenTransition, Log, "[Heaven] Looking down at the stage, then up to the sky");
+		return true;
+	}
+
+	void UHeavenTransitionSubsystem::UpdateLookCamera(float Time) {
+		Engine::ACameraActor* Camera{mLookCamera.Get()};
+
+		if (Camera == nullptr || Camera->IsPendingDestroy()) {
+			return;
+		}
+
+		const FVector Forward{std::cos(mLookYaw * RadiansPerDegree), std::sin(mLookYaw * RadiansPerDegree), 0.0f};
+		float Pitch{};
+		FVector Position{};
+
+		if (Time < mLookDownSeconds) {
+			// 뒤로 물러나 조금 올라가며 맵을 내려다본다
+			const float T{SmoothStep(Time / std::max(mLookDownSeconds, 0.01f))};
+			Pitch = mLookStartPitch + (mLookDownPitch - mLookStartPitch) * T;
+			Position = FVector{mLookStart.x - Forward.x * mLookPullBack * T, mLookStart.y - Forward.y * mLookPullBack * T, mLookStart.z + mLookPullBack * 0.5f * T};
+		} else {
+			// 고개를 들며 솟는다. 고개를 다 든 뒤(흰 화면 동안)에도 더 빠르게 계속 솟는다
+			const float Up{(Time - mLookDownSeconds) / std::max(mLookUpSeconds, 0.01f)};
+			const float T{SmoothStep(Up)};
+			Pitch = mLookDownPitch + (mLookUpPitch - mLookDownPitch) * T;
+			const FVector Base{mLookStart.x - Forward.x * mLookPullBack, mLookStart.y - Forward.y * mLookPullBack, mLookStart.z + mLookPullBack * 0.5f};
+			const float Rise{Up <= 1.0f ? Up * Up : 1.0f + (Up - 1.0f) * 2.0f};
+			Position = FVector{Base.x, Base.y, Base.z + mLookRise * Rise};
+		}
+
+		FTransform Transform{};
+		Transform.mLocation = Position;
+		Transform.mRotation = FRotator{Pitch, mLookYaw, 0.0f}.Quaternion();
+		Camera->SetActorTransform(Transform);
 	}
 
 	bool UHeavenTransitionSubsystem::IsFinished() const {
