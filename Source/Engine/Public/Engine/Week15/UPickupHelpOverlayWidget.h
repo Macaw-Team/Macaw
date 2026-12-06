@@ -160,14 +160,13 @@ namespace Engine {
 		bool mConfirmHoverTarget{};
 		float mConfirmHoverProgress{};
 
-		// 점프 아이템 데모와 OpenCustomHelp로 받은 데모(경로별). 맵의 원소 주소는 바뀌지 않는다
-		FDemo mJumpDemo{};
+		// 명령 도움말과 OpenCustomHelp로 받은 데모(경로별). 맵의 원소 주소는 바뀌지 않는다
 		Core::TMap<Core::FString, FDemo> mCustomDemos{};
 		// 명령 배치 안내 페이지별 데모(mPlacementPages와 같은 순서). BuildWidgetTree에서 한 번 크기를 정하므로 원소 주소는 바뀌지 않는다
 		Core::TArray<FDemo> mPlacementDemos{};
 		// OpenCustomHelp가 고른 데모. GIF가 없으면 nullptr
 		FDemo* mCustomDemo{};
-		// 이번에 연 창의 데모(mJumpDemo, mCustomDemos, mPlacementDemos의 하나). 데모가 없으면 nullptr
+		// 이번에 연 창의 데모(mCustomDemos, mPlacementDemos의 하나). 데모가 없으면 nullptr
 		FDemo* mActiveDemo{};
 		// 이번에 연 창이 OpenCustomHelp로 연 것인지
 		bool mCustomHelp{};

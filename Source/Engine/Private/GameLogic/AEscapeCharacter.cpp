@@ -1,5 +1,7 @@
 #include "Engine/GameLogic/AEscapeCharacter.h"
+#include "Asset/FAssetManager.h"
 #include "Core/Input.h"
+#include "Core/FilePath.h"
 #include "Core/Literals/UnitLiterals.h"
 #include "Core/Math/FQuat.h"
 #include "Core/Math/FRotator.h"
@@ -17,6 +19,9 @@
 #include "Engine/Collision/FHitResult.h"
 #include "Engine/GameLogic/AEscapeCommandPickup.h"
 #include "Engine/GameLogic/AEscapeGrid.h"
+#include "Engine/GameLogic/EscapeCharacterSettingsAssets.h"
+#include "Engine/GameLogic/UEscapeCharacterSettings.h"
+#include "Engine/UWorld.h"
 #include "Engine/GameLogic/UEscapeCommandSubsystem.h"
 #include "Engine/UGameInstance.h"
 #include "Engine/UWorld.h"
@@ -156,6 +161,7 @@ namespace Engine {
 			mSelectedCommand = Engine::EEscapeCommand::Turn;
 		}
 
+		ApplySettingsAsset();
 		ApplyPupAssets();
 
 		// 줌은 처음 카메라 거리에서 시작
@@ -266,6 +272,10 @@ namespace Engine {
 			if (Input.WasPressed(Core::EKey::Space, Core::EInputRoute::Game)) {
 				HandleAirJump(WasGrounded);
 			}
+
+			if (Input.WasReleased(Core::EKey::Space, Core::EInputRoute::Game)) {
+				ApplyJumpCut();
+			}
 		}
 	}
 
@@ -280,6 +290,8 @@ namespace Engine {
 			// 이번 Space 는 부모의 땅 점프로 쓰임
 			if (Movement->IsFalling()) {
 				mJumpCount = 1;
+				mCoyoteTimer = 0.0f;
+				mJumpCutArmed = true;
 			}
 
 			return;
@@ -289,19 +301,71 @@ namespace Engine {
 			return;
 		}
 
+		// 코요테: 걸어서 발판을 막 벗어난 직후면 이 Space 를 땅 점프(첫 점프)로 침. 공중 점프는 그대로 남음
+		if (mCoyoteTimer > 0.0f && mJumpCount == 0) {
+			LaunchGroundJump();
+			return;
+		}
+
 		// 점프 없이 떨어지는 중이면 땅 점프 한 번을 이미 쓴 것으로 침
 		mJumpCount = std::max(mJumpCount, 1u);
 
 		if (mJumpCount >= mMaxJumpCount) {
+			// 더 뛸 수 없음. 곧 착지하면 바로 뛰도록 입력을 기억
+			mJumpBufferTimer = mJumpBufferTime;
 			return;
 		}
 
-		// 첫 점프와 같은 높이로 뛰도록 땅 점프 속도(JumpZVelocity)를 그대로 씀. 떨어지던 속도는 버림
+		// 기본은 첫 점프와 같은 높이(JumpZVelocity). AirJumpZVelocity 가 있으면 그 값. 떨어지던 속도는 버림
+		FVector Velocity{Movement->GetVelocity()};
+		Velocity.x *= mAirJumpHorizontalScale;
+		Velocity.y *= mAirJumpHorizontalScale;
+		Velocity.z = mAirJumpZVelocity > 0.0f ? mAirJumpZVelocity : Movement->GetJumpZVelocity();
+
+		if (Movement->SetVelocity(Velocity)) {
+			++mJumpCount;
+			mJumpCutArmed = true;
+		}
+	}
+
+	void AEscapeCharacter::LaunchGroundJump() {
+		Engine::UCharacterMovementComponent* Movement{GetCharacterMovement()};
+
+		if (Movement == nullptr) {
+			return;
+		}
+
 		FVector Velocity{Movement->GetVelocity()};
 		Velocity.z = Movement->GetJumpZVelocity();
 
 		if (Movement->SetVelocity(Velocity)) {
-			++mJumpCount;
+			mJumpCount = 1;
+			mCoyoteTimer = 0.0f;
+			mJumpBufferTimer = 0.0f;
+			mJumpCutArmed = true;
+			// 이미 공중이라 위로 크게 빨라지지만 2단 점프 클립이 아니라 점프 클립을 재생
+			mPupGroundJumpPending = true;
+		}
+	}
+
+	void AEscapeCharacter::ApplyJumpCut() {
+		if (!mJumpCutArmed) {
+			return;
+		}
+
+		mJumpCutArmed = false;
+
+		Engine::UCharacterMovementComponent* Movement{GetCharacterMovement()};
+
+		if (Movement == nullptr || mJumpCutMultiplier >= 1.0f || !Movement->IsFalling()) {
+			return;
+		}
+
+		FVector Velocity{Movement->GetVelocity()};
+
+		if (Velocity.z > 0.0f) {
+			Velocity.z *= std::max(mJumpCutMultiplier, 0.0f);
+			Movement->SetVelocity(Velocity);
 		}
 	}
 
@@ -376,11 +440,13 @@ namespace Engine {
 			Commands->UnlockCommand(Command);
 		}
 
-		// 얻은 명령을 바로 쓸 수 있도록 선택. 미리보기 중이면 미리보기에도 반영
-		mSelectedCommand = Command;
+		// 얻은 명령은 해금만 하고 지금 고른 명령은 그대로 둔다. 고른 명령이 없을 때만(해금 상태가 아닐 때) 얻은 명령을 고름
+		if (!HasCommand(mSelectedCommand)) {
+			mSelectedCommand = Command;
 
-		if (Engine::AEscapeGrid* Grid{mGrid.Get()}; Grid != nullptr && !Grid->IsPendingDestroy()) {
-			Grid->SetPreviewCommand(mSelectedCommand);
+			if (Engine::AEscapeGrid* Grid{mGrid.Get()}; Grid != nullptr && !Grid->IsPendingDestroy()) {
+				Grid->SetPreviewCommand(mSelectedCommand);
+			}
 		}
 
 		return Added;
@@ -587,9 +653,30 @@ namespace Engine {
 			return;
 		}
 
-		// 땅에 닿으면 점프 횟수 초기화
-		if (const Engine::UCharacterMovementComponent* Movement{GetCharacterMovement()}; Movement != nullptr && Movement->IsMovingOnGround()) {
-			mJumpCount = 0;
+		// 땅에 닿으면 점프 횟수 초기화. 땅에 있는 동안 코요테 시간을 채우고, 벗어나면 줄임
+		if (const Engine::UCharacterMovementComponent* Movement{GetCharacterMovement()}; Movement != nullptr) {
+			if (Movement->IsMovingOnGround()) {
+				mJumpCount = 0;
+				mCoyoteTimer = mCoyoteTime;
+				mJumpCutArmed = false;
+
+				// 공중에서 눌러 둔 점프가 아직 유효하면 착지 즉시 점프
+				if (mJumpBufferTimer > 0.0f) {
+					mJumpBufferTimer = 0.0f;
+					Jump();
+
+					if (Movement->IsFalling()) {
+						mJumpCount = 1;
+						mCoyoteTimer = 0.0f;
+						mJumpCutArmed = true;
+						mPupGroundJumpPending = true;
+					}
+				}
+			} else {
+				mCoyoteTimer = std::max(mCoyoteTimer - DeltaTime, 0.0f);
+			}
+
+			mJumpBufferTimer = std::max(mJumpBufferTimer - DeltaTime, 0.0f);
 		}
 
 		ApplyGroundFlow(DeltaTime);
@@ -785,11 +872,12 @@ namespace Engine {
 		if (InAir && !mPupWasInAir) {
 			PlayPupClip(Velocity.z > 0.0f ? EPupClip::Jump : EPupClip::Fall);
 		} else if (InAir && Velocity.z - mPupLastVerticalSpeed > PupAirJumpBoost) {
-			PlayPupClip(EPupClip::DoubleJump);
+			PlayPupClip(mPupGroundJumpPending ? EPupClip::Jump : EPupClip::DoubleJump);
 		} else if (!InAir && mPupWasInAir) {
 			PlayPupClip(Running ? EPupClip::Run : EPupClip::Land);
 		}
 
+		mPupGroundJumpPending = false;
 		mPupWasInAir = InAir;
 		mPupLastVerticalSpeed = Velocity.z;
 		mPupOneShotTimeLeft -= DeltaTime;
@@ -917,6 +1005,44 @@ namespace Engine {
 	float AEscapeCharacter::ResolveMaxWalkSpeed(bool Crouching, bool) const {
 		// 달리기 구분이 없다. Shift는 이동 속도에 쓰지 않는다
 		return Crouching ? GetCrouchSpeed() : mRunSpeed;
+	}
+
+	void AEscapeCharacter::ApplySettingsAsset() {
+		Engine::UWorld* World{GetWorld()};
+		Asset::FAssetManager* Assets{World != nullptr ? World->GetAssets() : nullptr};
+		Engine::UCharacterMovementComponent* Movement{GetCharacterMovement()};
+
+		if (Assets == nullptr || Movement == nullptr) {
+			return;
+		}
+
+		Core::FString Error{};
+		// 모든 레벨이 같은 값을 쓰도록 비어 있으면 기본 설정 에셋
+		static const Core::FString DefaultSettingsPath{"Settings/EscapeSettings.masset"};
+		const Core::FString& SettingsPath{mSettingsAssetPath.empty() ? DefaultSettingsPath : mSettingsAssetPath};
+		const Engine::UEscapeCharacterSettings* Settings{Engine::LoadEscapeCharacterSettings(*Assets, Core::FilePath::FromUtf8(SettingsPath), Error)};
+
+		if (Settings == nullptr) {
+			return;
+		}
+
+		mRunSpeed = Settings->mRunSpeed;
+		mMaxJumpCount = Settings->mMaxJumpCount;
+		mAirJumpZVelocity = Settings->mAirJumpZVelocity;
+		mAirJumpHorizontalScale = Settings->mAirJumpHorizontalScale;
+		mCoyoteTime = Settings->mCoyoteTime;
+		mJumpBufferTime = Settings->mJumpBufferTime;
+		mJumpCutMultiplier = Settings->mJumpCutMultiplier;
+
+		Movement->SetMaxWalkSpeed(mRunSpeed);
+		Movement->SetMaxAcceleration(Settings->mMaxAcceleration);
+		Movement->SetBrakingDecelerationWalking(Settings->mBrakingDeceleration);
+		Movement->SetRotationRateYaw(Settings->mRotationRateYaw);
+		Movement->SetJumpZVelocity(Settings->mJumpZVelocity);
+		Movement->SetGravityScale(Settings->mGravityScale);
+		Movement->SetFallGravityMultiplier(Settings->mFallGravityMultiplier);
+		Movement->SetAirControl(Settings->mAirControl);
+		Movement->SetAirSpeedScale(Settings->mAirSpeedScale);
 	}
 
 	void AEscapeCharacter::ApplyEscapeMovementSettings() {
