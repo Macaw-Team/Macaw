@@ -15,6 +15,7 @@
 #include "Engine/UWorld.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace Engine {
 
@@ -24,6 +25,8 @@ namespace Engine {
 
         // 에셋의 꼬리 에미터 번호. 에셋을 만드는 도구: 프로젝트 파일 heaven/tools/gen_heaven_assets.py
         constexpr Index_t TrailEmitter{0};
+        constexpr Index_t MoteEmitter{1};  ///< 천천히 떠오르는 금빛 알갱이
+        constexpr Index_t HazeEmitter{2};  ///< 크고 옅은 빛 안개(빛줄기 몸통)
 
         // 간격이 0이어도 한 프레임에 여러 번 돌지 않게 막는 최소 간격(초)
         constexpr float MinInterval{0.005f};
@@ -70,6 +73,59 @@ namespace Engine {
 
         for (const FVector& Position : Positions) {
             Instances[TrailEmitter]->ForceSpawn(Burst, Position, FVector{0.0f, 0.0f, 0.0f});
+        }
+    }
+
+    void FCrowdTrailEffects::SyncColumns(Engine::UWorld& World, const Core::TArray<Engine::FCrowdLightColumn>& Columns, const Engine::FCrowdSettings& Settings, float DeltaTime) {
+        if (Columns.empty() || (Settings.mAscendColumnHaze == 0 && Settings.mAscendColumnMotes == 0)) {
+            return;
+        }
+
+        mColumnTimer -= DeltaTime;
+
+        if (mColumnTimer > 0.0f) {
+            return;
+        }
+
+        mColumnTimer = std::max(Settings.mAscendColumnInterval, MinInterval);
+
+        Engine::UParticleSystemComponent* Effect{EnsureEffect(World, Settings.mAscendTrailTemplate)};
+
+        if (Effect == nullptr) {
+            return;
+        }
+
+        const auto& Instances{Effect->GetEmitterInstances()};
+
+        if (Instances.size() <= HazeEmitter || Instances[MoteEmitter] == nullptr || Instances[HazeEmitter] == nullptr) {
+            return;
+        }
+
+        // 0..1 난수(LCG). 모양만 흩으면 되므로 가볍게 씁니다
+        auto Unit{[this]() {
+            mSeed = mSeed * 1664525u + 1013904223u;
+            return static_cast<float>(mSeed >> 8) / 16777216.0f;
+        }};
+        constexpr float TwoPi{6.28318530717959f};
+        const Uint32 Haze{std::min<Uint32>(Settings.mAscendColumnHaze, 32u)};
+        const Uint32 Motes{std::min<Uint32>(Settings.mAscendColumnMotes, 64u)};
+
+        for (const Engine::FCrowdLightColumn& Column : Columns) {
+            // 빛 안개: 기둥 안쪽 아무 높이에, 가운데로 몰리게 뿌립니다
+            for (Uint32 Index{}; Index < Haze; ++Index) {
+                const float Angle{Unit() * TwoPi};
+                const float Distance{Unit() * Column.mRadius * 0.6f};
+                const FVector Position{Column.mBase.x + std::cos(Angle) * Distance, Column.mBase.y + std::sin(Angle) * Distance, Column.mBase.z + Unit() * Column.mHeight};
+                Instances[HazeEmitter]->ForceSpawn(1, Position, FVector{0.0f, 0.0f, 0.0f});
+            }
+
+            // 금빛 알갱이: 기둥 전체 굵기로, 아래쪽 절반에서 생겨 위로 떠오릅니다
+            for (Uint32 Index{}; Index < Motes; ++Index) {
+                const float Angle{Unit() * TwoPi};
+                const float Distance{std::sqrt(Unit()) * Column.mRadius};
+                const FVector Position{Column.mBase.x + std::cos(Angle) * Distance, Column.mBase.y + std::sin(Angle) * Distance, Column.mBase.z + Unit() * Column.mHeight * 0.5f};
+                Instances[MoteEmitter]->ForceSpawn(1, Position, FVector{0.0f, 0.0f, 0.0f});
+            }
         }
     }
 
@@ -136,6 +192,7 @@ namespace Engine {
 
         mActor = {};
         mTimer = 0.0f;
+        mColumnTimer = 0.0f;
         mFailed = false;
     }
 

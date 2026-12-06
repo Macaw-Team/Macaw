@@ -147,7 +147,7 @@ namespace Engine {
         }
     }
 
-    bool UCrowdSubsystem::AddSpawn(const FVector& SpawnLocation, float SpawnRadius, Uint32 Count, Engine::ECrowdHeading Heading, Core::FString& Message, Uint32 Tag) {
+    bool UCrowdSubsystem::AddSpawn(const FVector& SpawnLocation, float SpawnRadius, Uint32 Count, Engine::ECrowdHeading Heading, Core::FString& Message, Uint32 Tag, Uint32 HoldGroup) {
         Engine::UWorld* World{GetWorld()};
 
         if (World == nullptr) {
@@ -165,7 +165,19 @@ namespace Engine {
             return false;
         }
 
-        return mSimulation->AddSpawn(SpawnLocation, SpawnRadius, Count, Heading, Message, Tag);
+        return mSimulation->AddSpawn(SpawnLocation, SpawnRadius, Count, Heading, Message, Tag, HoldGroup);
+    }
+
+    Uint32 UCrowdSubsystem::AllocateHoldGroup() {
+        if (mNextHoldGroup == 0) {
+            mNextHoldGroup = 1;
+        }
+
+        return mNextHoldGroup++;
+    }
+
+    Uint32 UCrowdSubsystem::ReleaseHoldGroup(Uint32 HoldGroup) {
+        return mSimulation != nullptr ? mSimulation->ReleaseHoldGroup(HoldGroup) : 0;
     }
 
     Uint32 UCrowdSubsystem::AllocateAgentTag() {
@@ -352,6 +364,10 @@ namespace Engine {
 
     void UCrowdSubsystem::SetSubstepLimit(Uint32 Limit) {
         mSimulation->SetSubstepLimit(Limit);
+    }
+
+    void UCrowdSubsystem::AddLightColumn(const FVector& Base, float Height, float Radius) {
+        mSimulation->AddLightColumn(Base, Height, Radius);
     }
 
 }

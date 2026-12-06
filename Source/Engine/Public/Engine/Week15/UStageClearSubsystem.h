@@ -50,6 +50,9 @@ namespace Engine {
 		// 카메라 블렌드가 끝나 계속 진행 입력(좌클릭 등)을 기다리는 중인지 여부
 		bool IsAwaitingContinue() const;
 
+		// 띄운 배너가 있으면 사라지게 한다(스테이지 위 천국 연출이 시작할 때도 부른다)
+		void DismissBanner();
+
 	private:
 		enum class EPhase : Uint8 {
 			Idle,
@@ -89,8 +92,6 @@ namespace Engine {
 		bool WasContinuePressed() const;
 		// "STAGE COMPLETED" 배너를 HUD에 띄운다. HUD가 없으면 배너 없이 연출만 진행한다
 		void ShowBanner();
-		// 띄운 배너가 있으면 사라지게 한다
-		void DismissBanner();
 		// 스테이지 선택 오버레이를 HUD에 띄운다. 실패하면 false
 		bool OpenStageSelect();
 		// 오버레이를 띄우지 못했을 때 TargetScenePath로 곧바로 전환을 요청한다

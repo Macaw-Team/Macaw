@@ -334,6 +334,16 @@ namespace Engine {
 		UPROPERTY(Edit, Serialize, Category = "Commands", Getter = GetArrowAppearDuration, Setter = SetArrowAppearDuration)
 		float mArrowAppearDuration{0.35f};
 
+		// 게임 시작 때 미리 놓는 방향 전환 명령. "X,Y,방향" 또는 "X,Y,Z,방향" 을 ; 로 이음 (방향은 N/E/S/W).
+		// Z 를 빼면 그 칸 기둥에서 가장 높은 걸을 수 있는 바닥에 놓음. 예: "4,4,N; 15,4,W"
+		// 플레이어 없이 군중이 같은 길을 계속 도는 장면(타이틀 화면 등)에 씀. 비우면 아무것도 놓지 않음
+		UPROPERTY(Edit, Serialize, Category = "Preset Commands", Getter = GetPresetCommands, Setter = SetPresetCommands)
+		Core::FString mPresetCommands{};
+
+		// 미리 놓은 명령의 화살표를 보일지
+		UPROPERTY(Edit, Serialize, Category = "Preset Commands", Getter = IsPresetArrowVisible, Setter = SetPresetArrowVisible)
+		bool mShowPresetArrows{false};
+
 		// 격자를 디버그 선으로 표시(에디터와 플레이 모두)
 		UPROPERTY(Edit, Serialize, Category = "Debug", Getter = IsDebugGridVisible, Setter = SetDebugGridVisible)
 		bool mShowDebugGrid{false};
@@ -370,6 +380,16 @@ namespace Engine {
 
 		float GetPreviewTiltAngle() const;
 		bool SetPreviewTiltAngle(float Angle);
+
+		const Core::FString& GetPresetCommands() const;
+		bool SetPresetCommands(const Core::FString& Commands);
+
+		bool IsPresetArrowVisible() const;
+		bool SetPresetArrowVisible(bool Visible);
+
+	private:
+		// mPresetCommands 를 읽어 칸에 방향 전환 명령을 놓음. 칸 배열을 만든 뒤 부름
+		void ApplyPresetCommands();
 	};
 
 }

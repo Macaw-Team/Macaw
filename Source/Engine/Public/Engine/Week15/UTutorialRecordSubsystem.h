@@ -20,8 +20,13 @@ namespace Engine {
 		bool IsCommandPlacementHelpShown() const;
 		void MarkCommandPlacementHelpShown();
 
+		// 구출 발판 안내(GIF)를 이미 보여 줬는지
+		bool IsRescueSwitchHelpShown() const;
+		void MarkRescueSwitchHelpShown();
+
 	private:
 		bool mCommandPlacementHelpShown{};
+		bool mRescueSwitchHelpShown{};
 	};
 
 }

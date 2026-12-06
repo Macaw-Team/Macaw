@@ -17,6 +17,13 @@ namespace Engine {
     class UWorld;
     struct FCrowdSettings;
 
+    /** @brief 하늘에서 내려오는 빛줄기 하나입니다. */
+    struct FCrowdLightColumn {
+        FVector mBase{};    ///< 바닥 가운데(월드)
+        float mHeight{};    ///< 높이(m)
+        float mRadius{};    ///< 반지름(m)
+    };
+
     /**
      * @brief 날아가는 사람 자리마다 빛 알갱이를 조금씩 뿌려 꼬리처럼 보이게 합니다.
      * @details FCrowdBurnEffects와 같은 방식입니다. 파티클 컴포넌트는 하나만 만들고 템플릿으로 에셋(기본 Particles/Heaven/P_AscendTrail)을 겁니다.
@@ -41,6 +48,12 @@ namespace Engine {
          */
         void Sync(Engine::UWorld& World, const Core::TArray<FVector>& Positions, const Engine::FCrowdSettings& Settings, float DeltaTime);
 
+        /**
+         * @brief 간격이 됐으면 빛줄기마다 빛 안개(에미터 2)와 떠오르는 금빛 알갱이(에미터 1)를 뿌립니다.
+         * @details 에셋에 에미터가 3개 미만이면 아무것도 하지 않습니다. 수·간격·반지름은 Settings의 AscendColumn 값입니다.
+         */
+        void SyncColumns(Engine::UWorld& World, const Core::TArray<Engine::FCrowdLightColumn>& Columns, const Engine::FCrowdSettings& Settings, float DeltaTime);
+
         /** @brief 파티클 액터를 지우고 상태를 비웁니다. */
         void Clear(Engine::UWorld& World);
 
@@ -53,6 +66,8 @@ namespace Engine {
 
         CoreUObject::TObjectRef<Engine::AActor> mActor{};  ///< 파티클 컴포넌트를 가진 액터
         float mTimer{};                                    ///< 다음 뿌리기까지 남은 시간(초)
+        float mColumnTimer{};                              ///< 다음 빛줄기 뿌리기까지 남은 시간(초)
+        Uint32 mSeed{20261206u};                           ///< 빛줄기 자리를 흩는 간단한 난수 상태
         bool mFailed{};                                    ///< 액터를 만들지 못했으면 true. 로그를 한 번만 남깁니다
     };
 

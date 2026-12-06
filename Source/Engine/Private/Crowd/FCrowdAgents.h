@@ -73,6 +73,7 @@ namespace Engine {
         Core::TArray<Engine::ECrowdAgentState> mState{};        ///< 상태
         Core::TArray<Engine::ECrowdRemoveReason> mRemove{};     ///< 이번 프레임 끝에 지울 이유
         Core::TArray<Uint8> mVariant{};                         ///< 캐릭터 종류 번호. 생성할 때 한 번 정합니다. 순서가 바뀌는 RemoveSwap에도 사람과 함께 움직입니다
+        Core::TArray<Uint32> mHold{};                           ///< 0이면 자유. 0이 아니면 그 번호의 대기 무리(갇혀 있는 사람)라 풀려날 때까지 제자리에 서 있습니다(ACrowdSpawner ShowWaitingCrowd)
         Core::TArray<Uint32> mTag{};                            ///< 0이면 일반 사람. 0이 아니면 액터가 따로 그리는 사람(VIP 합류 인원)이라 BAT 그리기에서 뺍니다. 번호로 그 사람을 찾습니다
 
         /** @brief 사람 수입니다. */
@@ -92,7 +93,7 @@ namespace Engine {
             Function(mHeading); Function(mPendingHeading); Function(mHasPendingTurn);
             Function(mJumpPoint); Function(mJumpLandZ); Function(mJumpIsHigh); Function(mHasPendingJump); Function(mJumpTime);
             Function(mFallOriginX); Function(mFallOriginY); Function(mFallOriginZ);
-            Function(mState); Function(mRemove); Function(mVariant); Function(mTag);
+            Function(mState); Function(mRemove); Function(mVariant); Function(mHold); Function(mTag);
         }
 
         /** @brief 미리 공간을 잡습니다. */
@@ -137,6 +138,7 @@ namespace Engine {
             mState.push_back(Engine::ECrowdAgentState::Walk);
             mRemove.push_back(Engine::ECrowdRemoveReason::None);
             mVariant.push_back(Variant);
+            mHold.push_back(0);
             mTag.push_back(Tag);
 
             return Num() - 1;

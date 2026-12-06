@@ -15,6 +15,8 @@ namespace Engine {
 		constexpr float StandardGravityZ = 9.81f;
 		constexpr float FloorProbeDistance = 0.08f;
 		constexpr float FloorRecoveryLift{0.025f};
+		// 턱을 넘을 때 앞으로 최소 이만큼은 나아가 봄(m). 너무 짧으면 캡슐 아래 반구가 턱 모서리에 걸려 기울어진 면으로 잡혀 못 올라섬
+		constexpr float StepForwardMin{0.15f};
 
 		FVector MakeFloorMoveDelta(const FVector& HorizontalDelta, const FVector& FloorNormal) {
 			if (FloorNormal.z <= 0.0001f) {
@@ -277,6 +279,76 @@ namespace Engine {
 		return true;
 	}
 
+	float UCharacterMovementComponent::GetMaxStepHeight() const {
+		return mMaxStepHeight;
+	}
+
+	bool UCharacterMovementComponent::SetMaxStepHeight(float Height) {
+		if (!std::isfinite(Height) || Height < 0.0f) {
+			return false;
+		}
+
+		mMaxStepHeight = Height;
+
+		return true;
+	}
+
+	bool UCharacterMovementComponent::TryStepUp(const FVector& HorizontalDelta, const FQuat& Rotation) {
+		Engine::USceneComponent* Updated{GetUpdatedComponent()};
+		const FVector Flat{HorizontalDelta.x, HorizontalDelta.y, 0.0f};
+		const float FlatLength{Flat.Length()};
+
+		if (Updated == nullptr || mMaxStepHeight <= 0.0f || FlatLength < 0.0001f) {
+			return false;
+		}
+
+		const FVector Start{Updated->GetTransform().mLocation};
+		const auto Revert{[&]() {
+			const FVector Back{Start - Updated->GetTransform().mLocation};
+
+			if (!Back.IsNearlyZero(0.00001f)) {
+				MoveUpdatedComponent(Back, Rotation, false);
+			}
+		}};
+
+		// 1) 턱 높이만큼 올라섬. 머리 위가 막혀 거의 못 오르면 포기
+		Engine::FHitResult UpHit{};
+		SafeMoveUpdatedComponent({0.0f, 0.0f, mMaxStepHeight}, Rotation, true, UpHit);
+		const float Lifted{Updated->GetTransform().mLocation.z - Start.z};
+
+		if (Lifted < 0.02f) {
+			Revert();
+			return false;
+		}
+
+		// 2) 앞으로. 아직 턱보다 높은 벽에 막혀 거의 못 나가면 포기
+		const FVector Forward{Flat * (std::max(FlatLength, StepForwardMin) / FlatLength)};
+		Engine::FHitResult ForwardHit{};
+		SafeMoveUpdatedComponent(Forward, Rotation, true, ForwardHit);
+		const FVector Moved{Updated->GetTransform().mLocation - Start};
+
+		if (Moved.x * Moved.x + Moved.y * Moved.y < 0.0004f) {
+			Revert();
+			return false;
+		}
+
+		// 3) 내려앉기. 걸을 수 있는 바닥에 닿아야 받아들임(낭떠러지 위로 떠 버리거나 경사 벽에 서는 것 막기)
+		Engine::FHitResult DownHit{};
+		SafeMoveUpdatedComponent({0.0f, 0.0f, -(Lifted + 0.05f)}, Rotation, true, DownHit);
+
+		// 같은 높이 바닥으로 도로 내려앉았으면 턱이 아니라 그냥 벽이므로(비스듬히 벽을 스칠 때) 벽 미끄러짐에 맡김
+		const bool Climbed{Updated->GetTransform().mLocation.z > Start.z + 0.005f};
+
+		if (!DownHit.mBlockingHit || DownHit.mStartPenetrating || DownHit.mNormal.z < mWalkableFloorZ || !Climbed) {
+			Revert();
+			return false;
+		}
+
+		mWalkingFloorNormal = DownHit.mNormal;
+
+		return true;
+	}
+
 	FQuat UCharacterMovementComponent::ComputeNextRotation(const FQuat& CurrentRotation, const FVector& HorizontalVelocity, float DeltaTime) const {
 		if (!mOrientRotationToMovement || HorizontalVelocity.LengthSquared() <= 0.0004f) {
 			return CurrentRotation;
@@ -342,7 +414,15 @@ namespace Engine {
 					SafeMoveUpdatedComponent(RampDelta, NextRotation, true, RampHit);
 					SlideAlongSurface(RampDelta, RampHit);
 				} else {
-					SlideAlongSurface(MoveDelta, MoveHit);
+					// 서 있는 면(벽·턱)에 막힘: 낮은 턱이면 올라서 넘고, 아니면 원래대로 벽을 따라 미끄러짐
+					const FVector RemainingDelta{HorizontalDelta * (1.0f - std::clamp(MoveHit.mTime, 0.0f, 1.0f))};
+					const bool SteppedUp{FollowFloor && TryStepUp(RemainingDelta.IsNearlyZero(0.00001f) ? HorizontalDelta : RemainingDelta, NextRotation)};
+
+					if (SteppedUp) {
+						MoveHit = Engine::FHitResult{};
+					} else {
+						SlideAlongSurface(MoveDelta, MoveHit);
+					}
 				}
 			}
 		}

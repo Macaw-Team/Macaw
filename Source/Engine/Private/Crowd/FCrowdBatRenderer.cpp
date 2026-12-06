@@ -346,6 +346,9 @@ namespace Engine {
             Engine::FCrowdOrbit::LogoNormal(Settings, LogoNormalX, LogoNormalY);
             const float FlightGlow{std::clamp(Settings.mOrbitFlightGlow, 0.0f, 1.0f)};
             const float GlowDistance{std::max(Settings.mOrbitGlowDistance, 0.01f)};
+            // 0보다 크면 날아가는 동안은 원래 크기로 서서 오고 자리 가까이에서만 로고 자세로 바뀝니다
+            const float ArriveDistance{std::max(Settings.mOrbitArriveBlendDistance, 0.0f)};
+            const float SeatDistance{std::max(Settings.mOrbitSeatDistance, 0.0f)};
 
             for (Uint32 Index{}; Index < Orbit.Num(); ++Index) {
                 const Uint32 Variant{std::min<Uint32>(Orbit.mVariant[Index], VariantCount - 1)};
@@ -377,7 +380,11 @@ namespace Engine {
                 }
 
                 // 위 = 그 방향과 +Z 사이를 들어온 시간만큼 섞습니다. 거의 반대 방향이라 섞은 값이 0에 가까우면 목표 방향을 씁니다.
-                const float Blend{std::clamp(Orbit.mAge[Index] / TurnTime, 0.0f, 1.0f)};
+                const float Blend{ArriveDistance > 0.0f ?
+                    1.0f - std::clamp((Orbit.mRemain[Index] - SeatDistance) / ArriveDistance, 0.0f, 1.0f) :
+                    std::clamp(Orbit.mAge[Index] / TurnTime, 0.0f, 1.0f)};
+                // 서서 오는 동안은 Idle 클립(가만히 들려 올라옴), 자리에 거의 닿으면 로고 자세(Fall 클립)
+                const bool Standing{ArriveDistance > 0.0f && Blend < 0.5f && Batch.mIdle >= 0};
                 const FVector Up{NormalOr(UpAxis.x + (Outward.x - UpAxis.x) * Blend, UpAxis.y + (Outward.y - UpAxis.y) * Blend, UpAxis.z + (Outward.z - UpAxis.z) * Blend, Outward)};
 
                 // 앞 = 구가 도는 방향(세로축 × 바깥쪽)과 걷던 방향을 섞은 뒤, 위와 수직이 되게 깎습니다.
@@ -406,7 +413,7 @@ namespace Engine {
                 const FMatrix World4{FTransform{Location, QuatFromAxes(MeshX, MeshY, Up), FVector{Scale, Scale, Scale}}.ToMatrix()};
                 Engine::FBatInstance Instance{};
 
-                if (Subsystem->MakeInstance(Batch.mBatch, World4, Batch.mFall, static_cast<float>(mTime) + Orbit.mAnimTime[Index], Instance)) {
+                if (Subsystem->MakeInstance(Batch.mBatch, World4, Standing ? Batch.mIdle : Batch.mFall, static_cast<float>(mTime) + Orbit.mAnimTime[Index], Instance)) {
                     // 날아가는 동안 흰빛: 셰이더는 음수 탄 정도를 빛 세기로 읽습니다. 자리에 가까워질수록 원래 색으로 돌아옵니다.
                     if (FlightGlow > 0.0f) {
                         Instance.mBurn = -FlightGlow * std::clamp(Orbit.mRemain[Index] / GlowDistance, 0.0f, 1.0f);
@@ -430,7 +437,10 @@ namespace Engine {
             const FMatrix World4{FTransform{Location, FQuat{UpAxis, Ascend.mYaw[Index] + YawOffset}, FVector{1.0f, 1.0f, 1.0f}}.ToMatrix()};
             Engine::FBatInstance Instance{};
 
-            if (Subsystem->MakeInstance(Batch.mBatch, World4, Batch.mFall, static_cast<float>(mTime) + Ascend.mAnimTime[Index], Instance)) {
+            // 똑바로 선 채 들려 올라가는 자세(Idle). 끄거나 Idle 클립이 없으면 Fall
+            const Int32 Clip{Settings.mAscendIdlePose && Batch.mIdle >= 0 ? Batch.mIdle : Batch.mFall};
+
+            if (Subsystem->MakeInstance(Batch.mBatch, World4, Clip, static_cast<float>(mTime) + Ascend.mAnimTime[Index], Instance)) {
                 Instance.mBurn = -Ascend.Glow(Index, Settings);
                 Instances[Variant].push_back(Instance);
             }

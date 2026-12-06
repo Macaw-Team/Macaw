@@ -51,7 +51,10 @@ namespace Engine {
          * @param[out] Message 결과 요약입니다.
          * @return 요청을 받았으면 true입니다. 생성 칸이 없으면 false입니다.
          */
-        bool AddSpawn(const FVector& SpawnLocation, float SpawnRadius, Uint32 Count, Engine::ECrowdHeading Heading, Core::FString& Message, Uint32 Tag = 0);
+        bool AddSpawn(const FVector& SpawnLocation, float SpawnRadius, Uint32 Count, Engine::ECrowdHeading Heading, Core::FString& Message, Uint32 Tag = 0, Uint32 HoldGroup = 0);
+
+        /** @brief 대기 무리(HoldGroup) 번호가 붙은 사람을 모두 풀어 걷게 합니다. 아직 생성 대기 중인 인원도 풀린 채로 나옵니다. @return 풀어 준 인원입니다. */
+        Uint32 ReleaseHoldGroup(Uint32 HoldGroup);
 
         /** @brief 이번 프레임에 골 볼륨 범위가 필요한지 봅니다. 표를 구울 때만 필요합니다. */
         bool NeedsEscapeGoals(const Engine::AEscapeGrid* Grid) const;
@@ -162,6 +165,15 @@ namespace Engine {
          */
         bool GetOrbitFocus(FVector& OutCenter, float& OutWidth, float& OutHeight, bool& OutLogo) const;
 
+        /**
+         * @brief 하늘에서 내려오는 빛줄기(빛 안개 + 떠오르는 금빛 알갱이)를 하나 둡니다. 지울 때까지(Reset/Stop) 계속 뿌립니다.
+         * @details 가로로 1.5 m 안에 이미 빛줄기가 있으면 새로 만들지 않습니다. 출구에서 사람이 솟을 때 자동으로 부르고, 천국 연출도 부릅니다.
+         * @param[in] Base 빛줄기 바닥 가운데(월드)입니다.
+         * @param[in] Height 빛줄기 높이(m)입니다.
+         * @param[in] Radius 빛줄기 반지름(m)입니다.
+         */
+        void AddLightColumn(const FVector& Base, float Height, float Radius);
+
         /** @brief 조정 변수입니다. 돌고 있는 중에도 바꿀 수 있습니다. */
         Engine::FCrowdSettings& GetSettings();
 
@@ -179,6 +191,7 @@ namespace Engine {
             bool mResolved{};                                                  ///< 생성 칸을 골랐으면 true
             float mSpawnCarry{};                                               ///< 초당 생성 인원을 프레임으로 나눌 때 남은 소수점 인원
             Uint32 mTag{};                                                     ///< 만든 사람에게 붙일 표식. 0이면 일반 사람
+            Uint32 mHold{};                                                    ///< 만든 사람을 묶어 둘 대기 무리 번호. 0이면 바로 걷습니다
         };
 
         /** @brief 요청의 생성 칸을 고릅니다. 칸이 없으면 인원을 0으로 만들고 Message에 원인을 남깁니다. */
@@ -204,6 +217,7 @@ namespace Engine {
         Engine::FCrowdOrbit mOrbit{};                                          ///< 출구에 도착한 사람들로 이루어진 인간 구 (mOrbitEnabled일 때만 참)
         Engine::FCrowdAscend mAscend{};                                        ///< 출구에 도착해 하늘로 솟는 사람들 (mAscendEnabled일 때만 참)
         Engine::FCrowdTrailEffects mTrails{};                                  ///< 솟는·날아가는 사람 뒤의 빛 꼬리
+        Core::TArray<Engine::FCrowdLightColumn> mColumns{};                    ///< 하늘에서 내려오는 빛줄기들
         bool mShowcase{};                                                      ///< 걷는 군중 없이 구·로고만 보여 주는 연출 중이면 true
         Uint32 mShowcasePending{};                                             ///< 아직 내보내지 않은 연출 인원
         float mShowcaseRate{};                                                 ///< 연출 인원을 내보내는 빠르기(명/초)

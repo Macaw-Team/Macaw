@@ -41,6 +41,13 @@ namespace Engine {
 		// 반복 소리를 멈추고 정리한다. 없는 번호(0 포함)면 아무것도 하지 않는다
 		void StopLoop(Uint32 LoopId);
 
+		// 배경 음악 하나를 반복 재생한다. 같은 곡이 이미 나오고 있으면 처음부터 다시 틀지 않고 볼륨만 바꾼다
+		// 다른 곡이 나오고 있으면 그 곡을 멈추고 바꾼다. 월드가 바뀌어도 이어지므로 스테이지를 넘어가도 끊기지 않는다
+		void PlayMusic(const Core::FString& Path, float Volume = 1.0f);
+		// 지금 배경 음악의 볼륨을 바꾼다(0~1). 나오는 곡이 없으면 아무것도 하지 않는다
+		void SetMusicVolume(float Volume);
+		void StopMusic();
+
 		// 모든 소리에 곱해지는 마스터 볼륨(0~1). 범위를 벗어나면 잘라 넣는다
 		void SetMasterVolume(float Volume);
 		float GetMasterVolume() const;

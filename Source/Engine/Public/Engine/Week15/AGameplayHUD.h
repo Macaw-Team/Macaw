@@ -12,6 +12,7 @@
 namespace Engine {
 	class AActor;
 	class AEscapeCommandPickup;
+	class AEscapeSwitch;
 	class UCommandSelectorWidget;
 	class UCrowdCounterWidget;
 	class UFallDirectionWidget;
@@ -20,10 +21,13 @@ namespace Engine {
 	class UFastForwardIndicatorWidget;
 	class UPauseMenuWidget;
 	class UPickupHelpOverlayWidget;
+	class UPlayerLivesWidget;
 	class UStageClearSubsystem;
 	class ULavaGaugeWidget;
 	class UUserWidget;
 	class ALava;
+	class AEscapeConveyor;
+	class UCrowdSubsystem;
 	class AEscapeGoalVolume;
 	enum class EControlsPromptSet : Uint8;
 	enum class EEscapeCommand : Uint8;
@@ -78,6 +82,8 @@ namespace Engine {
 		void ShowKeysAfterPickupHelp();
 		// 그렇게 띄운 항목은 플레이어가 Q나 E를 누르고 잠시 뒤에 내린다
 		void UpdateCommandSwitchHint(float DeltaTime);
+		// 이번 실행에서 처음으로 플레이어가 안 눌린 구출 발판(AEscapeSwitch) 가까이 가면 게임을 멈추고 구출 발판 안내(GIF)를 띄운다
+		void UpdateRescueSwitchHelp();
 		// H가 눌리면 띠가 켜져 있을 때는 끄고, 꺼져 있을 때는 이 레벨의 조작법을 모두 켠다
 		void HandleHelpInput();
 		// 바뀐 조작법 상태를 띠에 반영한다. 화면 전환, 클리어, 레벨 선택 중에는 미룬다
@@ -101,6 +107,8 @@ namespace Engine {
 		// KeyMask는 조작법 묶음에서 보일 항목이며 다른 묶음에는 영향이 없다
 		bool ShowControlsBar(Engine::EControlsPromptSet Set, Uint32 KeyMask);
 		const Engine::UStageClearSubsystem* GetStageClear() const;
+		// 클리어나 실패 연출이 시작돼 스테이지가 끝났는지. 끝나면 군중 발소리와 환경음을 줄여 끈다
+		bool IsStageOver() const;
 		// 레벨에 ALava와 골이 있으면 용암 바를 띄운다. 둘 중 하나가 없거나 스테이지 클리어 중이면 숨긴다
 		void UpdateLavaGauge();
 		// 배속(UFastForwardSubsystem) 중이면 빨리감기 아이콘을 띄운다
@@ -110,6 +118,13 @@ namespace Engine {
 		void UpdateCrowdSounds(float DeltaTime);
 		// 플레이어 둘레에서 걷는 사람이 가깝고 많을수록 군중 발소리 반복음을 크게 튼다. 일시정지 중에는 줄여 끈다
 		void UpdateCrowdWalkSound(float DeltaTime);
+		// 클리어 연출 중에도 낸다(실패 연출 중에는 내지 않는다)
+		// 사람이 탈출할 때마다 종소리를 낸다. 이번 스테이지 인원 중 탈출한 비율이 높을수록 음높이가 5음 음계를 따라 올라간다
+		// 한꺼번에 많이 들어와도 EscapePingInterval 마다 한 번만 낸다. Muted면 소리 없이 인원만 따라간다
+		void UpdateEscapePing(const Engine::UCrowdSubsystem& Crowd, bool Muted, float DeltaTime);
+		// 환경음과 배경 음악. 용암은 플레이어가 표면에 가까울수록, 컨베이어는 움직이는 판에 가까울수록 크게 튼다
+		// 스테이지 음악은 컷씬 중에는 줄여 끄고, 스테이지를 넘어가도 끊지 않는다(UAudioSubsystem::PlayMusic)
+		void UpdateAmbientSounds(float DeltaTime);
 
 	private:
 		// 컷씬 동안 숨긴 위젯과 숨기기 전의 표시 상태
@@ -140,6 +155,11 @@ namespace Engine {
 		bool mCrowdSoundsSynced{};
 		// 이 스테이지에서 처음 출구에 도착한 폭죽 소리를 냈는지(이미 도착한 사람이 있었으면 내지 않은 채로 true)
 		bool mFirstRescueHandled{};
+		// 이 스테이지에서 클리어 불꽃놀이를 냈는지
+		bool mStageClearSoundPlayed{};
+		// 탈출 종소리: 마지막으로 본 탈출 인원과, 다음 종소리를 낼 수 있을 때까지 남은 시간(초)
+		Uint32 mLastArrivedCount{};
+		float mEscapePingCooldown{};
 		// 추락·용암 치익 반복음: 마지막으로 본 추락+용암 번호, 반복음 번호(0이면 아직 틀지 않음),
 		// 남은 크기(사람이 빠지면 1이 되고 시간이 지나며 0으로 줄어듦), 지금 볼륨
 		Uint32 mLastSizzleSerial{};
@@ -150,12 +170,25 @@ namespace Engine {
 		Uint32 mCrowdWalkLoop{};
 		// 지금 반복음 볼륨. 목표 볼륨을 향해 부드럽게 따라간다
 		float mCrowdWalkVolume{};
+		// 환경음을 낼 용암과 컨베이어(레벨이 소유). 레벨의 액터가 모두 준비된 첫 Tick에 한 번 찾는다
+		bool mAmbientSearched{};
+		CoreUObject::TObjectRef<Engine::ALava> mAmbientLava{};
+		Core::TArray<CoreUObject::TObjectRef<Engine::AEscapeConveyor>> mAmbientConveyors{};
+		// 용암·컨베이어 반복음 번호(0이면 아직 틀지 않음)와 지금 볼륨
+		Uint32 mLavaLoop{};
+		float mLavaVolume{};
+		Uint32 mConveyorLoop{};
+		float mConveyorVolume{};
+		// 지금 스테이지 음악 볼륨. 음수면 아직 정하지 않음(첫 Tick에 목표 볼륨으로 바로 맞춰, 이어지던 음악이 줄었다 커지지 않게 함)
+		float mMusicVolume{-1.0f};
 		// 조작법 띠(HUD가 소유)
 		CoreUObject::TObjectRef<Engine::UControlsBarWidget> mControlsBar{};
 		// 화면 위 명령 목록(HUD가 소유)
 		CoreUObject::TObjectRef<Engine::UCommandSelectorWidget> mCommandList{};
 		// 화면 왼쪽 위 구출/추락 카운터(HUD가 소유)
 		CoreUObject::TObjectRef<Engine::UCrowdCounterWidget> mCrowdCounter{};
+		// 구출/추락 카운터 오른쪽 남은 목숨 아이콘(HUD가 소유)
+		CoreUObject::TObjectRef<Engine::UPlayerLivesWidget> mPlayerLives{};
 		// 화면 밖 추락 방향 표시(HUD가 소유)
 		CoreUObject::TObjectRef<Engine::UFallDirectionWidget> mFallDirection{};
 		// 화면 아래 가운데 이번 스테이지 VIP 목록
@@ -179,6 +212,10 @@ namespace Engine {
 		float mAutoHideRemaining{};
 		// 루트 아이템을 주웠을 때 띄우는 도움말 창(HUD가 소유)
 		CoreUObject::TObjectRef<Engine::UPickupHelpOverlayWidget> mPickupHelp{};
+		// 첫 Tick에 찾은 구출 발판(레벨이 소유). 안내를 띄웠거나 발판이 없으면 mRescueSwitchHelpDone
+		Core::TArray<CoreUObject::TObjectRef<Engine::AEscapeSwitch>> mRescueSwitches{};
+		bool mRescueSwitchesSearched{};
+		bool mRescueSwitchHelpDone{};
 		// mHelpKeys나 mPickupPrompt를 아직 띠에 반영하지 못했는지
 		bool mHelpDirty{};
 		// 첫 Tick에서 도움말 시작 상태를 정했는지

@@ -1,0 +1,3 @@
+Week15 플레이어 효과음. CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/)
+
+player_land.wav <- jumpland.wav, MentalSanityOff 'Jump Landing Sound' https://opengameart.org/content/jump-landing-sound
