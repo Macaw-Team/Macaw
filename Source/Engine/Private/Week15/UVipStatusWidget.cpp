@@ -8,6 +8,7 @@
 #include "Engine/UI/UTextBlock.h"
 #include "Engine/UWorld.h"
 #include "Engine/Week15/UVipRecordSubsystem.h"
+#include "Engine/Week15/Week15Levels.h"
 
 #include <algorithm>
 #include <cmath>
@@ -76,6 +77,10 @@ namespace Engine {
 		const FVector4 DeadOutline{0.337f, 0.361f, 0.408f, 1.0f};
 		const FVector4 DeadPerson{0.42f, 0.447f, 0.502f, 1.0f};
 		const FVector4 DeadCross{1.0f, 0.231f, 0.188f, 1.0f};
+		// VIP 사진에 곱하는 색. 구출·대기는 그대로, 추락은 어둡게 빼서 X가 잘 보이게 한다
+		const FVector4 PortraitSavedTint{1.0f, 1.0f, 1.0f, 1.0f};
+		const FVector4 PortraitWaitingTint{1.0f, 1.0f, 1.0f, 1.0f};
+		const FVector4 PortraitDeadTint{0.35f, 0.35f, 0.38f, 1.0f};
 
 		// 패널 왼쪽 위 기준 고정 위치에 둔다
 		void PlaceAt(Engine::UWidget& Widget, float Left, float Top, float Width, float Height) {
@@ -218,6 +223,10 @@ namespace Engine {
 			return;
 		}
 
+		const Engine::AHUD* Hud{GetOwningHUD()};
+		const Engine::UWorld* World{Hud != nullptr ? Hud->GetWorld() : nullptr};
+		const Int32 LevelIndex{Engine::Week15::FindCurrentLevelIndex(World)};
+
 		const float Count{static_cast<float>(mItems.size())};
 		const float ItemsLeft{PaddingX + TitleBlockWidth + DividerPadding * 2.0f + 1.0f};
 		const float PanelWidth{ItemsLeft + Count * ItemWidth + (Count - 1.0f) * ItemGap + PaddingX};
@@ -270,6 +279,17 @@ namespace Engine {
 			Item.mGlow->SetColorAndOpacity(SavedGlow);
 			Item.mGlow->SetGradient(Engine::EWidgetGradientType::Radial, FVector4{SavedGlow.x, SavedGlow.y, SavedGlow.z, 0.0f}, 0.4f);
 			Item.mCircle = AddPart<Engine::UImage>(*mPanel, "VipStatusCircle");
+
+			FVector4 PortraitUVRect{};
+
+			if (Asset::UTexture2D* Portrait{Engine::Week15::LoadVipPortrait(World, LevelIndex, Item.mSlot, PortraitUVRect)}) {
+				Item.mPortrait = AddPart<Engine::UImage>(*mPanel, "VipStatusPortrait");
+				Item.mPortrait->SetTexture(Portrait);
+				Item.mPortrait->SetUVRect(PortraitUVRect);
+			} else {
+				Item.mPortrait = nullptr;
+			}
+
 			Item.mHead = AddPart<Engine::UImage>(*mPanel, "VipStatusHead");
 			Item.mBody = AddPart<Engine::UImage>(*mPanel, "VipStatusBody");
 			Item.mCrossA = AddPart<Engine::UImage>(*mPanel, "VipStatusCross");
@@ -320,6 +340,19 @@ namespace Engine {
 		Item.mCircle->SetColorAndOpacity(Fill);
 		Item.mCircle->SetOutlineThickness(Size * OutlineRatio);
 		Item.mCircle->SetOutlineColor(Outline);
+
+		// 사진이 있으면 테두리 안쪽에 사진을 넣고 사람 모양은 숨긴다
+		const bool HasPortrait{Item.mPortrait != nullptr};
+
+		if (HasPortrait) {
+			const float PortraitSize{Size * (1.0f - 2.0f * OutlineRatio)};
+			PlaceCenteredAt(*Item.mPortrait, X, Y, PortraitSize, PortraitSize);
+			Item.mPortrait->SetCornerRadius(PortraitSize * 0.5f);
+			Item.mPortrait->SetColorAndOpacity(Saved ? PortraitSavedTint : Dead ? PortraitDeadTint : PortraitWaitingTint);
+		}
+
+		SetShown(Item.mHead, !HasPortrait);
+		SetShown(Item.mBody, !HasPortrait);
 
 		const float HeadSize{Size * HeadRatio};
 		PlaceCenteredAt(*Item.mHead, X, Top + Size * HeadTopRatio + HeadSize * 0.5f, HeadSize, HeadSize);

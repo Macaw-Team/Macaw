@@ -54,6 +54,11 @@ namespace Engine {
 		// 게임을 멈추고 명령 배치 안내 창을 띄운다. 일시정지 메뉴·다른 도움말·화면 전환·스테이지 클리어 중이면 false
 		bool OpenCommandPlacementHelp();
 
+		// 게임을 멈추고 받은 제목·설명·GIF(콘텐츠 루트 기준, 비우면 없음)로 도움말 창을 띄운다. 열 수 없는 때는 OpenCommandPlacementHelp와 같다
+		bool OpenCustomHelp(const Core::FString& Title, const Core::FString& Body, const Core::FString& DemoPath);
+		// OpenCustomHelp에 쓸 GIF를 미리 읽기 시작한다. 도움말 창이 아직 없으면 false
+		bool PreloadCustomHelpDemo(const Core::FString& DemoPath);
+
 		// 컷씬 중에는 지금 있는 위젯을 일시정지 메뉴만 남기고 숨기며 HUD 갱신을 멈춘다. 끄면 숨기기 전 상태로 되돌린다
 		// 켠 뒤에 추가한 위젯은 숨기지 않는다
 		void SetCutsceneMode(bool Active);
@@ -80,6 +85,8 @@ namespace Engine {
 		bool IsPickupHelpOpen() const;
 		// 루트 아이템 도움말 창이 닫히면 예약해 둔 조작법 항목을 띄운다. 이 레벨에서 숨기던 항목이면 숨김을 푼다
 		void ShowKeysAfterPickupHelp();
+		// 점프 도움말이 닫힌 뒤 명령 전환 도움말 창을 띄운다
+		void OpenCommandSwitchHelp();
 		// 그렇게 띄운 항목은 플레이어가 Q나 E를 누르고 잠시 뒤에 내린다
 		void UpdateCommandSwitchHint(float DeltaTime);
 		// 이번 실행에서 처음으로 플레이어가 안 눌린 구출 발판(AEscapeSwitch) 가까이 가면 게임을 멈추고 구출 발판 안내(GIF)를 띄운다
@@ -205,6 +212,8 @@ namespace Engine {
 		Engine::EEscapeCommand mTrackedCommand{};
 		// 루트 아이템 도움말 창이 닫힌 뒤에 띄울 조작법 항목(ControlsKey 비트)
 		Uint32 mKeysAfterPickupHelp{};
+		// 점프 도움말이 닫히면 명령 전환(QE) 도움말을 이어서 띄운다
+		bool mCommandSwitchHelpPending{};
 		// Q나 E를 누른 뒤 내릴 조작법 항목(ControlsKey 비트). 0이면 내릴 것이 없다
 		Uint32 mAutoHideKeys{};
 		// Q나 E를 눌러 내리기까지 시간을 재는 중인지와 남은 시간(초)

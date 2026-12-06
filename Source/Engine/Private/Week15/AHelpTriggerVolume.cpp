@@ -5,9 +5,11 @@
 #include "Engine/APawn.h"
 #include "Engine/APlayerController.h"
 #include "Engine/Component/UBoxComponent.h"
+#include "Engine/UGameInstance.h"
 #include "Engine/UWorld.h"
 #include "Engine/Week15/AGameplayHUD.h"
 #include "Engine/Week15/UControlsBarWidget.h"
+#include "Engine/Week15/UTutorialRecordSubsystem.h"
 
 #include <utility>
 
@@ -36,9 +38,34 @@ namespace Engine {
 	void AHelpTriggerVolume::BeginPlay() {
 		Engine::AActor::BeginPlay();
 		mTriggered = false;
+		mPopupPending = false;
+		mPopupDone = false;
+		mDemoPreloaded = false;
 
 		if (Engine::UBoxComponent* TriggerBox{GetTriggerBox()}) {
 			mOverlapHandle = TriggerBox->GetOnComponentBeginOverlap().AddDynamic(this, &Engine::AHelpTriggerVolume::HandleBeginOverlap);
+		}
+	}
+
+	void AHelpTriggerVolume::Tick(float DeltaTime) {
+		Engine::AActor::Tick(DeltaTime);
+
+		// 플레이어가 들어오기 전에 GIF를 읽어 두어 창을 열 때 바로 보이게 한다. 이미 본 도움말이면 읽지 않는다
+		if (!mDemoPreloaded && !mPopupDone && !mPopupBody.empty() && !mPopupDemoPath.empty()) {
+			Engine::UWorld* World{GetWorld()};
+			const Engine::UGameInstance* GameInstance{World != nullptr ? World->GetGameInstance() : nullptr};
+			const Engine::UTutorialRecordSubsystem* Record{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UTutorialRecordSubsystem>() : nullptr};
+			auto* Hud{CoreUObject::Cast<Engine::AGameplayHUD>(World != nullptr ? World->GetHUD() : nullptr)};
+
+			if (Record != nullptr && Record->IsHelpPopupShown(GetPopupKey())) {
+				mDemoPreloaded = true;
+			} else if (Hud != nullptr) {
+				mDemoPreloaded = Hud->PreloadCustomHelpDemo(mPopupDemoPath);
+			}
+		}
+
+		if (mPopupPending && TryOpenPopup()) {
+			mPopupPending = false;
 		}
 	}
 
@@ -184,6 +211,36 @@ namespace Engine {
 		return true;
 	}
 
+	const Core::FString& AHelpTriggerVolume::GetPopupTitle() const {
+		return mPopupTitle;
+	}
+
+	bool AHelpTriggerVolume::SetPopupTitle(const Core::FString& Title) {
+		mPopupTitle = Title;
+
+		return true;
+	}
+
+	const Core::FString& AHelpTriggerVolume::GetPopupBody() const {
+		return mPopupBody;
+	}
+
+	bool AHelpTriggerVolume::SetPopupBody(const Core::FString& Body) {
+		mPopupBody = Body;
+
+		return true;
+	}
+
+	const Core::FString& AHelpTriggerVolume::GetPopupDemoPath() const {
+		return mPopupDemoPath;
+	}
+
+	bool AHelpTriggerVolume::SetPopupDemoPath(const Core::FString& Path) {
+		mPopupDemoPath = Path;
+
+		return true;
+	}
+
 	Uint32 AHelpTriggerVolume::GetHiddenKeyMask() const {
 		Uint32 Mask{};
 		Mask |= mHideMove ? Engine::ControlsKey::Move : 0u;
@@ -220,7 +277,7 @@ namespace Engine {
 	}
 
 	void AHelpTriggerVolume::HandleBeginOverlap(Engine::UPrimitiveComponent*, Engine::AActor* OtherActor, Engine::UPrimitiveComponent*) {
-		if (mTriggered || OtherActor == nullptr || GetKeyMask() == 0) {
+		if (OtherActor == nullptr) {
 			return;
 		}
 
@@ -232,10 +289,47 @@ namespace Engine {
 			return;
 		}
 
+		if (!mPopupDone && !mPopupPending && !mPopupBody.empty()) {
+			mPopupPending = !TryOpenPopup();
+		}
+
+		if (mTriggered || GetKeyMask() == 0) {
+			return;
+		}
+
 		if (Engine::AGameplayHUD* Hud{CoreUObject::Cast<Engine::AGameplayHUD>(World->GetHUD())}) {
 			Hud->ShowControlsHint(GetKeyMask());
 			mTriggered = true;
 		}
+	}
+
+	Core::FString AHelpTriggerVolume::GetPopupKey() const {
+		return mPopupTitle + "\n" + mPopupBody;
+	}
+
+	bool AHelpTriggerVolume::TryOpenPopup() {
+		Engine::UWorld* World{GetWorld()};
+		const Engine::UGameInstance* GameInstance{World != nullptr ? World->GetGameInstance() : nullptr};
+		Engine::UTutorialRecordSubsystem* Record{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UTutorialRecordSubsystem>() : nullptr};
+		auto* Hud{CoreUObject::Cast<Engine::AGameplayHUD>(World != nullptr ? World->GetHUD() : nullptr)};
+
+		// 이미 본 도움말이거나 띄울 HUD가 없는 맵이면 더 시도하지 않는다
+		if (Hud == nullptr || (Record != nullptr && Record->IsHelpPopupShown(GetPopupKey()))) {
+			mPopupDone = true;
+			return true;
+		}
+
+		if (!Hud->OpenCustomHelp(mPopupTitle, mPopupBody, mPopupDemoPath)) {
+			return false;
+		}
+
+		if (Record != nullptr) {
+			Record->MarkHelpPopupShown(GetPopupKey());
+		}
+
+		mPopupDone = true;
+
+		return true;
 	}
 
 }

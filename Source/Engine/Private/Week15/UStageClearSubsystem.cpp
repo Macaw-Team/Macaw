@@ -276,6 +276,10 @@ namespace Engine {
 
 		if (Engine::UVipRecordSubsystem* Records{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UVipRecordSubsystem>() : nullptr}) {
 			Records->CommitRun(World);
+
+			// 다음 스테이지를 연다. 다음 맵이 목록에 없으면(마지막 스테이지) 모두 연다
+			const Engine::UWorldSettings* WorldSettings{World->GetWorldSettings()};
+			Records->UnlockLevel(WorldSettings != nullptr ? Engine::Week15::FindLevelIndex(WorldSettings->GetDefaultTargetMap()) : -1);
 		}
 	}
 

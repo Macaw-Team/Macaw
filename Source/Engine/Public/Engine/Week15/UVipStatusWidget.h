@@ -44,6 +44,8 @@ namespace Engine {
 			float mCenterY{};
 			Engine::UImage* mGlow{};
 			Engine::UImage* mCircle{};
+			// VIP 사진. 있으면 사람 모양 대신 동그라미 안에 넣는다(없으면 nullptr)
+			Engine::UImage* mPortrait{};
 			Engine::UImage* mHead{};
 			Engine::UImage* mBody{};
 			Engine::UImage* mCrossA{};

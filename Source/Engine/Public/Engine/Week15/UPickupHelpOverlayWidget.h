@@ -27,6 +27,7 @@ namespace Engine {
 	// 명령 루트 아이템을 주웠을 때나 명령 배치를 안내할 때 게임을 멈추고 띄우는 도움말 창. 아이템 도움말의 제목과 설명은 아직 임시 글자다
 	// 명령 배치 안내는 좌클릭 + WASD 아이콘과 설명 세 줄을 보인다
 	// 데모가 있는 명령은 GIF를 반복 재생한다
+	// OpenCustomHelp는 제목·설명·GIF를 받아 같은 모양으로 띄운다(도움말 볼륨이 씀)
 	// 구출 발판 안내는 발판을 밟으면 우리가 열리는 GIF와 설명 한 줄을 보인다
 	// Open이 월드를 일시정지하고, 확인 버튼·Esc로 닫기 연출이 끝나면 일시정지를 푼다
 	// 모양과 등장·닫기 연출은 조작법 오버레이와 같다. 닫혀도 HUD에서 빠지지 않고 숨기만 한다
@@ -50,6 +51,12 @@ namespace Engine {
 		// 월드를 일시정지하고 명령 배치 안내를 등장 연출부터 보인다. 이미 떠 있거나 열지 못했으면 false
 		bool OpenPlacementHelp();
 
+		// 월드를 일시정지하고 받은 제목·설명과 GIF(콘텐츠 루트 기준, 비우면 없음)로 도움말을 띄운다. 이미 떠 있거나 열지 못했으면 false
+		bool OpenCustomHelp(const Core::FString& Title, const Core::FString& Body, const Core::FString& DemoPath);
+
+		// OpenCustomHelp에 쓸 GIF를 미리 백그라운드로 읽기 시작한다. 창을 열 때 GIF가 늦게 뜨지 않게 한다
+		void PreloadCustomDemo(const Core::FString& DemoPath);
+
 		// 월드를 일시정지하고 구출 발판 안내를 등장 연출부터 보인다. 이미 떠 있거나 열지 못했으면 false
 		bool OpenRescueSwitchHelp();
 
@@ -64,7 +71,20 @@ namespace Engine {
 			Closing
 		};
 
+		// 데모 GIF 하나. 백그라운드로 읽고 끝나면 프레임을 들고 있는다
+		struct FDemo {
+			Core::FString mPath{};
+			// 데모 GIF의 프레임들. 아직 읽는 중이거나 못 읽었으면 nullptr이며 데모를 보이지 않는다
+			std::shared_ptr<const Asset::FAnimatedTexture> mAnimation{};
+			// 백그라운드로 읽는 중인 데모 GIF. 마무리되면 비운다
+			std::shared_ptr<Asset::FAnimatedTextureLoad> mLoad{};
+		};
+
 		void BuildWidgetTree();
+		// Demo에 Path GIF 읽기를 시작한다. 이미 그 경로면 그대로 둔다
+		void BeginDemoLoad(FDemo& Demo, const Core::FString& Path);
+		// Demo 읽기가 끝났는지 보고, 끝났으면 마무리한다. 이번에 끝났으면 true
+		bool PollDemo(FDemo& Demo);
 		void BuildPlacementItems();
 		// 월드를 일시정지하고 지금 정한 내용으로 창을 연다. 일시정지하지 못하면 false
 		bool BeginOpen();
@@ -75,8 +95,6 @@ namespace Engine {
 		void UpdateAnimation(float DeltaTime);
 		// 백그라운드 GIF 로드가 끝났는지 보고, 끝났으면 마무리해 데모를 보일 수 있게 한다
 		void PollDemoLoad();
-		// 이번에 연 창이 보일 데모(점프 또는 구출 발판). 아직 못 읽었으면 nullptr
-		const Asset::FAnimatedTexture* GetDemoAnimation() const;
 		// 데모 재생 시간을 진행시키고 보일 프레임을 정한다
 		void UpdateDemo(float DeltaTime);
 		// 연출 경과 시간에 맞게 배경 불투명도와 패널 내용의 위치·크기·불투명도를 정한다
@@ -118,20 +136,20 @@ namespace Engine {
 		Core::TArray<Engine::UTextBlock*> mPlacementLines{};
 		// 이번에 연 창이 명령 배치 안내인지
 		bool mPlacementHelp{};
-		// 이번에 연 창이 구출 발판 안내인지
-		bool mRescueSwitchHelp{};
 
 		// 확인 버튼의 호버 목표와 0~1 전환 진행값
 		bool mConfirmHoverTarget{};
 		float mConfirmHoverProgress{};
 
-		// 데모 GIF의 프레임들. 아직 읽는 중이거나 못 읽었으면 nullptr이며 데모를 보이지 않는다
-		std::shared_ptr<const Asset::FAnimatedTexture> mDemoAnimation{};
-		// 백그라운드로 읽는 중인 데모 GIF. 마무리되면 비운다
-		std::shared_ptr<Asset::FAnimatedTextureLoad> mDemoLoad{};
-		// 구출 발판 데모 GIF와 그 로드. 점프 데모와 같은 방식으로 읽는다
-		std::shared_ptr<const Asset::FAnimatedTexture> mSwitchDemoAnimation{};
-		std::shared_ptr<Asset::FAnimatedTextureLoad> mSwitchDemoLoad{};
+		// 점프 아이템 데모와 OpenCustomHelp로 받은 데모(경로별). 맵의 원소 주소는 바뀌지 않는다
+		FDemo mJumpDemo{};
+		Core::TMap<Core::FString, FDemo> mCustomDemos{};
+		// OpenCustomHelp가 고른 데모. GIF가 없으면 nullptr
+		FDemo* mCustomDemo{};
+		// 이번에 연 창의 데모(mJumpDemo 또는 mCustomDemos의 하나). 데모가 없으면 nullptr
+		FDemo* mActiveDemo{};
+		// 이번에 연 창이 OpenCustomHelp로 연 것인지
+		bool mCustomHelp{};
 		// 이번에 연 창이 데모가 있는 명령의 도움말인지. GIF가 아직 안 읽혔어도 true일 수 있다
 		bool mDemoWanted{};
 		// 이번에 연 창에서 데모를 보이는지

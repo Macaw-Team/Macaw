@@ -237,6 +237,8 @@ namespace Renderer {
 
 			ID3D11ShaderResourceView* TextureSRV{};
 			bool UseTexture{};
+			// sRGB 뷰로 읽으면 선형값이 나온다. UI는 색을 sRGB 값 그대로 UNORM 타깃에 쓰므로 셰이더에서 sRGB로 되돌린다
+			bool TextureIsSRGB{};
 			FVector4 UVRect{Command.mUVRect};
 
 			if (Command.mType == Engine::EWidgetDrawCommandType::BackgroundBlur) {
@@ -255,6 +257,15 @@ namespace Renderer {
 
 				TextureSRV = Command.mTexture->GetShaderResourceView();
 				UseTexture = TextureSRV != nullptr;
+
+				if (UseTexture) {
+					D3D11_SHADER_RESOURCE_VIEW_DESC ViewDescription{};
+					TextureSRV->GetDesc(&ViewDescription);
+					TextureIsSRGB = ViewDescription.Format == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB || ViewDescription.Format == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB ||
+						ViewDescription.Format == DXGI_FORMAT_B8G8R8X8_UNORM_SRGB || ViewDescription.Format == DXGI_FORMAT_BC1_UNORM_SRGB ||
+						ViewDescription.Format == DXGI_FORMAT_BC2_UNORM_SRGB || ViewDescription.Format == DXGI_FORMAT_BC3_UNORM_SRGB ||
+						ViewDescription.Format == DXGI_FORMAT_BC7_UNORM_SRGB;
+				}
 			}
 
 			const Engine::FWidgetRectStyle& Style{Command.mRectStyle};
@@ -277,7 +288,7 @@ namespace Renderer {
 			Constants.mViewportSize = {ViewportSize.x, ViewportSize.y, 0.0f, 0.0f};
 			Constants.mUVRect = UVRect;
 			Constants.mColor = Command.mColor;
-			Constants.mOptions = {UseTexture ? 1.0f : 0.0f, GradientType, GradientStart, 0.0f};
+			Constants.mOptions = {UseTexture ? 1.0f : 0.0f, GradientType, GradientStart, TextureIsSRGB ? 1.0f : 0.0f};
 			Constants.mGradientColor = Style.mGradientColor;
 
 			const float MaxRadius{0.5f * std::min(Command.mRect.mWidth, Command.mRect.mHeight)};

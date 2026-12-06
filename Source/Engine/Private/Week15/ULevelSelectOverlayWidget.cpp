@@ -70,23 +70,23 @@ namespace Engine {
 		}
 
 		// 노드 지름(px): 선택, 클리어·현재, 잠김
-		constexpr float SelectedDiameter{350.0f};
+		constexpr float SelectedDiameter{700.0f};
 		constexpr float NodeDiameter{130.0f};
 		constexpr float LockedDiameter{60.0f};
-		// 이웃 노드 중심 사이 거리(px)
-		constexpr float NodeSpacing{430.0f};
+		// 이웃 노드 중심 사이 거리(px). 선택 노드가 커져도 이웃과의 틈이 전과 같도록 반지름이 는 만큼 더 벌린다
+		constexpr float NodeSpacing{605.0f};
 		constexpr float OutlineThickness{6.0f};
 		// 노드 사이 선 두께와 노드 가장자리와의 간격(px)
 		constexpr float LineThickness{3.0f};
 		constexpr float LineGap{28.0f};
 
 		// 선택 노드 안 글자(px). 단계 번호는 이름 위에 작게 쓴다
-		constexpr float StageFontSize{22.0f};
-		constexpr float NameFontSize{44.0f};
-		constexpr float StageLabelY{-48.0f};
-		constexpr float NameLabelY{6.0f};
+		constexpr float StageFontSize{44.0f};
+		constexpr float NameFontSize{88.0f};
+		constexpr float StageLabelY{-96.0f};
+		constexpr float NameLabelY{12.0f};
 		constexpr float LabelHeightPerFontSize{1.5f};
-		constexpr float LabelSidePadding{30.0f};
+		constexpr float LabelSidePadding{60.0f};
 
 		const FVector4 White{1.0f, 1.0f, 1.0f, 1.0f};
 		const FVector4 Yellow{1.0f, 0.93f, 0.3f, 1.0f};
@@ -107,12 +107,12 @@ namespace Engine {
 
 		// VIP 칸 지름(px): 선택하지 않은 노드, 선택한 노드. 칸 사이 간격과 노드 가장자리와의 간격
 		constexpr float VipIconSize{32.0f};
-		constexpr float SelectedVipIconSize{58.0f};
+		constexpr float SelectedVipIconSize{100.0f};
 		constexpr float VipIconGap{10.0f};
 		constexpr float VipRowGap{16.0f};
 		// 선택한 노드에서 VIP 칸 중심 사이 거리(이름이 겹치지 않을 만큼). 이름 글자 크기와 칸과의 간격
-		constexpr float SelectedVipPitch{130.0f};
-		constexpr float VipNameFontSize{20.0f};
+		constexpr float SelectedVipPitch{150.0f};
+		constexpr float VipNameFontSize{24.0f};
 		constexpr float VipNameGap{8.0f};
 		// 칸 지름에 대한 비율: 테두리, 빛 번짐, 머리, 몸, X 획, "?" 글자
 		constexpr float VipOutlineRatio{0.07f};
@@ -138,6 +138,10 @@ namespace Engine {
 		const FVector4 VipDeadOutline{0.337f, 0.361f, 0.408f, 1.0f};
 		const FVector4 VipDeadPerson{0.42f, 0.447f, 0.502f, 1.0f};
 		const FVector4 VipDeadCross{1.0f, 0.231f, 0.188f, 1.0f};
+		// VIP 사진에 곱하는 색. 구출·대기는 그대로, 추락은 어둡게 빼서 X가 잘 보이게 한다
+		const FVector4 VipPortraitSavedTint{1.0f, 1.0f, 1.0f, 1.0f};
+		const FVector4 VipPortraitWaitingTint{1.0f, 1.0f, 1.0f, 1.0f};
+		const FVector4 VipPortraitDeadTint{0.35f, 0.35f, 0.38f, 1.0f};
 		const FVector4 VipUnknownFill{0.078f, 0.094f, 0.125f, 0.55f};
 		const FVector4 VipUnknownMark{0.835f, 0.851f, 0.878f, 1.0f};
 
@@ -390,6 +394,16 @@ namespace Engine {
 			return Input->WasPressed(Key, Core::EInputRoute::Game);
 		};
 
+		// TEMP: 디버그용 모든 스테이지 열기(F7). 진행 기록에 남아 다른 메뉴에서도 열린다
+		// F8은 에디터의 PIE 빠져나오기(Eject)와 겹쳐 쓰지 않는다
+		if (Pressed(Core::EKey::F7)) {
+			const Engine::UGameInstance* GameInstance{World->GetGameInstance()};
+
+			if (Engine::UVipRecordSubsystem* Records{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UVipRecordSubsystem>() : nullptr}) {
+				Records->UnlockAllLevels();
+			}
+		}
+
 		if (mCanClose && Pressed(Core::EKey::Escape)) {
 			BeginClose();
 		} else if (Pressed(Core::EKey::Left) || Pressed(Core::EKey::A)) {
@@ -488,7 +502,16 @@ namespace Engine {
 		const Int32 LevelCount{static_cast<Int32>(Week15::GetLevels().size())};
 
 		// 다음 스테이지가 없으면 모두 클리어한 것으로 보고 전부 고를 수 있다
-		return mNextIndex >= 0 ? mNextIndex : std::max(LevelCount - 1, 0);
+		const Int32 FromNext{mNextIndex >= 0 ? mNextIndex : std::max(LevelCount - 1, 0)};
+
+		// 진행 기록으로 더 뒤까지 열렸으면 그만큼 고를 수 있다
+		const Engine::AHUD* Hud{GetOwningHUD()};
+		const Engine::UWorld* World{Hud != nullptr ? Hud->GetWorld() : nullptr};
+		const Engine::UGameInstance* GameInstance{World != nullptr ? World->GetGameInstance() : nullptr};
+		const Engine::UVipRecordSubsystem* Records{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UVipRecordSubsystem>() : nullptr};
+		const Int32 FromRecords{Records != nullptr ? Records->GetLastUnlockedLevelIndex() : 0};
+
+		return std::min(std::max(FromNext, FromRecords), std::max(LevelCount - 1, 0));
 	}
 
 	void ULevelSelectOverlayWidget::BuildWidgetTree() {
@@ -688,7 +711,7 @@ namespace Engine {
 		const Int32 LevelCount{static_cast<Int32>(Week15::GetLevels().size())};
 
 		for (Int32 LevelIndex{}; LevelIndex < LevelCount; ++LevelIndex) {
-			const Int32 Count{Records != nullptr ? Records->GetVipCount(LevelIndex) : static_cast<Int32>(Week15::GetLevels()[static_cast<std::size_t>(LevelIndex)].mVipNames.size())};
+			const Int32 Count{Records != nullptr ? Records->GetVipCount(LevelIndex) : static_cast<Int32>(Week15::GetLevels()[static_cast<std::size_t>(LevelIndex)].mVips.size())};
 			mVipCounts.push_back(Count);
 
 			for (Int32 Slot{}; Slot < Count; ++Slot) {
@@ -697,6 +720,15 @@ namespace Engine {
 				// 같은 층에서는 먼저 넣은 위젯이 아래에 그려진다
 				Vip.mGlow = AddDecoration<Engine::UImage>(*mRootCanvas, "LevelSelectVipGlow", LabelZOrder);
 				Vip.mCircle = AddDecoration<Engine::UImage>(*mRootCanvas, "LevelSelectVipCircle", LabelZOrder);
+
+				FVector4 PortraitUVRect{};
+
+				if (Asset::UTexture2D* Portrait{Week15::LoadVipPortrait(World, LevelIndex, Slot, PortraitUVRect)}) {
+					Vip.mPortrait = AddDecoration<Engine::UImage>(*mRootCanvas, "LevelSelectVipPortrait", LabelZOrder);
+					Vip.mPortrait->SetTexture(Portrait);
+					Vip.mPortrait->SetUVRect(PortraitUVRect);
+				}
+
 				Vip.mHead = AddDecoration<Engine::UImage>(*mRootCanvas, "LevelSelectVipHead", LabelZOrder);
 				Vip.mBody = AddDecoration<Engine::UImage>(*mRootCanvas, "LevelSelectVipBody", LabelZOrder);
 				Vip.mCrossA = AddDecoration<Engine::UImage>(*mRootCanvas, "LevelSelectVipCross", LabelZOrder);
@@ -745,6 +777,7 @@ namespace Engine {
 		// 말풍선은 선택 위치에 가장 가까운 스테이지에 붙고, 이름 글자처럼 노드 사이에서 흐려진다
 		const Int32 BubbleLevel{static_cast<Int32>(std::lround(mVisualIndex))};
 		bool BubbleShown{};
+		bool BubbleThanks{};
 		float BubbleLeft{};
 		float BubbleCenterY{};
 
@@ -766,6 +799,7 @@ namespace Engine {
 			const float NameOpacity{Locked ? 0.0f : Opacity * Weight};
 			const float CenterY{GetNodeDiameter(LevelIndex) * 0.5f + VipRowGap * Scale + Size * 0.5f};
 			bool AnyWaiting{};
+			bool AnySaved{};
 
 			for (Int32 Slot{}; Slot < Count && Cursor < mVips.size(); ++Slot, ++Cursor) {
 				const FVipWidgets& Vip{mVips[Cursor]};
@@ -775,6 +809,7 @@ namespace Engine {
 				const bool Dead{!Locked && Vip.mStatus == Engine::EVipStatus::Dead};
 
 				AnyWaiting = AnyWaiting || (!Locked && IsVipWaiting(Vip.mStatus));
+				AnySaved = AnySaved || Saved;
 
 				const FVector4& Fill{Unknown ? VipUnknownFill : Saved ? VipSavedFill : Dead ? VipDeadFill : VipWaitingFill};
 				const FVector4& Outline{Saved ? VipSavedOutline : Dead ? VipDeadOutline : VipWaitingOutline};
@@ -795,15 +830,26 @@ namespace Engine {
 				const float Top{CenterY - Size * 0.5f};
 				const float HeadSize{Size * VipHeadRatio};
 				const float BodyHeight{Size * VipBodyHeightRatio};
+				// 사진이 있으면 테두리 안쪽에 사진을 넣고 사람 모양은 숨긴다. 잠긴 스테이지는 사진도 숨겨 "?"만 보인다
+				const bool ShowPortrait{Vip.mPortrait != nullptr && !Unknown};
 
-				SetShown(Vip.mHead, !Unknown);
+				if (Vip.mPortrait != nullptr) {
+					const float PortraitSize{Size - 2.0f * std::max(Size * VipOutlineRatio, 1.0f)};
+					SetShown(Vip.mPortrait, ShowPortrait);
+					PlaceCentered(Vip.mPortrait, CenterX, CenterY, PortraitSize, PortraitSize);
+					Vip.mPortrait->SetCornerRadius(PortraitSize * 0.5f);
+					Vip.mPortrait->SetColorAndOpacity(Saved ? VipPortraitSavedTint : Dead ? VipPortraitDeadTint : VipPortraitWaitingTint);
+					Vip.mPortrait->SetRenderOpacity(Opacity);
+				}
+
+				SetShown(Vip.mHead, !Unknown && !ShowPortrait);
 				PlaceCentered(Vip.mHead, CenterX, Top + Size * VipHeadTopRatio + HeadSize * 0.5f, HeadSize, HeadSize);
 				Vip.mHead->SetCornerRadius(HeadSize * 0.5f);
 				Vip.mHead->SetColorAndOpacity(Person);
 				Vip.mHead->SetRenderOpacity(Opacity);
 
 				// 몸은 위가 둥근 반원 모양 대신 모서리를 크게 둥글린 납작한 사각형
-				SetShown(Vip.mBody, !Unknown);
+				SetShown(Vip.mBody, !Unknown && !ShowPortrait);
 				PlaceCentered(Vip.mBody, CenterX, Top + Size * VipBodyTopRatio + BodyHeight * 0.5f, Size * VipBodyWidthRatio, BodyHeight);
 				Vip.mBody->SetCornerRadius(BodyHeight);
 				Vip.mBody->SetColorAndOpacity(Person);
@@ -831,8 +877,10 @@ namespace Engine {
 				PlaceCentered(Vip.mName, CenterX, CenterY + Size * 0.5f + VipNameGap * Scale + NameFontSize * LabelHeightPerFontSize * 0.5f, SelectedVipPitch * Scale, NameFontSize * LabelHeightPerFontSize);
 			}
 
-			if (LevelIndex == BubbleLevel && AnyWaiting) {
+			// 구하지 못한 VIP가 있으면 도움 요청, 없고 구한 VIP가 있으면 감사 인사
+			if (LevelIndex == BubbleLevel && (AnyWaiting || AnySaved)) {
 				BubbleShown = true;
+				BubbleThanks = !AnyWaiting;
 				BubbleLeft = GetNodeCenterX(LevelIndex) + RowWidth * 0.5f + BubbleGap * Scale;
 				BubbleCenterY = CenterY;
 			}
@@ -859,6 +907,11 @@ namespace Engine {
 		mBubble->SetCornerRadius(BubbleCornerRadius * Scale);
 		// 꼬리는 반쯤 말풍선 왼쪽 가장자리 밖으로 나오게 둔다
 		PlaceCentered(mBubbleTail, BubbleLeft, BubbleCenterY, TailSize, TailSize);
+		if (BubbleThanks != mBubbleThanks) {
+			mBubbleThanks = BubbleThanks;
+			mBubbleText->SetText(Core::FString{BubbleThanks ? "감사합니다!" : "살려주세요..!"});
+		}
+
 		mBubbleText->SetFontSize(BubbleFontSize * Scale);
 		PlaceCentered(mBubbleText, BubbleLeft + Width * 0.5f, BubbleCenterY, Width, Height);
 	}

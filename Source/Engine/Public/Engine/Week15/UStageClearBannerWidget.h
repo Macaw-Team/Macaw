@@ -1,10 +1,15 @@
 #pragma once
 
+#include "Core/Math/FVector4.h"
 #include "Core/ReflectionMacros.h"
 #include "Core/Types.h"
 #include "Engine/UI/UUserWidget.h"
 
 #include "UStageClearBannerWidget.generated.h"
+
+namespace Asset {
+	class UTexture2D;
+}
 
 namespace Engine {
 	class UCanvasPanel;
@@ -45,7 +50,9 @@ namespace Engine {
 		// 용암을 기다리지 않을 때 읽은 값이 최종 결과다
 		void RefreshResults();
 		// 사람 모양 동그라미 아이콘을 Panel에 넣는다. 구출은 초록, 추락(사망)은 X 표시, 대기는 회색이다
-		void AddPersonIcon(Engine::UCanvasPanel& Panel, float CenterX, float CenterY, float Size, Engine::EVipStatus Status) const;
+		// Portrait가 있으면 사람 모양 대신 그 사진을 PortraitUVRect만큼 잘라 동그라미 안에 넣는다
+		void AddPersonIcon(Engine::UCanvasPanel& Panel, float CenterX, float CenterY, float Size, Engine::EVipStatus Status,
+			Asset::UTexture2D* Portrait = nullptr, const FVector4& PortraitUVRect = FVector4{0.0f, 0.0f, 1.0f, 1.0f}) const;
 
 	private:
 		// 아래 포인터는 mRootCanvas 트리가 소유하는 자식이며 위젯과 수명을 함께한다
