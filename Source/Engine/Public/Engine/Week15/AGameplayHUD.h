@@ -4,6 +4,7 @@
 #include "CoreUObject/TObjectRef.h"
 #include "Engine/AGameHUD.h"
 #include "Engine/EPlayerInputMode.h"
+#include "Engine/GameLogic/EEscapeCommand.h"
 #include "Engine/Week15/FStageOrbitCamera.h"
 #include "Engine/UI/ESlateVisibility.h"
 
@@ -60,6 +61,9 @@ namespace Engine {
 		// OpenCustomHelp에 쓸 GIF를 미리 읽기 시작한다. 도움말 창이 아직 없으면 false
 		bool PreloadCustomHelpDemo(const Core::FString& DemoPath);
 
+		// 루트 아이템을 주웠음을 알린다. 열 수 있을 때(다른 창·화면 전환이 없을 때) 그 명령의 도움말 창을 띄운다
+		void NotifyPickupCollected(Engine::EEscapeCommand Command);
+
 		// 명령 배치 안내의 데모 GIF를 미리 읽는다. 끝날 때까지 매 프레임 부르며, 아직 읽는 중이면 true
 		bool PreloadCommandPlacementHelp();
 
@@ -84,7 +88,7 @@ namespace Engine {
 		void UpdatePickupPrompt();
 		// 플레이어 캐릭터가 줍기 범위 안에 있는 루트 아이템. 없으면 nullptr
 		Engine::AEscapeCommandPickup* GetPickupInRange() const;
-		// 범위 안에 있던 루트 아이템이 사라졌으면 주운 것으로 보고 도움말 창을 띄운다
+		// NotifyPickupCollected로 받은 명령의 도움말 창을 띄운다. 지금 못 열면 다음 Tick에 다시 시도한다
 		void HandlePickupCollected();
 		bool IsPickupHelpOpen() const;
 		// 루트 아이템 도움말 창이 닫히면 예약해 둔 조작법 항목을 띄운다. 이 레벨에서 숨기던 항목이면 숨김을 푼다
@@ -217,6 +221,8 @@ namespace Engine {
 		CoreUObject::TObjectRef<Engine::AEscapeCommandPickup> mTrackedPickup{};
 		// 그 아이템이 주는 명령. 아이템이 사라진 뒤에도 알 수 있게 따로 둔다
 		Engine::EEscapeCommand mTrackedCommand{};
+		// 주웠지만 도움말 창을 아직 못 띄운 명령. None이면 없음
+		Engine::EEscapeCommand mPendingPickupHelp{Engine::EEscapeCommand::None};
 		// 루트 아이템 도움말 창이 닫힌 뒤에 띄울 조작법 항목(ControlsKey 비트)
 		Uint32 mKeysAfterPickupHelp{};
 		// 점프 도움말이 닫히면 명령 전환(QE) 도움말을 이어서 띄운다

@@ -616,25 +616,25 @@ namespace Engine {
 		return Character != nullptr ? Character->GetNearbyPickup() : nullptr;
 	}
 
+	void AGameplayHUD::NotifyPickupCollected(Engine::EEscapeCommand Command) {
+		mPendingPickupHelp = Command;
+	}
+
 	void AGameplayHUD::HandlePickupCollected() {
-		// 지난 Tick에 범위 안에 아이템이 없었으면 볼 것이 없다
-		if (!mPickupPrompt) {
-			return;
-		}
-
-		// 범위를 벗어난 아이템은 레벨에 남아 있고, 주운 아이템은 파괴된다
-		const Engine::AEscapeCommandPickup* Tracked{mTrackedPickup.Get()};
-
-		if (Tracked != nullptr && !Tracked->IsPendingDestroy()) {
+		if (mPendingPickupHelp == Engine::EEscapeCommand::None) {
 			return;
 		}
 
 		const Engine::UStageClearSubsystem* StageClear{GetStageClear()};
 		Engine::UPickupHelpOverlayWidget* PickupHelp{mPickupHelp.Get()};
 
-		if (PickupHelp == nullptr || IsScreenTransitioning() || (StageClear != nullptr && StageClear->IsStageClearActive())) {
+		// 지금 못 열면 예약을 남겨 두고 다음 Tick에 다시 시도한다
+		if (PickupHelp == nullptr || IsPickupHelpOpen() || IsScreenTransitioning() || (StageClear != nullptr && StageClear->IsStageClearActive())) {
 			return;
 		}
+
+		const Engine::EEscapeCommand Command{mPendingPickupHelp};
+		mPendingPickupHelp = Engine::EEscapeCommand::None;
 
 		// 이번 실행에서 이미 도움말을 본 명령(재시작 후 다시 줍는 경우 등)은 띄우지 않는다
 		const Engine::UWorld* World{GetWorld()};
@@ -642,17 +642,17 @@ namespace Engine {
 		Engine::UTutorialRecordSubsystem* Record{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UTutorialRecordSubsystem>() : nullptr};
 
 		if (Record != nullptr) {
-			if (Record->IsPickupHelpShown(mTrackedCommand)) {
+			if (Record->IsPickupHelpShown(Command)) {
 				return;
 			}
 
-			Record->MarkPickupHelpShown(mTrackedCommand);
+			Record->MarkPickupHelpShown(Command);
 		}
 
-		PickupHelp->Open(mTrackedCommand);
+		PickupHelp->Open(Command);
 
 		// 점프를 얻으면 가진 명령이 둘 이상이 되므로 명령 전환을 알려 준다
-		if (mTrackedCommand == Engine::EEscapeCommand::Jump) {
+		if (Command == Engine::EEscapeCommand::Jump) {
 			mKeysAfterPickupHelp = Engine::ControlsKey::ChangeCommand;
 			mCommandSwitchHelpPending = true;
 			// 점프 도움말을 보는 동안 읽어 두어 이어서 열 때 바로 보이게 한다
