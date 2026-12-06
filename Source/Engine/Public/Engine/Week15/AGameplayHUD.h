@@ -27,6 +27,7 @@ namespace Engine {
 	class UUserWidget;
 	class ALava;
 	class AEscapeConveyor;
+	class UAudioSubsystem;
 	class UCrowdSubsystem;
 	class AEscapeGoalVolume;
 	enum class EControlsPromptSet : Uint8;
@@ -189,6 +190,9 @@ namespace Engine {
 		float mLavaVolume{};
 		Uint32 mConveyorLoop{};
 		float mConveyorVolume{};
+		// 반복음을 들고 있는 오디오 서브시스템. 장면이 바뀔 때는 월드가 게임 인스턴스와 먼저 끊긴 뒤 EndPlay가 불려
+		// GetWorld()로는 찾을 수 없으므로 BeginPlay에서 받아 두었다가 EndPlay에서 반복음을 멈추는 데 쓴다
+		CoreUObject::TObjectRef<Engine::UAudioSubsystem> mLoopAudio{};
 		// 지금 스테이지 음악 볼륨. 음수면 아직 정하지 않음(첫 Tick에 목표 볼륨으로 바로 맞춰, 이어지던 음악이 줄었다 커지지 않게 함)
 		float mMusicVolume{-1.0f};
 		// 조작법 띠(HUD가 소유)
