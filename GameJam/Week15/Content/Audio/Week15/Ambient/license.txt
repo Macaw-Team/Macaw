@@ -1,0 +1,6 @@
+Week15 환경음. 모두 CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/)
+
+lava_boiling_loop.ogg  <- water_boiling.ogg, rubberduck '30 CC0 SFX loops' https://opengameart.org/content/30-cc0-sfx-loops
+conveyor_machine_01~11.ogg <- machine_01~11.ogg, 같은 팩
+conveyor_rolling.ogg   <- rolling.ogg, 같은 팩
+lava_bubbles_loop.wav  <- bubbles-loop1-amp.wav, BMacZero 'Bubble Sound Effects' https://opengameart.org/content/bubble-sound-effects

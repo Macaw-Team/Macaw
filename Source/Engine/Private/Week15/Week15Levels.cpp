@@ -18,11 +18,11 @@ namespace Engine::Week15 {
 			// 마지막 목록은 그 맵에 놓은 VIP 이름(VipSlot 순서). 예: {"김철수", "이영희"}
 			// 지금 스테이지는 맵의 다음 맵(Default Target Map) 바로 앞 항목으로 찾으므로, 맵의 다음 맵이 이 목록 순서와 맞아야 한다
 			{"Maps/FlowTest0Cutscene.masset", "TUTORIAL", PlaceholderThumbnail, PlaceholderUVRect, {}},
-			{"Maps/Level01.masset", "LEVEL 1", PlaceholderThumbnail, PlaceholderUVRect},
-			{"Maps/Level02Collapse.masset", "LEVEL 2", PlaceholderThumbnail, PlaceholderUVRect, {"조혁"}},
-			{"Maps/Level03.masset", "LEVEL 3", PlaceholderThumbnail, PlaceholderUVRect, {"이재호"}},
-			{"Maps/FlowTestHard.masset", "LEVEL 4", PlaceholderThumbnail, PlaceholderUVRect, {"이승언"}},
-			{"Maps/FlowTest5.masset", "LEVEL 5", PlaceholderThumbnail, PlaceholderUVRect, {"이경호"}},
+			{"Maps/Level01.masset", "JUMP", PlaceholderThumbnail, PlaceholderUVRect},
+			{"Maps/Level02Collapse.masset", "HIGH JUMP", PlaceholderThumbnail, PlaceholderUVRect, {"조혁"}},
+			{"Maps/Level03.masset", "RUN", PlaceholderThumbnail, PlaceholderUVRect, {"이재호"}},
+			{"Maps/FlowTestHard.masset", "SAVE PEOPLE", PlaceholderThumbnail, PlaceholderUVRect, {"이승언"}},
+			{"Maps/FlowTest5.masset", "CAN YOU MAKE IT?", PlaceholderThumbnail, PlaceholderUVRect, {"이경호"}},
 		};
 
 		return Levels;

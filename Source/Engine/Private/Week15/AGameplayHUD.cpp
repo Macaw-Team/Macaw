@@ -11,6 +11,9 @@
 #include "Engine/FWorldContext.h"
 #include "Engine/GameLogic/AEscapeCharacter.h"
 #include "Engine/GameLogic/AEscapeCommandPickup.h"
+#include "Engine/GameLogic/AEscapeConveyor.h"
+#include "Engine/Component/UStaticMeshComponent.h"
+#include "Core/Math/FMatrix.h"
 #include "Engine/GameLogic/AEscapeGoalVolume.h"
 #include "Engine/Subsystem/UScreenTransitionSubsystem.h"
 #include "Engine/UGameInstance.h"
@@ -29,12 +32,14 @@
 #include "Engine/Week15/UPauseMenuWidget.h"
 #include "Engine/Week15/UPickupHelpOverlayWidget.h"
 #include "Engine/Week15/UStageClearSubsystem.h"
+#include "Engine/Week15/UStageFailSubsystem.h"
 #include "Engine/Week15/ALava.h"
 #include "Engine/Week15/ULavaGaugeWidget.h"
 #include "Engine/Week15/UVipStatusWidget.h"
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace Engine {
 	namespace {
@@ -55,6 +60,44 @@ namespace Engine {
 		constexpr float IntroReturnBlendSeconds{1.5f};
 		// 첫 프레임처럼 긴 프레임이 공전을 건너뛰지 않게 한 프레임 시간을 제한한다
 		constexpr float IntroMaxStepSeconds{1.0f / 30.0f};
+
+		// 반복음 볼륨을 목표로 부드럽게 옮긴다. 처음 들려야 할 때 0 볼륨으로 틀어 두고 이후로는 볼륨만 바꾼다
+		void FollowLoopVolume(Engine::UAudioSubsystem& Audio, const char* Path, Uint32& LoopId, float& Volume, float Target, float FollowRate, float DeltaTime) {
+			Volume += (Target - Volume) * std::min(1.0f, std::max(0.0f, DeltaTime) * FollowRate);
+
+			if (LoopId == 0 && Target > 0.0f) {
+				LoopId = Audio.PlayLoop2D(Path, 0.0f);
+			}
+
+			Audio.SetLoopVolume(LoopId, Volume);
+		}
+
+		// 컨베이어 판(XY)까지의 수평 거리(m). 판 위면 0
+		float GetDistanceToConveyor(const Engine::AEscapeConveyor& Conveyor, const FVector& Location) {
+			const Engine::UStaticMeshComponent* Surface{Conveyor.GetSurface()};
+
+			if (Surface == nullptr) {
+				return std::numeric_limits<float>::max();
+			}
+
+			// 판의 월드 행렬로 단위 정육면체 공간에 옮겨 XY를 ±0.5 안으로 잘라 가장 가까운 점을 구한다
+			const FMatrix World{Surface->GetWorldMatrix()};
+			FMatrix Inverse{};
+
+			if (!World.TryInverse(Inverse)) {
+				return std::numeric_limits<float>::max();
+			}
+
+			FVector Local{Inverse.TransformPosition(Location)};
+			Local.x = std::clamp(Local.x, -0.5f, 0.5f);
+			Local.y = std::clamp(Local.y, -0.5f, 0.5f);
+
+			const FVector Closest{World.TransformPosition(Local)};
+			const float DeltaX{Closest.x - Location.x};
+			const float DeltaY{Closest.y - Location.y};
+
+			return std::sqrt(DeltaX * DeltaX + DeltaY * DeltaY);
+		}
 
 		// 활성 레벨에서 처음 만나는 T 액터. 없으면 nullptr
 		template <typename T>
@@ -136,6 +179,7 @@ namespace Engine {
 		// 군중 효과음은 컷씬 중에도 낸다(누적 값을 계속 따라가야 컷씬이 끝날 때 한꺼번에 울리지 않는다)
 		UpdateCrowdSounds(DeltaTime);
 		UpdateCrowdWalkSound(DeltaTime);
+		UpdateAmbientSounds(DeltaTime);
 
 		// 컷씬 중에는 일시정지만 받는다
 		if (mCutsceneMode) {
@@ -175,10 +219,15 @@ namespace Engine {
 		if (Engine::UAudioSubsystem* Audio{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UAudioSubsystem>() : nullptr}) {
 			Audio->StopLoop(mCrowdWalkLoop);
 			Audio->StopLoop(mSizzleLoop);
+			Audio->StopLoop(mLavaLoop);
+			Audio->StopLoop(mConveyorLoop);
 		}
 
+		// 스테이지 음악은 다음 스테이지에서 이어지도록 멈추지 않는다
 		mCrowdWalkLoop = 0;
 		mSizzleLoop = 0;
+		mLavaLoop = 0;
+		mConveyorLoop = 0;
 
 		Engine::AGameHUD::EndPlay();
 	}
@@ -719,6 +768,16 @@ namespace Engine {
 			}
 		}
 
+		// 클리어 연출이 시작되면 큰 불꽃놀이를 한 번 낸다(음악은 UpdateAmbientSounds가 끈다)
+		if (Muted && !mStageClearSoundPlayed) {
+			mStageClearSoundPlayed = true;
+			Engine::PlayWeek15Sound(World, Engine::Week15Sound::StageClearFireworks, 0.8f);
+		}
+
+		// 탈출 종소리는 클리어 연출 중에도 이어서 낸다. 실패 연출 중에는 내지 않는다
+		const Engine::UStageFailSubsystem* StageFail{World->GetSubsystem<Engine::UStageFailSubsystem>()};
+		UpdateEscapePing(*Crowd, StageFail != nullptr && StageFail->IsStageFailed(), DeltaTime);
+
 		// 추락·용암 치익: 새로 빠진 사람이 있으면 크기를 가득 채우고, 없으면 SizzleFadeSeconds 동안 줄인다
 		// 계속 빠지는 동안은 크기가 다시 채워져 소리가 끊기지 않고 이어진다
 		constexpr float SizzleFadeSeconds{0.9f};
@@ -749,6 +808,49 @@ namespace Engine {
 		mCrowdSoundsSynced = true;
 	}
 
+	void AGameplayHUD::UpdateEscapePing(const Engine::UCrowdSubsystem& Crowd, bool Muted, float DeltaTime) {
+		// 종소리 사이의 최소 간격(초). 한꺼번에 들어와도 이 간격으로 한 번씩만 울린다
+		constexpr float EscapePingInterval{0.08f};
+		constexpr float EscapePingVolume{0.35f};
+		// 0명일 때부터 전원 탈출까지 올라갈 5음 음계의 칸 수. 10이면 두 옥타브(반음 24개)
+		constexpr Uint32 PentatonicSteps{10};
+		// 5음 음계(도 레 미 솔 라)의 반음 위치
+		constexpr float Pentatonic[]{0.0f, 2.0f, 4.0f, 7.0f, 9.0f};
+
+		mEscapePingCooldown = std::max(0.0f, mEscapePingCooldown - std::max(0.0f, DeltaTime));
+
+		const Uint32 Arrived{Crowd.GetArrivedCount()};
+		const bool NewArrival{Arrived > mLastArrivedCount};
+
+		// 처음 Tick에는 지금 값만 받아 두고(mCrowdSoundsSynced), 쿨다운 중이면 다음 기회에 최신 인원으로 낸다
+		if (!NewArrival || mEscapePingCooldown > 0.0f) {
+			mLastArrivedCount = std::min(mLastArrivedCount, Arrived);
+			return;
+		}
+
+		mLastArrivedCount = Arrived;
+
+		if (!mCrowdSoundsSynced || Muted) {
+			return;
+		}
+
+		// 이번 스테이지 전체 인원: 남은 사람 + 아직 안 나온 사람 + 탈출·추락·용암으로 사라진 사람
+		const Uint32 Total{Crowd.GetAgentCount() + Crowd.GetPendingSpawnCount() + Arrived + Crowd.GetFellCount() + Crowd.GetBurnedCount()};
+		const float Ratio{Total > 0 ? std::min(1.0f, static_cast<float>(Arrived) / static_cast<float>(Total)) : 0.0f};
+		const Uint32 Step{std::min(PentatonicSteps, static_cast<Uint32>(Ratio * static_cast<float>(PentatonicSteps)))};
+		const float Semitones{12.0f * static_cast<float>(Step / 5) + Pentatonic[Step % 5]};
+		const float Pitch{std::pow(2.0f, Semitones / 12.0f)};
+
+		const Engine::UWorld* World{GetWorld()};
+		const Engine::UGameInstance* GameInstance{World != nullptr ? World->GetGameInstance() : nullptr};
+
+		if (Engine::UAudioSubsystem* Audio{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UAudioSubsystem>() : nullptr}) {
+			Audio->PlaySound2D(Engine::Week15Sound::CrowdEscapePing, EscapePingVolume, Pitch);
+		}
+
+		mEscapePingCooldown = EscapePingInterval;
+	}
+
 	void AGameplayHUD::UpdateCrowdWalkSound(float DeltaTime) {
 		// 발소리가 들리는 거리(m), 최대 볼륨이 되는 발소리 크기(UCrowdSubsystem::MeasureWalkingLoudness), 최대 볼륨
 		constexpr float HearRadius{30.0f};
@@ -770,7 +872,7 @@ namespace Engine {
 		const Engine::APlayerController* Controller{World->GetFirstPlayerController()};
 		const Engine::APawn* Pawn{Controller != nullptr ? Controller->GetPawn() : nullptr};
 
-		if (Crowd != nullptr && Pawn != nullptr && World->GetPlayState() == Engine::EWorldPlayState::Playing) {
+		if (Crowd != nullptr && Pawn != nullptr && World->GetPlayState() == Engine::EWorldPlayState::Playing && !IsStageOver()) {
 			const float Loudness{Crowd->MeasureWalkingLoudness(Pawn->GetActorLocation(), HearRadius)};
 			Target = MaxVolume * std::min(1.0f, Loudness / FullLoudness);
 		}
@@ -783,6 +885,109 @@ namespace Engine {
 		}
 
 		Audio->SetLoopVolume(mCrowdWalkLoop, mCrowdWalkVolume);
+	}
+
+	void AGameplayHUD::UpdateAmbientSounds(float DeltaTime) {
+		// 용암: 플레이어가 표면 위 LavaNear(m) 안이면 가장 크고, LavaFar(m)부터는 가장 작게 깔린다
+		constexpr float LavaNear{1.5f};
+		constexpr float LavaFar{20.0f};
+		constexpr float LavaMinVolume{0.08f};
+		constexpr float LavaMaxVolume{0.45f};
+		// 컨베이어: 움직이는 판 위면 가장 크고, ConveyorHearDistance(m) 밖에서는 들리지 않는다
+		constexpr float ConveyorHearDistance{12.0f};
+		constexpr float ConveyorMaxVolume{0.35f};
+		// 스테이지 음악 볼륨
+		constexpr float MusicVolume{0.3f};
+		// 목표 볼륨을 따라가는 빠르기(1/초)
+		constexpr float AmbientFollowRate{3.0f};
+		constexpr float MusicFollowRate{1.5f};
+
+		const Engine::UWorld* World{GetWorld()};
+		const Engine::UGameInstance* GameInstance{World != nullptr ? World->GetGameInstance() : nullptr};
+		Engine::UAudioSubsystem* Audio{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UAudioSubsystem>() : nullptr};
+
+		if (Audio == nullptr) {
+			return;
+		}
+
+		// 레벨의 액터가 모두 준비된 첫 Tick에 한 번만 찾는다
+		if (!mAmbientSearched) {
+			mAmbientSearched = true;
+
+			if (Engine::ALava* Lava{FindFirstActor<Engine::ALava>(*World)}) {
+				mAmbientLava = CoreUObject::MakeObjectRef(Lava);
+			}
+
+			for (const Engine::ULevel* Level : World->GetActiveLevels()) {
+				if (Level == nullptr) {
+					continue;
+				}
+
+				for (const auto& Actor : Level->GetActors()) {
+					Engine::AEscapeConveyor* Conveyor{CoreUObject::Cast<Engine::AEscapeConveyor>(Actor.get())};
+
+					if (Conveyor != nullptr && !Conveyor->IsPendingDestroy()) {
+						mAmbientConveyors.push_back(CoreUObject::MakeObjectRef(Conveyor));
+					}
+				}
+			}
+		}
+
+		float LavaTarget{};
+		float ConveyorTarget{};
+		const Engine::APlayerController* Controller{World->GetFirstPlayerController()};
+		const Engine::APawn* Pawn{Controller != nullptr ? Controller->GetPawn() : nullptr};
+
+		if (Pawn != nullptr && World->GetPlayState() == Engine::EWorldPlayState::Playing && !IsStageOver()) {
+			const FVector Location{Pawn->GetActorLocation()};
+
+			if (const Engine::ALava* Lava{mAmbientLava.Get()}) {
+				const float Height{Location.z - Engine::ALava::GetFootOffset(Pawn) - Lava->GetSurfaceZ()};
+				const float Closeness{std::clamp(1.0f - (Height - LavaNear) / (LavaFar - LavaNear), 0.0f, 1.0f)};
+				LavaTarget = LavaMinVolume + (LavaMaxVolume - LavaMinVolume) * Closeness;
+			}
+
+			for (const auto& ConveyorRef : mAmbientConveyors) {
+				const Engine::AEscapeConveyor* Conveyor{ConveyorRef.Get()};
+
+				// 꺼져 있거나 속도가 0인 판은 소리를 내지 않는다
+				if (Conveyor == nullptr || Conveyor->GetFlowVelocity().LengthSquared() <= 0.0f) {
+					continue;
+				}
+
+				const float Distance{GetDistanceToConveyor(*Conveyor, Location)};
+				ConveyorTarget = std::max(ConveyorTarget, ConveyorMaxVolume * std::clamp(1.0f - Distance / ConveyorHearDistance, 0.0f, 1.0f));
+			}
+		}
+
+		FollowLoopVolume(*Audio, Engine::Week15Sound::LavaAmbientLoop, mLavaLoop, mLavaVolume, LavaTarget, AmbientFollowRate, DeltaTime);
+		FollowLoopVolume(*Audio, Engine::Week15Sound::ConveyorLoop, mConveyorLoop, mConveyorVolume, ConveyorTarget, AmbientFollowRate, DeltaTime);
+
+		// 클리어 연출이 시작되면 음악을 빠르게 줄여 멈춘다. 다음 스테이지 HUD가 처음부터 다시 튼다
+		const Engine::UStageClearSubsystem* StageClear{GetStageClear()};
+
+		if (StageClear != nullptr && StageClear->IsStageClearActive()) {
+			constexpr float MusicStopRate{4.0f};
+			mMusicVolume = std::max(0.0f, mMusicVolume - std::max(0.0f, DeltaTime) * MusicStopRate * MusicVolume);
+
+			if (mMusicVolume <= 0.0f) {
+				Audio->StopMusic();
+			} else {
+				Audio->SetMusicVolume(mMusicVolume);
+			}
+
+			return;
+		}
+
+		// 컷씬(시작 연출, 천국) 중에는 연출 소리가 잘 들리게 음악을 줄여 끈다
+		const float MusicTarget{mCutsceneMode ? 0.0f : MusicVolume};
+
+		if (mMusicVolume < 0.0f) {
+			mMusicVolume = MusicTarget;
+		}
+
+		mMusicVolume += (MusicTarget - mMusicVolume) * std::min(1.0f, std::max(0.0f, DeltaTime) * MusicFollowRate);
+		Audio->PlayMusic(Engine::Week15Sound::GameplayMusic, mMusicVolume);
 	}
 
 	void AGameplayHUD::UpdateLevelSelectPrompt() {
@@ -856,6 +1061,14 @@ namespace Engine {
 		const Engine::UWorld* World{GetWorld()};
 
 		return World != nullptr ? World->GetSubsystem<Engine::UStageClearSubsystem>() : nullptr;
+	}
+
+	bool AGameplayHUD::IsStageOver() const {
+		const Engine::UWorld* World{GetWorld()};
+		const Engine::UStageClearSubsystem* StageClear{GetStageClear()};
+		const Engine::UStageFailSubsystem* StageFail{World != nullptr ? World->GetSubsystem<Engine::UStageFailSubsystem>() : nullptr};
+
+		return (StageClear != nullptr && StageClear->IsStageClearActive()) || (StageFail != nullptr && StageFail->IsStageFailed());
 	}
 
 	void AGameplayHUD::HandlePauseInput() {

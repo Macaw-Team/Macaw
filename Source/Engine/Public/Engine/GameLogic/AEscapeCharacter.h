@@ -94,6 +94,8 @@ namespace Engine {
 		void ApplyPupAssets();
 		// 이동 상태(서기·달리기·점프·2단 점프·낙하·착지·화살표 배치)에 맞는 강아지 시퀀스를 고름
 		void UpdatePupAnimation(float DeltaTime);
+		// 점프·공중 점프·착지 순간과, 땅에서 걸은 거리마다 발소리를 낸다
+		void UpdateMovementSounds(float DeltaTime);
 
 		// SK_Pup.fbx 에 든 강아지 클립. 값은 경로 표의 순서
 		enum class EPupClip : Uint8 { Idle, Run, Jump, DoubleJump, Fall, Land, Point };
@@ -147,6 +149,11 @@ namespace Engine {
 		// 지난 틱의 공중 여부와 수직 속도. 이륙·착지·2단 점프 순간을 알아내는 데 씀
 		bool mPupWasInAir{false};
 		float mPupLastVerticalSpeed{0.0f};
+
+		// 움직임 소리 상태(런타임 전용). 지난 틱의 공중 여부와 수직 속도, 다음 발소리까지 남은 거리(m)
+		bool mSoundWasInAir{false};
+		float mSoundLastVerticalSpeed{0.0f};
+		float mFootstepDistanceLeft{0.0f};
 
 		// 용암에 타 죽는 중(런타임 전용). 켜지면 입력·이동·애니메이션 고르기를 멈춤
 		bool mLavaDying{false};
