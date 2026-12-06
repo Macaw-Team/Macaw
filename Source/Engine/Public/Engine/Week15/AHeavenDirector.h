@@ -97,23 +97,28 @@ namespace Engine {
 		UPROPERTY(Edit, Serialize, Category = "Heaven")
 		float mFlightFollowSpeed{1.0f};
 
-		// 날아오르는 사람의 흰빛 세기(0..1). 크면 사람 대신 빛 덩어리로 보인다
+		// 날아오르는 사람의 흰빛 세기(0..1). 크면 사람 대신 빛 덩어리로 보인다. 자리에 가까워지면 꺼진다
 		UPROPERTY(Edit, Serialize, Category = "Heaven")
-		float mFlyerGlow{0.15f};
+		float mFlyerGlow{0.3f};
+
+		// 출구 승천처럼 빛 꼬리를 동시에 다는 날아오르는 사람 수(아직 자리에 박히지 않은 사람만). 0이면 꼬리 없음
+		UPROPERTY(Edit, Serialize, Category = "Heaven")
+		Uint32 mFlyerTrailMax{400};
 
 		// 자리까지 이 거리(m) 안에 들어오기 전까지는 원래 크기로 똑바로 서서(Idle) 올라온다. 0이면 들어오자마자 작은 로고 자세
 		UPROPERTY(Edit, Serialize, Category = "Heaven")
 		float mFlyerArriveDistance{8.0f};
 
-		// 사람들이 올라오는 길에 하늘에서 내려오는 빛줄기: 반지름(m), 한 번에 뿌리는 빛 안개·금빛 알갱이 수. 안개 0이면 끔
+		// 사람들이 올라오는 길에 하늘에서 내려오는 빛줄기: 반지름(m), 한 번에 뿌리는 빛 안개·금빛 알갱이 수. 안개 0이면 끔.
+		// 반지름은 사람들이 나타나는 원(Flyer Radius)을 덮도록 둔다
 		UPROPERTY(Edit, Serialize, Category = "Heaven")
-		float mLightColumnRadius{20.0f};
+		float mLightColumnRadius{40.0f};
 
 		UPROPERTY(Edit, Serialize, Category = "Heaven")
-		Uint32 mLightColumnHaze{10};
+		Uint32 mLightColumnHaze{16};
 
 		UPROPERTY(Edit, Serialize, Category = "Heaven")
-		Uint32 mLightColumnMotes{30};
+		Uint32 mLightColumnMotes{60};
 
 		// 사람들이 나타나는 곳: 로고 앞쪽(Flyer Forward m) 아래(Flyer Depth m)의 반경 Flyer Radius m 원
 		UPROPERTY(Edit, Serialize, Category = "Heaven")

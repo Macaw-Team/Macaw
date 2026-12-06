@@ -643,7 +643,8 @@ namespace Engine {
 			Settings.mOrbitArriveBlendDistance = mFlyerArriveDistance;
 			Settings.mAscendColumnHaze = mLightColumnHaze;
 			Settings.mAscendColumnMotes = mLightColumnMotes;
-			Settings.mOrbitFlightTrail = true;
+			Settings.mOrbitFlightTrail = mFlyerTrailMax > 0;
+			Settings.mAscendTrailMax = mFlyerTrailMax;
 			Settings.mOrbitMaxMembers = std::max(Settings.mOrbitMaxMembers, Rescued);
 			Settings.mShowcaseEnabled = true;
 
