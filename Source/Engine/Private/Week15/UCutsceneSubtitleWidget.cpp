@@ -1,6 +1,5 @@
 #include "Engine/Week15/UCutsceneSubtitleWidget.h"
 
-#include "Core/Knob.h"
 #include "CoreUObject/Reflection/NewObject.h"
 #include "Engine/UI/UCanvasPanel.h"
 #include "Engine/UI/UImage.h"
@@ -67,19 +66,10 @@ namespace Engine {
 			Widget.SetOffsets(0.0f, OffsetY, Width, Height);
 		}
 
-		// KNOB: 자막 상자 아래쪽과 화면 아래 끝 사이 간격(논리 px). 확정되면 상수로 굳힌다
-		float BottomMargin() {
-			static Core::TKnob<float> Knob{"Subtitle.BottomMargin", 110.0f, 0.0f, 400.0f};
-
-			return Knob.Get();
-		}
-
-		// KNOB: 글자가 나타나는 속도(초당 글자 수). 확정되면 상수로 굳힌다
-		float CharsPerSecond() {
-			static Core::TKnob<float> Knob{"Subtitle.CharsPerSecond", 14.0f, 1.0f, 60.0f};
-
-			return Knob.Get();
-		}
+		// 자막 상자 아래쪽과 화면 아래 끝 사이 간격(논리 px)
+		constexpr float BottomMargin{110.0f};
+		// 글자가 나타나는 속도(초당 글자 수)
+		constexpr float CharsPerSecond{14.0f};
 
 		Engine::UImage* AddImage(Engine::UCanvasPanel& Canvas, const char* Name) {
 			std::unique_ptr<Engine::UImage> Image{CoreUObject::NewObject<Engine::UImage>()};
@@ -173,7 +163,7 @@ namespace Engine {
 		std::unique_ptr<Engine::UCanvasPanel> Group{CoreUObject::NewObject<Engine::UCanvasPanel>()};
 		Group->SetName("CutsceneSubtitleGroup");
 		Group->SetVisibility(Engine::ESlateVisibility::HitTestInvisible);
-		PlaceBottomCenter(*Group, -BottomMargin(), BubbleWidth, GroupHeight);
+		PlaceBottomCenter(*Group, -BottomMargin, BubbleWidth, GroupHeight);
 		mGroup = Group.get();
 		mRootCanvas->AddChild(std::move(Group));
 
@@ -225,7 +215,7 @@ namespace Engine {
 
 		// 글자는 등장 연출이 끝날 즈음부터 한 글자씩 나타난다
 		const float TypingElapsed{std::max(mShowElapsed - FadeInSeconds * 0.5f, 0.0f)};
-		const Uint32 Chars{static_cast<Uint32>(TypingElapsed * CharsPerSecond())};
+		const Uint32 Chars{static_cast<Uint32>(TypingElapsed * CharsPerSecond)};
 		mText->SetText(mSpeech ? mFullText.substr(0, ByteLengthOfChars(mFullText, Chars)) : mFullText);
 
 		for (Engine::UImage* Tail : mTails) {
@@ -233,7 +223,7 @@ namespace Engine {
 		}
 
 		const float GroupHeight{BubbleHeight + TailSmallGap + TailSmallSize};
-		mGroup->SetOffsets(0.0f, -BottomMargin() + SlideDistance * (1.0f - ShowAlpha), BubbleWidth, GroupHeight);
+		mGroup->SetOffsets(0.0f, -BottomMargin + SlideDistance * (1.0f - ShowAlpha), BubbleWidth, GroupHeight);
 		mGroup->SetRenderOpacity(ShowAlpha * (1.0f - HideAlpha));
 	}
 }

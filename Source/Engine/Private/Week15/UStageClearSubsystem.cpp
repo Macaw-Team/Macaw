@@ -83,6 +83,21 @@ namespace Engine {
 		constexpr Int32 StageSelectZOrder{1000};
 		// 클리어 배너는 다른 HUD 위젯보다 위, 스테이지 선택 오버레이보다 아래에 둔다
 		constexpr Int32 BannerZOrder{900};
+		// 수동 조작으로 더할 수 있는 높이각 범위(도)와, 최종 높이각의 한계(도)
+		constexpr float ManualElevationLimitDegrees{50.0f};
+		constexpr float MinimumElevationDegrees{-10.0f};
+		constexpr float MaximumElevationDegrees{85.0f};
+
+		// 우클릭 드래그 한 픽셀당 돌아가는 각도(도). 공전과 자유카메라 시선이 같이 쓴다
+		constexpr float ManualDegreesPerPixel{0.25f};
+		// 마지막 조작 뒤 자동 공전이 다시 시작하기까지의 시간(초)
+		constexpr float ManualResumeSeconds{1.0f};
+		// 자유카메라 이동 속도(초당 월드 단위). Shift를 누르면 FreeFastMultiplier배
+		constexpr float FreeSpeed{30.0f};
+		// 자유카메라 Shift 가속 배율, 휠 한 칸 이동 거리가 이동 속도의 몇 초 분량인지, 시선 피치 한계(도)
+		constexpr float FreeFastMultiplier{3.0f};
+		constexpr float FreeWheelSeconds{0.25f};
+		constexpr float FreePitchLimitDegrees{89.0f};
 	}
 
 	UStageClearSubsystem::UStageClearSubsystem() = default;
@@ -201,6 +216,22 @@ namespace Engine {
 			case EPhase::SelectingStage: {
 				// 오버레이 뒤에서도 공전을 계속해 흐린 배경이 천천히 움직이게 한다
 				// 인간 구·로고가 있으면 그것을 본다: 구는 군중 설정의 속도로 둘레를 돌고, 로고는 정면에 멈춰 있다
+				// 우클릭 드래그로 수동 조작한다. 스테이지 선택 오버레이가 입력을 쓰는 동안에는 받지 않는다
+				if (mPhase == EPhase::SelectingStage) {
+					mManualIdleSeconds += Step;
+				} else if (mFreeCamera) {
+					UpdateFreeCamera(Step);
+				} else if (WasFreeMoveKeyDown()) {
+					// WASD/QE를 누르면 지금 시점에서 자유카메라로 넘어간다
+					EnterFreeCamera();
+					UpdateFreeCamera(Step);
+				} else {
+					UpdateManualOrbit(Step);
+				}
+
+				// 수동 조작 중이거나 막 끝났을 때는 자동 공전을 멈춘다(재개하면 지금 시점에서 이어서 돈다). 자유카메라는 공전하지 않는다
+				const bool AutoOrbit{!mFreeCamera && mManualIdleSeconds >= ManualResumeSeconds};
+
 				{
 					FVector CrowdCenter{};
 					float CrowdWidth{};
@@ -209,18 +240,25 @@ namespace Engine {
 					const Engine::FCrowdSettings* CrowdSettings{};
 
 					if (GetCrowdFocus(CrowdCenter, CrowdWidth, CrowdHeight, CrowdLogo, CrowdSettings)) {
-						mOrbitYawDegrees = CrowdLogo ? CrowdSettings->mLogoYawDegrees : std::fmod(mOrbitYawDegrees + CrowdSettings->mShowcaseSpinDegrees * Step, 360.0f);
-					} else {
+						if (CrowdLogo) {
+							mOrbitYawDegrees = CrowdSettings->mLogoYawDegrees;
+						} else if (AutoOrbit) {
+							mOrbitYawDegrees = std::fmod(mOrbitYawDegrees + CrowdSettings->mShowcaseSpinDegrees * Step, 360.0f);
+						}
+					} else if (AutoOrbit) {
 						mOrbitYawDegrees = std::fmod(mOrbitYawDegrees + OrbitDegreesPerSecond * Step, 360.0f);
 					}
 
 					// 모든 맵에서 휠로 줌인·줌아웃한다. 스테이지 선택 오버레이가 떠 있을 때는 휠을 오버레이에 양보한다
-					if (mPhase != EPhase::SelectingStage) {
+					// 자유카메라에서는 휠이 앞뒤 이동이다
+					if (mPhase != EPhase::SelectingStage && !mFreeCamera) {
 						UpdateCrowdZoom(Step);
 					}
 				}
 
-				UpdateOrbitCamera();
+				if (!mFreeCamera) {
+					UpdateOrbitCamera();
+				}
 
 				if (mPhase == EPhase::Blending) {
 					const Engine::UWorld* World{GetWorld()};
@@ -629,8 +667,20 @@ namespace Engine {
 		const float HalfFieldOfView{std::clamp(FieldOfViewDegrees, 1.0f, 179.0f) * 0.5f * RadiansPerDegree};
 		mFitDistance = std::max(Radius, MinimumRadius) / std::sin(HalfFieldOfView);
 		mFieldOfViewDegrees = FieldOfViewDegrees;
-		mCrowdZoom = 1.0f;
-		mCrowdZoomTarget = 1.0f;
+		// 클리어 연출은 가장 멀리 물러난 시점에서 시작한다(휠로 다가갈 수 있다). 최대 배율은 UpdateCrowdZoom과 같은 설정을 쓴다
+		float StartZoom{3.0f};
+
+		if (const Engine::UCrowdSubsystem* Crowd{World->GetSubsystem<Engine::UCrowdSubsystem>()}) {
+			const Engine::FCrowdSettings& Settings{Crowd->GetSettings()};
+			StartZoom = std::max(Settings.mShowcaseMinZoom, Settings.mShowcaseMaxZoom);
+		}
+
+		mCrowdZoom = StartZoom;
+		mCrowdZoomTarget = StartZoom;
+		mManualYawDegrees = 0.0f;
+		mManualElevationDegrees = 0.0f;
+		mManualIdleSeconds = 1.0e9f;
+		mFreeCamera = false;
 
 		// 플레이어가 보던 방향의 뒤쪽에서 공전을 시작해 블렌드가 자연스럽게 이어지게 한다
 		const FRotator ViewRotation{CameraManager->GetCameraRotation()};
@@ -821,9 +871,10 @@ namespace Engine {
 		const float TanHorizontal{TanVertical * 16.0f / 9.0f};
 		const float Fit{std::max(Height * 0.5f / TanVertical, Width * 0.5f / TanHorizontal) * 1.15f};
 		const float Distance{Fit * mCrowdZoom};
-		const float Pitch{Settings->mShowcasePitchDegrees};
+		const float Pitch{std::clamp(Settings->mShowcasePitchDegrees + mManualElevationDegrees, MinimumElevationDegrees, MaximumElevationDegrees)};
+		const float YawDegrees{mOrbitYawDegrees + mManualYawDegrees};
 		const float Elevation{Pitch * RadiansPerDegree};
-		const float Yaw{mOrbitYawDegrees * RadiansPerDegree};
+		const float Yaw{YawDegrees * RadiansPerDegree};
 
 		FTransform Transform{};
 		Transform.mLocation = {
@@ -831,7 +882,7 @@ namespace Engine {
 			Center.y + Distance * std::cos(Elevation) * std::sin(Yaw),
 			Center.z + Distance * std::sin(Elevation)
 		};
-		Transform.mRotation = FRotator{-Pitch, mOrbitYawDegrees + 180.0f, 0.0f}.Quaternion();
+		Transform.mRotation = FRotator{-Pitch, YawDegrees + 180.0f, 0.0f}.Quaternion();
 		Camera->SetActorTransform(Transform);
 
 		return true;
@@ -853,7 +904,7 @@ namespace Engine {
 			FVector Location{};
 			FRotator Rotation{};
 
-			if (Area->GetCameraPose(mOrbitYawDegrees, Location, Rotation)) {
+			if (Area->GetCameraPose(mOrbitYawDegrees + mManualYawDegrees, Location, Rotation)) {
 				// 휠 줌: 카메라가 바라보는 점(영역 가운데, 내려다보는 각으로 구한 높이)에서 카메라까지의 거리를 줌 비율만큼 늘이고 줄인다
 				if (const Engine::UBoxComponent* Box{Area->GetAreaBox()}) {
 					const FVector BoxCenter{Box->GetTransform().mLocation};
@@ -864,6 +915,26 @@ namespace Engine {
 						LookAt.y + (Location.y - LookAt.y) * mCrowdZoom,
 						LookAt.z + (Location.z - LookAt.z) * mCrowdZoom
 					};
+
+					// 수동 높이각: 바라보는 점을 중심으로 카메라를 위아래로 돌린다
+					const float OffsetX{Location.x - LookAt.x};
+					const float OffsetY{Location.y - LookAt.y};
+					const float OffsetZ{Location.z - LookAt.z};
+					const float Reach{std::sqrt(OffsetX * OffsetX + OffsetY * OffsetY)};
+
+					if (mManualElevationDegrees != 0.0f && Reach > 1.0e-3f) {
+						const float Length{std::sqrt(Reach * Reach + OffsetZ * OffsetZ)};
+						const float NewElevationDegrees{std::clamp(std::atan2(OffsetZ, Reach) / RadiansPerDegree + mManualElevationDegrees, MinimumElevationDegrees, MaximumElevationDegrees)};
+						const float NewElevation{NewElevationDegrees * RadiansPerDegree};
+						const float NewReach{Length * std::cos(NewElevation)};
+
+						Location = {
+							LookAt.x + OffsetX / Reach * NewReach,
+							LookAt.y + OffsetY / Reach * NewReach,
+							LookAt.z + Length * std::sin(NewElevation)
+						};
+						Rotation.pitch = -NewElevationDegrees;
+					}
 				}
 
 				FTransform AreaPose{};
@@ -876,8 +947,10 @@ namespace Engine {
 		}
 
 		const float Distance{mFitDistance * DistanceScale * mCrowdZoom};
-		const float Elevation{ElevationDegrees * RadiansPerDegree};
-		const float Yaw{mOrbitYawDegrees * RadiansPerDegree};
+		const float ElevationAngle{std::clamp(ElevationDegrees + mManualElevationDegrees, MinimumElevationDegrees, MaximumElevationDegrees)};
+		const float YawDegrees{mOrbitYawDegrees + mManualYawDegrees};
+		const float Elevation{ElevationAngle * RadiansPerDegree};
+		const float Yaw{YawDegrees * RadiansPerDegree};
 
 		// 중심에서 공전 방위각 방향으로 물러나 Elevation만큼 올라간 위치
 		const FVector Offset{
@@ -889,8 +962,161 @@ namespace Engine {
 		FTransform Transform{};
 		Transform.mLocation = {mOrbitCenter.x + Offset.x, mOrbitCenter.y + Offset.y, mOrbitCenter.z + Offset.z};
 		// 전방이 +X인 회전에서 중심을 향하도록 방위는 반대쪽, 피치는 아래로 둔다
-		Transform.mRotation = FRotator{-ElevationDegrees, mOrbitYawDegrees + 180.0f, 0.0f}.Quaternion();
+		Transform.mRotation = FRotator{-ElevationAngle, YawDegrees + 180.0f, 0.0f}.Quaternion();
 
+		Camera->SetActorTransform(Transform);
+	}
+
+	void UStageClearSubsystem::UpdateManualOrbit(float DeltaTime) {
+		const Engine::UWorld* World{GetWorld()};
+		const Core::FInput* Input{World != nullptr ? World->GetFrameInput() : nullptr};
+
+		if (Input == nullptr) {
+			mManualIdleSeconds += DeltaTime;
+			return;
+		}
+
+		// 클리어 중에는 조작을 UI 전용으로 막으므로 게임 경로가 막힐 수 있다. 그때는 원본(애플리케이션) 경로를 쓴다
+		const bool Dragging{Input->IsDown(Core::EKey::MouseRight, Core::EInputRoute::Game) || Input->IsDown(Core::EKey::MouseRight, Core::EInputRoute::Application)};
+
+		if (!Dragging) {
+			mManualIdleSeconds += DeltaTime;
+			return;
+		}
+
+		// 누르고 있는 동안은 움직이지 않아도 자동 공전을 멈춘다
+		mManualIdleSeconds = 0.0f;
+
+		FVector2 Delta{Input->GetMouseDelta(Core::EInputRoute::Game)};
+
+		if (Delta.x == 0.0f && Delta.y == 0.0f) {
+			Delta = Input->GetMouseDelta(Core::EInputRoute::Application);
+		}
+
+		if (!std::isfinite(Delta.x) || !std::isfinite(Delta.y)) {
+			return;
+		}
+
+		const float PerPixel{ManualDegreesPerPixel};
+
+		// 장면을 잡아끄는 느낌: 오른쪽으로 끌면 장면이 오른쪽으로 밀리고(카메라는 반대로 돌고), 아래로 끌면 카메라가 올라간다
+		// 엔진은 +Y가 오른쪽인 왼손 좌표계라 방위각이 커지는 쪽이 카메라 기준 왼쪽이다
+		mManualYawDegrees = std::fmod(mManualYawDegrees + Delta.x * PerPixel, 360.0f);
+		mManualElevationDegrees = std::clamp(mManualElevationDegrees + Delta.y * PerPixel, -ManualElevationLimitDegrees, ManualElevationLimitDegrees);
+	}
+
+	bool UStageClearSubsystem::WasFreeMoveKeyDown() const {
+		const Engine::UWorld* World{GetWorld()};
+		const Core::FInput* Input{World != nullptr ? World->GetFrameInput() : nullptr};
+
+		if (Input == nullptr) {
+			return false;
+		}
+
+		for (const Core::EKey Key : {Core::EKey::W, Core::EKey::A, Core::EKey::S, Core::EKey::D, Core::EKey::Q, Core::EKey::E}) {
+			// 누르고 있는 키가 아니라 새로 누른 키만 센다. 골로 달려가던 WASD가 그대로 눌려 있어도 연출 시작과 함께 자유카메라로 넘어가지 않게 한다
+			if (Input->WasPressed(Key, Core::EInputRoute::Game) || Input->WasPressed(Key, Core::EInputRoute::Application)) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	void UStageClearSubsystem::EnterFreeCamera() {
+		const Engine::ACameraActor* Camera{mOrbitCamera.Get()};
+
+		if (Camera == nullptr || Camera->IsPendingDestroy()) {
+			return;
+		}
+
+		// 지금 카메라 자리·방향에서 시작해 화면이 튀지 않게 한다
+		const FTransform Pose{Camera->GetActorTransform()};
+		const FRotator Rotation{Pose.mRotation.Rotator()};
+
+		mFreeLocation = Pose.mLocation;
+		mFreeYawDegrees = Rotation.yaw;
+		mFreePitchDegrees = std::clamp(Rotation.pitch, -FreePitchLimitDegrees, FreePitchLimitDegrees);
+		mFreeCamera = true;
+	}
+
+	void UStageClearSubsystem::UpdateFreeCamera(float DeltaTime) {
+		Engine::ACameraActor* Camera{mOrbitCamera.Get()};
+		const Engine::UWorld* World{GetWorld()};
+		const Core::FInput* Input{World != nullptr ? World->GetFrameInput() : nullptr};
+
+		if (Camera == nullptr || Camera->IsPendingDestroy() || Input == nullptr) {
+			return;
+		}
+
+		// 클리어 중에는 조작을 UI 전용으로 막으므로 게임 경로가 막힐 수 있다. 그때는 원본(애플리케이션) 경로를 쓴다
+		const auto Down{[Input](Core::EKey Key) {
+			return Input->IsDown(Key, Core::EInputRoute::Game) || Input->IsDown(Key, Core::EInputRoute::Application);
+		}};
+
+		// R: 공전 카메라로 돌아간다. 곧바로 다시 공전한다
+		if (Input->WasPressed(Core::EKey::R, Core::EInputRoute::Game) || Input->WasPressed(Core::EKey::R, Core::EInputRoute::Application)) {
+			mFreeCamera = false;
+			mManualIdleSeconds = 1.0e9f;
+			return;
+		}
+
+		// 우클릭 드래그로 시선을 돌린다(FPS 방식: 오른쪽이면 오른쪽으로, 아래면 아래로)
+		if (Down(Core::EKey::MouseRight)) {
+			FVector2 Delta{Input->GetMouseDelta(Core::EInputRoute::Game)};
+
+			if (Delta.x == 0.0f && Delta.y == 0.0f) {
+				Delta = Input->GetMouseDelta(Core::EInputRoute::Application);
+			}
+
+			if (std::isfinite(Delta.x) && std::isfinite(Delta.y)) {
+				const float PerPixel{ManualDegreesPerPixel};
+				mFreeYawDegrees = std::fmod(mFreeYawDegrees + Delta.x * PerPixel, 360.0f);
+				mFreePitchDegrees = std::clamp(mFreePitchDegrees - Delta.y * PerPixel, -FreePitchLimitDegrees, FreePitchLimitDegrees);
+			}
+		}
+
+		const FRotator Look{mFreePitchDegrees, mFreeYawDegrees, 0.0f};
+		const FVector Forward{Look.Vector()};
+		const FVector Right{Look.RightVector()};
+
+		float MoveForward{};
+		float MoveRight{};
+		float MoveUp{};
+
+		if (Down(Core::EKey::W)) { MoveForward += 1.0f; }
+		if (Down(Core::EKey::S)) { MoveForward -= 1.0f; }
+		if (Down(Core::EKey::D)) { MoveRight += 1.0f; }
+		if (Down(Core::EKey::A)) { MoveRight -= 1.0f; }
+		if (Down(Core::EKey::E)) { MoveUp += 1.0f; }
+		if (Down(Core::EKey::Q)) { MoveUp -= 1.0f; }
+
+		const float Speed{FreeSpeed * (Down(Core::EKey::Shift) ? FreeFastMultiplier : 1.0f)};
+
+		// 휠: 바라보는 쪽으로 앞뒤 이동(위로 굴리면 앞으로)
+		float Wheel{Input->GetMouseWheel(Core::EInputRoute::Game)};
+
+		if (Wheel == 0.0f) {
+			Wheel = Input->GetMouseWheel(Core::EInputRoute::Application);
+		}
+
+		if (!std::isfinite(Wheel)) {
+			Wheel = 0.0f;
+		}
+
+		const float Forward_{MoveForward * Speed * DeltaTime + Wheel * Speed * FreeWheelSeconds};
+		const float Right_{MoveRight * Speed * DeltaTime};
+		const float Up_{MoveUp * Speed * DeltaTime};
+
+		mFreeLocation = {
+			mFreeLocation.x + Forward.x * Forward_ + Right.x * Right_,
+			mFreeLocation.y + Forward.y * Forward_ + Right.y * Right_,
+			mFreeLocation.z + Forward.z * Forward_ + Right.z * Right_ + Up_
+		};
+
+		FTransform Transform{};
+		Transform.mLocation = mFreeLocation;
+		Transform.mRotation = Look.Quaternion();
 		Camera->SetActorTransform(Transform);
 	}
 
