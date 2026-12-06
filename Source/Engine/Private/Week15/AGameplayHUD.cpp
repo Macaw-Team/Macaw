@@ -143,6 +143,11 @@ namespace Engine {
 
 		if (const Engine::UGameInstance* GameInstance{GetWorld() != nullptr ? GetWorld()->GetGameInstance() : nullptr}) {
 			mLoopAudio = CoreUObject::MakeObjectRef(GameInstance->GetSubsystem<Engine::UAudioSubsystem>());
+
+			// 재시작하면 이 시점의 명령으로 되돌린다(이번 스테이지에서 얻은 명령은 다시 얻어야 함)
+			if (Engine::UTutorialRecordSubsystem* Record{GameInstance->GetSubsystem<Engine::UTutorialRecordSubsystem>()}) {
+				Record->SnapshotStageEntryCommands(*GameInstance);
+			}
 		}
 
 		if (Engine::UControlsBarWidget* ControlsBar{CreateAndAddWidget<Engine::UControlsBarWidget>()}) {
@@ -628,6 +633,19 @@ namespace Engine {
 
 		if (PickupHelp == nullptr || IsScreenTransitioning() || (StageClear != nullptr && StageClear->IsStageClearActive())) {
 			return;
+		}
+
+		// 이번 실행에서 이미 도움말을 본 명령(재시작 후 다시 줍는 경우 등)은 띄우지 않는다
+		const Engine::UWorld* World{GetWorld()};
+		const Engine::UGameInstance* GameInstance{World != nullptr ? World->GetGameInstance() : nullptr};
+		Engine::UTutorialRecordSubsystem* Record{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UTutorialRecordSubsystem>() : nullptr};
+
+		if (Record != nullptr) {
+			if (Record->IsPickupHelpShown(mTrackedCommand)) {
+				return;
+			}
+
+			Record->MarkPickupHelpShown(mTrackedCommand);
 		}
 
 		PickupHelp->Open(mTrackedCommand);

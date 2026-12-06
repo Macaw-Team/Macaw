@@ -8,6 +8,7 @@
 #include "Engine/FWorldContext.h"
 #include "Engine/Subsystem/UScreenTransitionSubsystem.h"
 #include "Engine/UGameInstance.h"
+#include "Engine/Week15/UTutorialRecordSubsystem.h"
 #include "Engine/UI/UBackgroundBlur.h"
 #include "Engine/UI/UButton.h"
 #include "Engine/UI/UCanvasPanel.h"
@@ -521,6 +522,11 @@ namespace Engine {
 		if (!ScreenTransition->StartWipeTransition(Request)) {
 			MACAW_LOG(LogPauseMenu, Warning, "[PauseMenu] Could not start the restart transition to '{}'", Request.mTargetScenePath);
 			return;
+		}
+
+		// 이번 스테이지에서 얻은 명령은 잃고 입장 시점의 명령으로 다시 시작한다
+		if (const Engine::UTutorialRecordSubsystem* Record{GameInstance->GetSubsystem<Engine::UTutorialRecordSubsystem>()}) {
+			Record->RestoreStageEntryCommands(*GameInstance);
 		}
 
 		LeaveIfTransitionStarted();
