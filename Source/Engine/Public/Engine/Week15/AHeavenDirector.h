@@ -29,7 +29,7 @@ namespace Engine {
 	// 로고 아래 팀원 이름이 엔딩 크레딧이다. Esc 일시정지 메뉴로만 나간다
 	// Start On Stage Clear를 켜면 스테이지 맵 위에 띄운 천국이다: 이름이 Stage Scene Prefix로 시작하는 액터를 플레이 중 숨겨 두고,
 	// 클리어 뒤 UHeavenTransitionSubsystem이 드러내고(RevealScene) 구출 인원으로 시작한다(StartFromStage). 흰 화면과 맵 이동이 없다
-	// 그 사이 카메라가 이어지는 두 장면으로 천국까지 간다(StartStageFinale): 대각선 위에서 출구의 승천을 내려다봄 → 그대로 솟으며 하늘로 고개를 들어 천국
+	// 그 사이 카메라가 이어지는 두 장면으로 천국까지 간다(StartStageFinale): 멀리 대각선 위에서 출구의 승천을 내려다봄 → 그 자리에서 고개만 들어 하늘(천국)
 	UCLASS()
 	class AHeavenDirector final : public Engine::AActor {
 		GENERATED_BODY()
@@ -95,7 +95,7 @@ namespace Engine {
 
 		// 사람들이 자리로 날아가는 빠르기(1/초). 작을수록 오래 날아간다
 		UPROPERTY(Edit, Serialize, Category = "Heaven")
-		float mFlightFollowSpeed{2.0f};
+		float mFlightFollowSpeed{1.0f};
 
 		// 날아오르는 사람의 흰빛 세기(0..1). 크면 사람 대신 빛 덩어리로 보인다
 		UPROPERTY(Edit, Serialize, Category = "Heaven")
@@ -127,13 +127,13 @@ namespace Engine {
 
 		// 카메라 시간표(초): 구름 아래 상승 → 구름 뚫고 전경. 사람들은 처음부터 Fill Seconds 동안 고르게 나온다
 		UPROPERTY(Edit, Serialize, Category = "Heaven")
-		float mRiseSeconds{2.0f};
+		float mRiseSeconds{4.0f};
 
 		UPROPERTY(Edit, Serialize, Category = "Heaven")
-		float mRevealSeconds{1.0f};
+		float mRevealSeconds{2.0f};
 
 		UPROPERTY(Edit, Serialize, Category = "Heaven")
-		float mFillSeconds{3.0f};
+		float mFillSeconds{6.0f};
 
 		// 흰 화면이 걷히는 시간(초)
 		UPROPERTY(Edit, Serialize, Category = "Heaven")
@@ -248,10 +248,10 @@ namespace Engine {
 		// 장면 1 카메라: 출구 입구 쪽으로 떨어진 수평 거리(m), 높이(m), 바라보는 높이(목적지 위 m), 입구 정면에서 옆으로 돌린 각(도).
 		// 거리와 높이가 같으면 45도 위에서 내려다본다. 보는 동안 Goal Drift Height(m)만큼 천천히 오른다
 		UPROPERTY(Edit, Serialize, Category = "Heaven Stage")
-		float mGoalCameraDistance{24.0f};
+		float mGoalCameraDistance{48.0f};
 
 		UPROPERTY(Edit, Serialize, Category = "Heaven Stage")
-		float mGoalCameraHeight{22.0f};
+		float mGoalCameraHeight{44.0f};
 
 		UPROPERTY(Edit, Serialize, Category = "Heaven Stage")
 		float mGoalLookHeight{2.0f};
@@ -262,13 +262,13 @@ namespace Engine {
 		UPROPERTY(Edit, Serialize, Category = "Heaven Stage")
 		float mGoalCameraYawOffset{20.0f};
 
-		// 장면 2(하늘): 한 번에 이어서 위로 솟으며 내려다보던 고개를 하늘(천국) 쪽으로 드는 시간(초)과, 그동안 뒤로 물러나는 거리(m).
-		// 솟는 동안 출구 둘레의 플레이한 맵이 넓게 보이다가 하늘로 넘어간다. 시작할 때 천국이 드러난다
+		// 장면 2(하늘): 카메라 자리와 좌우 방향은 그대로 두고 고개(pitch)만 들어 하늘을 보는 시간(초)과, 다 들었을 때의 각(도, 위가 +).
+		// 시작할 때 천국이 드러나고, 다 든 뒤 천국 카메라로 이어진다
 		UPROPERTY(Edit, Serialize, Category = "Heaven Stage")
-		float mSkyTiltSeconds{5.0f};
+		float mSkyTiltSeconds{4.5f};
 
 		UPROPERTY(Edit, Serialize, Category = "Heaven Stage")
-		float mSkyPullBackDistance{25.0f};
+		float mSkyPitchDegrees{70.0f};
 
 		// 플레이어가 장면 1이 시작되고 이만큼(초) 뒤에 군중과 같은 빠르기(군중 설정 "Crowd Ascend")로 승천한다. 음수면 승천하지 않는다
 		UPROPERTY(Edit, Serialize, Category = "Heaven Stage")

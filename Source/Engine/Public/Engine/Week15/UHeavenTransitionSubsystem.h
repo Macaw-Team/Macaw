@@ -24,7 +24,7 @@ namespace Engine {
 	// 4) 출구에 도착한 누적 인원을 게임 인스턴스 세션 값(RescuedSessionKey)에 남기고, VIP 기록을 남긴 뒤 천국으로 넘어간다
 	// 이 동안 클리어 연출의 계속 진행 입력(스테이지 선택 창)은 막는다
 	// 맵 위에 천국(AHeavenDirector의 Start On Stage Clear)을 띄운 맵은 맵을 옮기지 않는다(흰 화면 없음): 클리어 배너를 잠깐 보여 준 뒤
-	// 천국 연출 액터가 대각선 위에서 목적지의 승천을 내려다보다가 솟으며 하늘로 카메라를 옮긴다(천국이 드러남). 하늘로 고개를 반쯤 들면
+	// 천국 연출 액터가 멀리 대각선 위에서 목적지의 승천을 내려다보다가 그 자리에서 고개만 들어 하늘을 본다(천국이 드러남). 하늘로 고개를 반쯤 들면
 	// 남은 게임을 배속으로 끝내고, 다 올려다보면 걷던 군중을 치우고 구출 인원으로 천국 연출을 시작한다
 	UCLASS()
 	class UHeavenTransitionSubsystem final : public Engine::UWorldSubsystem {

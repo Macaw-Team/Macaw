@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Core/Math/FVector.h"
 #include "Core/ReflectionMacros.h"
 #include "Core/Types.h"
 #include "CoreUObject/TObjectRef.h"
@@ -18,6 +19,7 @@ namespace Engine {
 	class AEscapeController;
 	class APawn;
 	class UParticleSystem;
+	class UHeightFogComponent;
 	class UParticleSystemComponent;
 	class UWaveGridComponent;
 
@@ -30,6 +32,8 @@ namespace Engine {
 	// 플레이어의 발이 표면 아래로 내려가면 부활하지 않고 타 죽어 스테이지 실패다(UStageFailSubsystem). 클리어 연출 중에는 판정하지 않는다
 	// AEscapeController의 Respawn Z는 올리지 않고 맵 밖 낙하용 원래 값을 둔다(실패 연출 중에는 부활을 끈다)
 	// 군중은 발이 표면 아래로 내려가면 용암에 빠져 사라진다(UCrowdSubsystem::SetKillHeight)
+	// 용암이 플레이어 발에 가까워질수록 맵의 높이 안개를 붉고 짙게 바꾼다("Lava Fog"). 맵에 안개가 없으면 표면에 붉은 아지랑이 안개를 직접 만든다
+	// 다른 연출(붕괴 연출 등)이 안개를 바꾸면 그 값을 새 기준으로 삼아 그 위에 붉은 기운만 더하고, 천국 연출이 시작되면 안개에서 손을 뗀다
 	UCLASS()
 	class ALava final : public Engine::AActor {
 		GENERATED_BODY()
@@ -76,6 +80,14 @@ namespace Engine {
 		void UpdatePlayerRespawnZ();
 		// 군중에 용암 표면 높이를 넘긴다. 발이 표면 아래로 내려간 사람은 용암에 빠져 사라진다
 		void UpdateCrowdKillHeight();
+		// 용암과 플레이어의 높이 차로 열기(0~1)를 구해 안개 색·밀도에 섞는다
+		void UpdateFog(float DeltaTime);
+		// 맵의 높이 안개를 찾는다. 없으면 이 액터에 붉은 아지랑이 안개를 만든다
+		Engine::UHeightFogComponent* FindOrCreateFog();
+		// 지금 목표 열기(0~1). 용암이 플레이어 발에 가까울수록, 그리고 용암이 많이 올라올수록 크다
+		float ComputeFogHeat() const;
+		// 플레이가 끝날 때 맵 안개를 이 액터가 바꾸기 전 값으로 되돌린다
+		void RestoreFog();
 
 	private:
 		// 제한 시간 동안 올라갈 높이(m)
@@ -102,6 +114,63 @@ namespace Engine {
 		std::unique_ptr<Engine::UParticleSystem> mEmberSystem{};
 		// 불똥 시스템을 만들 때 쓴 표면 크기. 달라지면 다시 만든다
 		Core::TStaticArray<float, 2> mEmberBuildKey{};
+
+		// 용암이 가까워질 때 안개를 붉게 바꾸는지
+		UPROPERTY(Edit, Serialize, Category = "Lava Fog")
+		bool mFogEnabled{true};
+
+		// 용암 표면과 플레이어 발의 높이 차가 이보다 작아지면 붉어지기 시작한다(m)
+		UPROPERTY(Edit, Serialize, Category = "Lava Fog")
+		float mFogFarDistance{18.0f};
+
+		// 높이 차가 이 안으로 들어오면 가장 붉고 짙다(m)
+		UPROPERTY(Edit, Serialize, Category = "Lava Fog")
+		float mFogNearDistance{2.0f};
+
+		// 멀리 있어도 용암이 다 올라오면 이만큼은 붉어진다(0~1, 올라온 정도에 비례)
+		UPROPERTY(Edit, Serialize, Category = "Lava Fog")
+		float mFogRiseHeat{0.15f};
+
+		// 가장 뜨거울 때 맵 안개 밀도에 곱하는 배율
+		UPROPERTY(Edit, Serialize, Category = "Lava Fog")
+		float mFogDensityScale{1.6f};
+
+		// 가장 뜨거울 때 밀도에 더하는 값. 맵에 안개가 없어 직접 만든 안개는 이 값만 쓴다
+		UPROPERTY(Edit, Serialize, Category = "Lava Fog")
+		float mFogAddDensity{0.004f};
+
+		// 가장 뜨거울 때 안개 불투명도 상한(맵 값이 더 크면 맵 값을 둔다)
+		UPROPERTY(Edit, Serialize, Category = "Lava Fog")
+		float mFogMaxOpacity{0.8f};
+
+		// 가장 뜨거울 때 안개 색(0~1). 맵의 어두운 붉은색에서 달아오른 주황빛 빨강으로 간다
+		UPROPERTY(Edit, Serialize, Category = "Lava Fog")
+		FVector mFogHotColor{0.9f, 0.2f, 0.06f};
+
+		// 열기가 목표를 따라가는 시간(초). 점프·부활로 높이가 갑자기 바뀌어도 안개가 튀지 않는다
+		UPROPERTY(Edit, Serialize, Category = "Lava Fog")
+		float mFogBlendSeconds{1.2f};
+
+		// 맵에 안개가 없을 때 직접 만든 안개의 높이 감쇠. 클수록 용암 표면에 낮게 깔린다
+		UPROPERTY(Edit, Serialize, Category = "Lava Fog")
+		float mFogOwnHeightFalloff{0.08f};
+
+		// 바꾸는 안개(맵 안개 또는 직접 만든 안개)
+		CoreUObject::TObjectRef<Engine::UHeightFogComponent> mFog{};
+		bool mFogSearched{};
+		// 직접 만든 안개면 true. 표면 높이를 따라 옮긴다
+		bool mFogOwned{};
+		// 부드럽게 따라가는 지금 열기(0~1)
+		float mFogHeat{};
+		// 붉은 기운을 더하기 전의 기준 값. 다른 연출이 안개를 바꾸면 그 값으로 갱신한다
+		float mFogBaseDensity{};
+		float mFogBaseOpacity{};
+		FVector mFogBaseColor{};
+		// 이 액터가 마지막으로 넣은 값. 지금 값과 다르면 다른 누군가 바꾼 것이다
+		bool mFogWritten{};
+		float mFogWrittenDensity{};
+		float mFogWrittenOpacity{};
+		FVector mFogWrittenColor{};
 	};
 
 }

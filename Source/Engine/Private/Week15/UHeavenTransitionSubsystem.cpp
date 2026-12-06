@@ -158,7 +158,7 @@ namespace Engine {
 					mPhaseSeconds = 0.0f;
 					mLookTime = 0.0f;
 
-					// 맵 위 천국: 목적지를 내려다보다 하늘로 솟는 연출. 카메라를 못 세우면 바로 천국을 드러내고 남은 게임을 끝낸다
+					// 맵 위 천국: 목적지를 내려다보다 고개를 들어 하늘을 보는 연출. 카메라를 못 세우면 바로 천국을 드러내고 남은 게임을 끝낸다
 					if (Engine::AHeavenDirector* Heaven{mStageHeaven.Get()}) {
 						if (Heaven->StartStageFinale()) {
 							mPhase = EPhase::Ascending;

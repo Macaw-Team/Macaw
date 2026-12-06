@@ -566,12 +566,7 @@ namespace Engine {
 		const FVector GoalPosition{mGoal.x + mFinaleIn.x * mGoalCameraDistance, mGoal.y + mFinaleIn.y * mGoalCameraDistance, mGoal.z + mGoalCameraHeight + mGoalDriftHeight * Watch};
 		const FVector GoalLook{mGoal.x, mGoal.y, mGoal.z + mGoalLookHeight};
 
-		// 장면 2: 한 번에 이어서 뒤로 물러나며 구름 아래(천국 카메라 시작 높이)까지 솟고, 내려다보던 고개를 천국 쪽으로 든다
-		const FVector Anchor{GetActorTransform().mLocation};
-		const FVector SkyPosition{GoalPosition.x + mFinaleIn.x * mSkyPullBackDistance, GoalPosition.y + mFinaleIn.y * mSkyPullBackDistance, std::max(GetStartCameraHeight(), GoalPosition.z)};
-		const FVector SkyLook{Anchor.x, Anchor.y, Anchor.z + 10.0f};
-
-		FVector Position{GoalPosition};
+		const FVector Position{GoalPosition};
 		FVector Look{GoalLook};
 
 		if (mFinaleTime > mGoalWatchSeconds) {
@@ -580,10 +575,14 @@ namespace Engine {
 				RevealScene();
 			}
 
-			// 자리는 처음부터 부드럽게 솟고, 고개는 조금 늦게 들어 솟는 동안 플레이한 맵이 넓게 보인다
-			const float Rise{SmoothStep((mFinaleTime - mGoalWatchSeconds) / std::max(mSkyTiltSeconds, 0.01f))};
-			Position = Lerp(GoalPosition, SkyPosition, Rise);
-			Look = Lerp(GoalLook, SkyLook, Rise * Rise);
+			// 장면 2: 자리와 좌우 방향은 그대로, 내려다보던 각에서 하늘 쪽 각까지 고개만 든다
+			const float DX{GoalLook.x - Position.x};
+			const float DY{GoalLook.y - Position.y};
+			const float Flat{std::max(std::sqrt(DX * DX + DY * DY), 0.001f)};
+			const float StartPitch{std::atan2(GoalLook.z - Position.z, Flat)};
+			const float Tilt{SmoothStep((mFinaleTime - mGoalWatchSeconds) / std::max(mSkyTiltSeconds, 0.01f))};
+			const float Pitch{Lerp(StartPitch, std::clamp(mSkyPitchDegrees, -89.0f, 89.0f) * 3.14159265f / 180.0f, Tilt)};
+			Look = FVector{Position.x + DX / Flat * std::cos(Pitch), Position.y + DY / Flat * std::cos(Pitch), Position.z + std::sin(Pitch)};
 		}
 
 		FTransform Transform{};
