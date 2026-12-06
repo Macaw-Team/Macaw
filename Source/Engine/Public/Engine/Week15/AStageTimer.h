@@ -36,12 +36,17 @@ namespace Engine {
 		float GetProgress() const;
 		bool IsExpired() const;
 
+		// 멈추면 시간이 흐르지 않는다(용암·제한 시간이 함께 멈춘다). 다시 부르면 이어서 흐른다
+		void SetPaused(bool Paused);
+		bool IsPaused() const;
+
 	private:
 		// 제한 시간(초)
 		UPROPERTY(Edit, Serialize, Category = "Stage Timer", Getter = GetTimeLimitSeconds, Setter = SetTimeLimitSeconds)
 		float mTimeLimitSeconds{120.0f};
 
 		float mElapsedSeconds{};
+		bool mPaused{};
 	};
 
 }

@@ -8,6 +8,7 @@
 #include "CoreUObject/Reflection/Cast.h"
 #include "CoreUObject/Reflection/NewObject.h"
 #include "Engine/ACameraActor.h"
+#include "Engine/AParticleSystemActor.h"
 #include "Engine/ACharacter.h"
 #include "Engine/AHUD.h"
 #include "Engine/APlayerCameraManager.h"
@@ -18,11 +19,13 @@
 #include "Engine/Component/UCharacterMovementComponent.h"
 #include "Engine/Component/UDirectionalLightComponent.h"
 #include "Engine/Component/UHeightFogComponent.h"
+#include "Engine/Component/UParticleSystemComponent.h"
 #include "Engine/Component/UPrimitiveComponent.h"
 #include "Engine/Component/USceneComponent.h"
 #include "Engine/Crowd/ACrowdSpawner.h"
 #include "Engine/Crowd/FCrowdSettings.h"
 #include "Engine/ULevel.h"
+#include "Engine/Particles/FParticleEmitterInstance.h"
 #include "Engine/Crowd/UCrowdSubsystem.h"
 #include "Engine/EMovementMode.h"
 #include "Engine/EPlayerInputMode.h"
@@ -548,6 +551,7 @@ namespace Engine {
 			mAscendSpeed = std::min(mAscendSpeed + Settings.mAscendAcceleration * DeltaTime, std::max(Settings.mAscendMaxSpeed, Settings.mAscendStartSpeed));
 			mAscendRise += mAscendSpeed * DeltaTime;
 			Ascender->SetActorLocation(FVector{mAscendStart.x, mAscendStart.y, mAscendStart.z + mAscendRise});
+			SpawnPlayerBeam(FVector{mAscendStart.x, mAscendStart.y, mAscendStart.z + mAscendRise + 0.9f}, Settings, DeltaTime);
 
 			if (mAscendRise >= Settings.mAscendVanishHeight) {
 				Ascender->SetVisible(false);
@@ -589,6 +593,41 @@ namespace Engine {
 		Transform.mLocation = Position;
 		Transform.mRotation = LookAt(Position, Look).Quaternion();
 		Camera->SetActorTransform(Transform);
+	}
+
+	void AHeavenDirector::SpawnPlayerBeam(const FVector& BodyCenter, const Engine::FCrowdSettings& Settings, float DeltaTime) {
+		// 에셋의 빛기둥 에미터 번호(FCrowdTrailEffects와 같다)
+		constexpr std::size_t BeamEmitter{3};
+
+		// 군중 꼬리와 같은 간격으로 뿌린다
+		mBeamTimer -= DeltaTime;
+
+		if (mBeamTimer > 0.0f || Settings.mAscendBeamBurst == 0 || Settings.mAscendTrailTemplate.empty()) {
+			return;
+		}
+
+		mBeamTimer = std::max(Settings.mAscendTrailInterval, 0.01f);
+
+		auto* Actor{CoreUObject::Cast<Engine::AParticleSystemActor>(mBeamActor.Get())};
+
+		if (Actor == nullptr) {
+			Actor = CoreUObject::Cast<Engine::AParticleSystemActor>(GetWorld()->SpawnActor(Engine::AParticleSystemActor::StaticClass()));
+
+			if (Actor == nullptr || Actor->GetParticleSystemComponent() == nullptr) {
+				return;
+			}
+
+			// 파티클은 월드 좌표로 넣으므로 액터 위치는 상관없다
+			Actor->GetParticleSystemComponent()->SetTemplatePath(Settings.mAscendTrailTemplate);
+			Actor->GetParticleSystemComponent()->ActivateSystem(true);
+			mBeamActor = CoreUObject::MakeObjectRef<Engine::AActor>(Actor);
+		}
+
+		const auto& Instances{Actor->GetParticleSystemComponent()->GetEmitterInstances()};
+
+		if (BeamEmitter < Instances.size() && Instances[BeamEmitter] != nullptr) {
+			Instances[BeamEmitter]->ForceSpawn(static_cast<Int32>(std::min<Uint32>(Settings.mAscendBeamBurst, 64u)), BodyCenter, FVector{0.0f, 0.0f, 0.0f});
+		}
 	}
 
 	void AHeavenDirector::StartFromStage(Uint32 Rescued) {

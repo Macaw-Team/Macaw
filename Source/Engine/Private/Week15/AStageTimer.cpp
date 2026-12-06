@@ -22,11 +22,19 @@ namespace Engine {
 	void AStageTimer::Tick(float DeltaTime) {
 		Engine::AActor::Tick(DeltaTime);
 
-		if (!std::isfinite(DeltaTime) || DeltaTime <= 0.0f || IsExpired()) {
+		if (!std::isfinite(DeltaTime) || DeltaTime <= 0.0f || mPaused || IsExpired()) {
 			return;
 		}
 
 		mElapsedSeconds = std::min(mElapsedSeconds + DeltaTime, mTimeLimitSeconds);
+	}
+
+	void AStageTimer::SetPaused(bool Paused) {
+		mPaused = Paused;
+	}
+
+	bool AStageTimer::IsPaused() const {
+		return mPaused;
 	}
 
 	AStageTimer* AStageTimer::FindInWorld(const Engine::UWorld* World) {

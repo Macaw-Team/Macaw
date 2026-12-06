@@ -56,6 +56,12 @@ namespace Engine {
         /** @brief 대기 무리(HoldGroup) 번호가 붙은 사람을 모두 풀어 걷게 합니다. 아직 생성 대기 중인 인원도 풀린 채로 나옵니다. @return 풀어 준 인원입니다. */
         Uint32 ReleaseHoldGroup(Uint32 HoldGroup);
 
+        /** @brief 지금 걷고 있는 사람(대기 무리가 아닌 일반 사람)과 아직 생성 대기 중인 인원을 모두 HoldGroup 대기 무리로 묶어 제자리에 세웁니다. 표식이 붙은 사람은 뺍니다. @return 묶은 인원입니다. */
+        Uint32 HoldAllAgents(Uint32 HoldGroup);
+
+        /** @brief 격자 칸(X, Y, 층 Z)에 서 있는 HoldGroup 대기 무리의 인원입니다. 떨어지는 사람과 지울 사람은 뺍니다. */
+        Uint32 CountHeldAgentsInCell(Uint32 HoldGroup, Int32 X, Int32 Y, Int32 Z) const;
+
         /** @brief 이번 프레임에 골 볼륨 범위가 필요한지 봅니다. 표를 구울 때만 필요합니다. */
         bool NeedsEscapeGoals(const Engine::AEscapeGrid* Grid) const;
 
@@ -140,6 +146,9 @@ namespace Engine {
 
         /** @brief 지금 인원입니다. */
         Uint32 GetAgentCount() const;
+
+        /** @brief 우리에 갇히지 않은(mHold 0) 인원과 갇히지 않은 채 생길 인원의 합입니다. 스위치를 밟을 수 있는 군중이 남았는지 볼 때 씁니다. */
+        Uint32 GetFreeCrowdCount() const;
 
         /** @brief 격자 칸(X, Y, 층 Z)에 마지막으로 들어선 뒤 아직 그 칸에 있는 인원입니다. 떨어지는 사람과 지울 사람은 뺍니다. (스위치용) */
         Uint32 CountAgentsInCell(Int32 X, Int32 Y, Int32 Z) const;

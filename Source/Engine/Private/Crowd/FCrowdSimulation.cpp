@@ -338,6 +338,45 @@ namespace Engine {
         return Released;
     }
 
+    Uint32 FCrowdSimulation::HoldAllAgents(Uint32 HoldGroup) {
+        if (HoldGroup == 0) {
+            return 0;
+        }
+
+        Uint32 Held{};
+
+        for (Uint32 Index{}; Index < mAgents.Num(); ++Index) {
+            // 이미 다른 대기 무리인 사람과 표식이 붙은 사람(액터가 따로 그리는 VIP)은 건드리지 않습니다.
+            if (mAgents.mHold[Index] == 0 && mAgents.mTag[Index] == 0 && mAgents.mRemove[Index] == Engine::ECrowdRemoveReason::None) {
+                mAgents.mHold[Index] = HoldGroup;
+                ++Held;
+            }
+        }
+
+        // 아직 생기지 않은 인원도 생기는 대로 서 있게 합니다.
+        for (FSpawnRequest& Request : mSpawnRequests) {
+            if (Request.mHold == 0 && Request.mTag == 0) {
+                Request.mHold = HoldGroup;
+                Held += Request.mPending;
+            }
+        }
+
+        return Held;
+    }
+
+    Uint32 FCrowdSimulation::CountHeldAgentsInCell(Uint32 HoldGroup, Int32 X, Int32 Y, Int32 Z) const {
+        Uint32 Count{};
+
+        for (Uint32 Index{}; Index < mAgents.Num(); ++Index) {
+            if (mAgents.mHold[Index] == HoldGroup && mAgents.mCellX[Index] == X && mAgents.mCellY[Index] == Y && mAgents.mCellZ[Index] == Z
+                && mAgents.mState[Index] != Engine::ECrowdAgentState::Fall && mAgents.mRemove[Index] == Engine::ECrowdRemoveReason::None) {
+                ++Count;
+            }
+        }
+
+        return Count;
+    }
+
     void FCrowdSimulation::AddLightColumn(const FVector& Base, float Height, float Radius) {
         for (const Engine::FCrowdLightColumn& Column : mColumns) {
             const float DX{Column.mBase.x - Base.x};
@@ -371,7 +410,7 @@ namespace Engine {
             }
         }
 
-        // 구·로고로 날아가는 사람: 아직 자리에 박히지 않은 사람만. 맨 나중에 들어온 사람부터 상한까지 뿌립니다.
+        // 구·로고로 날아가는 사람: 아직 자리에 박히지 않은 사람만. 맨 나중에 들어온 사람부터 상한까지, 솟는 사람처럼 몸 가운데(발 + 0.9 m)에 뿌립니다.
         if (mSettings.mOrbitFlightTrail && mOrbit.Num() != 0 && mOrbit.mHasCenter) {
             const float Cos{std::cos(mOrbit.mSpin)};
             const float Sin{std::sin(mOrbit.mSpin)};
@@ -386,7 +425,7 @@ namespace Engine {
 
                 const float LX{mOrbit.mLocalX[Member]};
                 const float LY{mOrbit.mLocalY[Member]};
-                Positions.push_back(FVector{mOrbit.mCenterX + LX * Cos - LY * Sin, mOrbit.mCenterY + LX * Sin + LY * Cos, CenterZ + mOrbit.mLocalZ[Member]});
+                Positions.push_back(FVector{mOrbit.mCenterX + LX * Cos - LY * Sin, mOrbit.mCenterY + LX * Sin + LY * Cos, CenterZ + mOrbit.mLocalZ[Member] + 0.9f});
             }
         }
 
@@ -468,6 +507,24 @@ namespace Engine {
 
     Uint32 FCrowdSimulation::GetAgentCount() const {
         return mAgents.Num();
+    }
+
+    Uint32 FCrowdSimulation::GetFreeCrowdCount() const {
+        Uint32 Count{};
+
+        for (Uint32 Index{}; Index < mAgents.Num(); ++Index) {
+            if (mAgents.mHold[Index] == 0) {
+                ++Count;
+            }
+        }
+
+        for (const FSpawnRequest& Request : mSpawnRequests) {
+            if (Request.mHold == 0) {
+                Count += Request.mPending;
+            }
+        }
+
+        return Count;
     }
 
     Uint32 FCrowdSimulation::CountAgentsInCell(Int32 X, Int32 Y, Int32 Z) const {

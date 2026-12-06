@@ -7,6 +7,7 @@
 #include "Engine/UI/UImage.h"
 #include "Engine/UI/UTextBlock.h"
 #include "Engine/UWorld.h"
+#include "Engine/Week15/UStageClearSubsystem.h"
 
 #include <algorithm>
 #include <cmath>
@@ -203,7 +204,8 @@ namespace Engine {
 
 		const Uint32 Saved{Crowd != nullptr ? Crowd->GetArrivedCount() : 0u};
 		// 용암에 빠진 사람도 잃은 사람으로 함께 센다
-		const Uint32 Fell{Crowd != nullptr ? Crowd->GetFellCount() + Crowd->GetBurnedCount() : 0u};
+		// 앞 스테이지에서 잃은 사람도 이어서 센다(스테이지가 바뀌어도 추락 수 유지)
+		const Uint32 Fell{(Crowd != nullptr ? Crowd->GetFellCount() + Crowd->GetBurnedCount() : 0u) + Engine::UStageClearSubsystem::GetCarriedFell(World)};
 
 		if (mSavedText != nullptr && Saved != mShownSaved) {
 			mSavedText->SetText(Core::FString{std::to_string(Saved)});

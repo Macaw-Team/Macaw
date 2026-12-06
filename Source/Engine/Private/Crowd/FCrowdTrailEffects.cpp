@@ -27,6 +27,7 @@ namespace Engine {
         constexpr Index_t TrailEmitter{0};
         constexpr Index_t MoteEmitter{1};  ///< 천천히 떠오르는 금빛 알갱이
         constexpr Index_t HazeEmitter{2};  ///< 크고 옅은 빛 안개(빛줄기 몸통)
+        constexpr Index_t BeamEmitter{3};  ///< 사람 몸 전체를 감싸는 빛기둥(짧게 살아 사람을 따라간다)
 
         // 간격이 0이어도 한 프레임에 여러 번 돌지 않게 막는 최소 간격(초)
         constexpr float MinInterval{0.005f};
@@ -45,7 +46,7 @@ namespace Engine {
     }
 
     void FCrowdTrailEffects::Sync(Engine::UWorld& World, const Core::TArray<FVector>& Positions, const Engine::FCrowdSettings& Settings, float DeltaTime) {
-        if (Positions.empty() || Settings.mAscendTrailMax == 0 || Settings.mAscendTrailBurst == 0) {
+        if (Positions.empty() || Settings.mAscendTrailMax == 0 || (Settings.mAscendTrailBurst == 0 && Settings.mAscendBeamBurst == 0)) {
             return;
         }
 
@@ -70,9 +71,18 @@ namespace Engine {
         }
 
         const Int32 Burst{static_cast<Int32>(std::min<Uint32>(Settings.mAscendTrailBurst, 64u))};
+        // 빛기둥 에미터가 없는 예전 에셋이면 꼬리만 뿌립니다
+        Engine::FParticleEmitterInstance* Beam{BeamEmitter < Instances.size() ? Instances[BeamEmitter].get() : nullptr};
+        const Int32 BeamBurst{static_cast<Int32>(std::min<Uint32>(Settings.mAscendBeamBurst, 64u))};
 
         for (const FVector& Position : Positions) {
-            Instances[TrailEmitter]->ForceSpawn(Burst, Position, FVector{0.0f, 0.0f, 0.0f});
+            if (Burst > 0) {
+                Instances[TrailEmitter]->ForceSpawn(Burst, Position, FVector{0.0f, 0.0f, 0.0f});
+            }
+
+            if (Beam != nullptr && BeamBurst > 0) {
+                Beam->ForceSpawn(BeamBurst, Position, FVector{0.0f, 0.0f, 0.0f});
+            }
         }
     }
 

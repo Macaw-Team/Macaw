@@ -366,7 +366,18 @@ namespace Engine {
 
 	void UHeavenTransitionSubsystem::EnterStageHeaven(bool TimedOut) {
 		Engine::UWorld* World{GetWorld()};
-		const Uint32 Rescued{FinishCrowd(TimedOut)};
+		const Uint32 StageRescued{FinishCrowd(TimedOut)};
+
+		// 이 스테이지에서 한 명도 못 구했으면 천국 대신 실패다(구출 0명 실패). 하늘을 보는 카메라 위에 실패 화면이 뜬다
+		if (StageRescued == 0) {
+			if (Engine::UStageClearSubsystem* StageClear{World->GetSubsystem<Engine::UStageClearSubsystem>()}; StageClear != nullptr && StageClear->FailNoRescue()) {
+				mPhase = EPhase::Heaven;
+				return;
+			}
+		}
+
+		// 앞 스테이지에서 구출한 사람은 이 스테이지 스포너에 더해져 함께 걸었으므로 이 스테이지 구출 수가 곧 전체다
+		const Uint32 Rescued{StageRescued};
 
 		if (Engine::UGameInstance* GameInstance{World->GetGameInstance()}) {
 			if (Engine::UVipRecordSubsystem* Records{GameInstance->GetSubsystem<Engine::UVipRecordSubsystem>()}) {
@@ -388,7 +399,19 @@ namespace Engine {
 
 	void UHeavenTransitionSubsystem::Leave(bool TimedOut) {
 		Engine::UWorld* World{GetWorld()};
-		const Uint32 Rescued{FinishCrowd(TimedOut)};
+		const Uint32 StageRescued{FinishCrowd(TimedOut)};
+
+		// 이 스테이지에서 한 명도 못 구했으면 천국으로 넘어가지 않고 실패다(구출 0명 실패). 흰 덮개를 걷고 실패 화면을 띄운다
+		if (StageRescued == 0) {
+			if (Engine::UStageClearSubsystem* StageClear{World->GetSubsystem<Engine::UStageClearSubsystem>()}; StageClear != nullptr && StageClear->FailNoRescue()) {
+				SetFadeAmount(0.0f);
+				mPhase = EPhase::Heaven;
+				return;
+			}
+		}
+
+		// 앞 스테이지에서 구출한 사람은 이 스테이지 스포너에 더해져 함께 걸었으므로 이 스테이지 구출 수가 곧 전체다
+		const Uint32 Rescued{StageRescued};
 
 		Engine::UGameInstance* GameInstance{World->GetGameInstance()};
 

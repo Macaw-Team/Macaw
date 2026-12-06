@@ -17,6 +17,7 @@
 #include "Engine/EPlayerInputMode.h"
 #include "Engine/EViewTargetBlendFunction.h"
 #include "Engine/FWorldContext.h"
+#include "Engine/Crowd/ACrowdSpawner.h"
 #include "Engine/Crowd/FCrowdSettings.h"
 #include "Engine/GameLogic/AEscapeGoalVolume.h"
 #include "Engine/Crowd/UCrowdSubsystem.h"
@@ -40,7 +41,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <limits>
+#include <string>
 
 namespace Engine {
 
@@ -61,6 +64,20 @@ namespace Engine {
 		constexpr float FallbackFieldOfViewDegrees{60.0f};
 		// 너무 작은 맵에서도 카메라가 중심에 붙지 않도록 하는 최소 반지름
 		constexpr float MinimumRadius{1.0f};
+		// 스테이지별 구출 인원 세션 키 앞부분. 뒤에 Week15 스테이지 목록 번호가 붙는다(예: "Week15.StageRescued.3")
+		constexpr const char* StageRescuedKeyPrefix{"Week15.StageRescued."};
+
+		// 스테이지별 추락(용암 포함) 인원 세션 키 앞부분
+		constexpr const char* StageFellKeyPrefix{"Week15.StageFell."};
+
+		Core::FString MakeStageRescuedKey(Int32 LevelIndex) {
+			return Core::FString{StageRescuedKeyPrefix} + std::to_string(LevelIndex);
+		}
+
+		Core::FString MakeStageFellKey(Int32 LevelIndex) {
+			return Core::FString{StageFellKeyPrefix} + std::to_string(LevelIndex);
+		}
+
 		// 스테이지 선택 오버레이를 다른 HUD 위젯보다 위에 둔다
 		constexpr Int32 StageSelectZOrder{1000};
 		// 클리어 배너는 다른 HUD 위젯보다 위, 스테이지 선택 오버레이보다 아래에 둔다
@@ -77,6 +94,12 @@ namespace Engine {
 		mClearConditionHandled = false;
 		mGoalHandled = false;
 		mAwaitingLava = false;
+		mExhaustHandled = false;
+		mNoRescueFailed = false;
+		mBannerPending = false;
+		mRecordedRescued = ~0u;
+		mRecordedFell = ~0u;
+		mRecordChecked = false;
 		mOrbitCamera = {};
 		mCameraArea = {};
 		mStageSelect = {};
@@ -105,13 +128,29 @@ namespace Engine {
 			}
 		}
 
+		ApplyCarriedCrowd();
+
 		if (mAwaitingLava) {
 			const Engine::AStageTimer* Timer{Engine::AStageTimer::FindInWorld(GetWorld())};
 
-			if (Timer == nullptr || Timer->IsExpired()) {
+			// 맵에 걷는 군중이 한 명도 안 남으면 용암이 다 차오르기를 기다리지 않는다
+			if (Timer == nullptr || Timer->IsExpired() || IsCrowdExhausted()) {
 				mAwaitingLava = false;
-				CommitVipRecord();
+
+				// 스테이지가 끝났는데 한 명도 못 구했으면 클리어가 아니라 실패다
+				// 천국으로 넘어가는 맵은 천국 연출(UHeavenTransitionSubsystem)이 남은 게임을 끝낸 뒤 판정한다
+				if (!HasCrowdArrived() && !Engine::UHeavenTransitionSubsystem::IsHeavenStage(GetWorld())) {
+					FailNoRescue();
+				} else {
+					CommitVipRecord();
+				}
 			}
+		}
+
+		// 용암을 기다리는 동안 첫 구출이 나오면 미뤄 둔 클리어 배너를 띄운다
+		if (mBannerPending && !mNoRescueFailed && HasCrowdArrived()) {
+			mBannerPending = false;
+			ShowBanner();
 		}
 
 		if (mPhase == EPhase::Idle && !mGoalHandled && IsPlayerInGoal()) {
@@ -121,6 +160,25 @@ namespace Engine {
 		if (mPhase == EPhase::Idle && !mClearConditionHandled && IsClearConditionMet()) {
 			mClearConditionHandled = StartStageClear();
 		}
+
+		// 맵에 걷는 군중이 한 명도 안 남았다(전원 구출·사망): 용암 타이머를 기다리지 않고 바로 끝낸다
+		// 구출한 사람이 있으면 클리어(제한 시간을 기다리지 않음), 없으면 실패
+		// 플레이어가 죽어 되살아나는 중이면 받아 주지 않으므로, 처리될 때까지 매 Tick 다시 시도한다
+		if (mPhase == EPhase::Idle && !mExhaustHandled && IsCrowdExhausted()) {
+			if (HasCrowdArrived()) {
+				// 제한 시간이 남았어도 용암을 기다리지 않는다. 기다리지 않는 판은 StartStageClear가 VIP 기록을 이미 남겼다
+				mExhaustHandled = StartStageClear();
+
+				if (mExhaustHandled && mAwaitingLava) {
+					mAwaitingLava = false;
+					CommitVipRecord();
+				}
+			} else {
+				mExhaustHandled = FailNoRescue();
+			}
+		}
+
+		UpdateRescuedRecord();
 
 		switch (mPhase) {
 			case EPhase::Idle:
@@ -166,7 +224,7 @@ namespace Engine {
 					if (CameraManager == nullptr || !CameraManager->IsBlending()) {
 						mPhase = EPhase::WaitingForInput;
 					}
-				} else if (mPhase == EPhase::WaitingForInput && !mAwaitingLava && !Engine::UHeavenTransitionSubsystem::IsHeavenStage(GetWorld())) {
+				} else if (mPhase == EPhase::WaitingForInput && !mAwaitingLava && !mNoRescueFailed && !Engine::UHeavenTransitionSubsystem::IsHeavenStage(GetWorld())) {
 					// 천국으로 넘어가는 맵(UHeavenTransitionSubsystem)은 스테이지 선택 창 없이 자동으로 넘어간다
 					if (WasContinuePressed()) {
 						DismissBanner();
@@ -221,7 +279,187 @@ namespace Engine {
 	}
 
 	bool UStageClearSubsystem::IsAwaitingContinue() const {
-		return mPhase == EPhase::WaitingForInput && !mAwaitingLava;
+		return mPhase == EPhase::WaitingForInput && !mAwaitingLava && !mNoRescueFailed;
+	}
+
+	bool UStageClearSubsystem::FailNoRescue() {
+		Engine::UWorld* World{GetWorld()};
+		Engine::UStageFailSubsystem* StageFail{World != nullptr ? World->GetSubsystem<Engine::UStageFailSubsystem>() : nullptr};
+
+		if (StageFail == nullptr || mNoRescueFailed) {
+			return false;
+		}
+
+		if (!StageFail->StartNoRescueFail()) {
+			return false;
+		}
+
+		// 클리어 연출 중이었으면 배너를 거두고, 궤도 카메라는 실패 화면 뒤에서 계속 돈다
+		mNoRescueFailed = true;
+		mBannerPending = false;
+		mAwaitingLava = false;
+		DismissBanner();
+
+		MACAW_LOG(LogStageClear, Log, "[StageClear] The stage ended with nobody rescued; failing");
+
+		return true;
+	}
+
+	Uint32 UStageClearSubsystem::GetCarriedFell(const Engine::UWorld* World) {
+		const Engine::UGameInstance* GameInstance{World != nullptr ? World->GetGameInstance() : nullptr};
+
+		if (GameInstance == nullptr) {
+			return 0;
+		}
+
+		const Int32 Current{Engine::Week15::FindCurrentLevelIndex(World)};
+		const Int32 LevelCount{static_cast<Int32>(Engine::Week15::GetLevels().size())};
+		Uint64 Total{};
+
+		for (Int32 Index{}; Index < LevelCount; ++Index) {
+			Core::FString Value{};
+
+			if (Index == Current || !GameInstance->TryGetSessionValue(MakeStageFellKey(Index), Value) || Value.empty()) {
+				continue;
+			}
+
+			Total += std::strtoull(Value.c_str(), nullptr, 10);
+		}
+
+		return static_cast<Uint32>(std::min<Uint64>(Total, std::numeric_limits<Uint32>::max()));
+	}
+
+	void UStageClearSubsystem::ApplyCarriedCrowd() {
+		if (mRecordChecked) {
+			return;
+		}
+
+		Engine::UWorld* World{GetWorld()};
+		Engine::UGameInstance* GameInstance{World != nullptr ? World->GetGameInstance() : nullptr};
+
+		if (GameInstance == nullptr || World->GetPlayState() != Engine::EWorldPlayState::Playing) {
+			return;
+		}
+
+		mRecordChecked = true;
+
+		// 메인 메뉴로 돌아오면 새 게임이므로 앞에서 남긴 구출·추락 인원을 모두 지운다
+		if (CoreUObject::Cast<Engine::AMainMenuGameMode>(World->GetAuthGameMode()) != nullptr) {
+			const Int32 LevelCount{static_cast<Int32>(Engine::Week15::GetLevels().size())};
+
+			for (Int32 Index{}; Index < LevelCount; ++Index) {
+				GameInstance->RemoveSessionValue(MakeStageRescuedKey(Index));
+				GameInstance->RemoveSessionValue(MakeStageFellKey(Index));
+			}
+
+			return;
+		}
+
+		// 바로 앞 스테이지에서 구출한 사람들이 이 스테이지에 함께 온다. 다시 하기에도 같은 수가 온다
+		const Int32 Current{Engine::Week15::FindCurrentLevelIndex(World)};
+		Core::FString Value{};
+
+		if (Current <= 0 || !GameInstance->TryGetSessionValue(MakeStageRescuedKey(Current - 1), Value) || Value.empty()) {
+			return;
+		}
+
+		const Uint32 Carried{static_cast<Uint32>(std::min<Uint64>(std::strtoull(Value.c_str(), nullptr, 10), std::numeric_limits<Uint32>::max()))};
+
+		if (Carried == 0) {
+			return;
+		}
+
+		// 플레이 시작 때 사람을 만드는 첫 스포너(스위치를 기다리지 않는 것)에 더한다
+		for (const Engine::ULevel* Level : World->GetActiveLevels()) {
+			if (Level == nullptr) {
+				continue;
+			}
+
+			for (const auto& Actor : Level->GetActors()) {
+				Engine::ACrowdSpawner* Spawner{CoreUObject::Cast<Engine::ACrowdSpawner>(Actor.get())};
+
+				if (Spawner == nullptr || Spawner->IsPendingDestroy() || !Spawner->SpawnsOnBeginPlay()) {
+					continue;
+				}
+
+				if (Spawner->SpawnExtra(Carried)) {
+					MACAW_LOG(LogStageClear, Log, "[StageClear] {} people rescued in the previous stage join at '{}'", Carried, Spawner->GetName());
+				}
+
+				return;
+			}
+		}
+
+		MACAW_LOG(LogStageClear, Warning, "[StageClear] No begin-play crowd spawner; {} carried people are not added", Carried);
+	}
+
+	void UStageClearSubsystem::UpdateRescuedRecord() {
+		const Engine::UWorld* World{GetWorld()};
+		Engine::UGameInstance* GameInstance{World != nullptr ? World->GetGameInstance() : nullptr};
+
+		// 클리어 연출 중에만 남긴다. 실패한 판(구출 0명, 제한 시간, 목숨)은 남기지 않으므로 다시 하기를 해도 앞 스테이지 값은 그대로다
+		if (GameInstance == nullptr || mPhase == EPhase::Idle || mNoRescueFailed) {
+			return;
+		}
+
+		if (const Engine::UStageFailSubsystem* StageFail{World->GetSubsystem<Engine::UStageFailSubsystem>()}; StageFail != nullptr && StageFail->IsStageFailed()) {
+			return;
+		}
+
+		const Engine::UCrowdSubsystem* Crowd{World->GetSubsystem<Engine::UCrowdSubsystem>()};
+		const Int32 Current{Engine::Week15::FindCurrentLevelIndex(World)};
+
+		if (Crowd == nullptr || Current < 0) {
+			return;
+		}
+
+		const Uint32 Rescued{Crowd->GetArrivedCount()};
+		const Uint32 Fell{Crowd->GetFellCount() + Crowd->GetBurnedCount()};
+
+		// 천국 연출이 군중을 치우면(Stop) 수가 0으로 돌아가므로 처음 쓴 뒤에는 줄어든 값으로 덮지 않는다
+		if (mRecordedRescued == ~0u || Rescued > mRecordedRescued) {
+			mRecordedRescued = Rescued;
+			GameInstance->SetSessionValue(MakeStageRescuedKey(Current), std::to_string(Rescued));
+		}
+
+		if (mRecordedFell == ~0u || Fell > mRecordedFell) {
+			mRecordedFell = Fell;
+			GameInstance->SetSessionValue(MakeStageFellKey(Current), std::to_string(Fell));
+		}
+	}
+
+	bool UStageClearSubsystem::IsCrowdExhausted() const {
+		const Engine::UWorld* World{GetWorld()};
+		const Engine::UCrowdSubsystem* Crowd{World != nullptr ? World->GetSubsystem<Engine::UCrowdSubsystem>() : nullptr};
+
+		if (Crowd == nullptr || World->GetPlayState() != Engine::EWorldPlayState::Playing) {
+			return false;
+		}
+
+		// 한 번도 사람이 나온 적 없는 맵(메인 메뉴, 이벤트로 군중을 만들기 전)은 끝난 것으로 보지 않는다
+		const Uint64 Finished{static_cast<Uint64>(Crowd->GetArrivedCount()) + Crowd->GetFellCount() + Crowd->GetBurnedCount()};
+
+		// 우리에 갇힌 사람은 스스로 나올 수 없으므로, 스위치를 밟을 수 있는 사람이 없으면 끝난 것이다
+		if (Finished == 0 || Crowd->GetFreeCrowdCount() != 0) {
+			return false;
+		}
+
+		// 스위치가 방금 눌려 우리가 열리는 중이면 곧 사람이 나오므로 기다린다
+		for (const Engine::ULevel* Level : World->GetActiveLevels()) {
+			if (Level == nullptr) {
+				continue;
+			}
+
+			for (const auto& Actor : Level->GetActors()) {
+				const Engine::ACrowdSpawner* Spawner{CoreUObject::Cast<Engine::ACrowdSpawner>(Actor.get())};
+
+				if (Spawner != nullptr && !Spawner->IsPendingDestroy() && Spawner->IsReleasePending()) {
+					return false;
+				}
+			}
+		}
+
+		return true;
 	}
 
 	bool UStageClearSubsystem::IsAwaitingLava() const {
@@ -389,7 +627,12 @@ namespace Engine {
 			MACAW_LOG(LogStageClear, Warning, "[StageClear] WorldSettings has no DefaultTargetMap; input will not leave this stage");
 		}
 
-		ShowBanner();
+		// 용암을 기다려야 하는데 아직 구출이 없으면 실패할 수도 있으므로 배너는 첫 구출 때 띄운다(천국 맵은 그대로)
+		if (mAwaitingLava && !HasCrowdArrived() && !Engine::UHeavenTransitionSubsystem::IsHeavenStage(World)) {
+			mBannerPending = true;
+		} else {
+			ShowBanner();
+		}
 
 		mPhase = EPhase::Blending;
 

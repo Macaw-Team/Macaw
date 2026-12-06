@@ -7,6 +7,7 @@
 #include "Engine/UI/UUserWidget.h"
 #include "Engine/Week15/ControlPrompts.h"
 
+#include <initializer_list>
 #include <memory>
 
 #include "UPickupHelpOverlayWidget.generated.h"
@@ -60,6 +61,11 @@ namespace Engine {
 		// 월드를 일시정지하고 구출 발판 안내를 등장 연출부터 보인다. 이미 떠 있거나 열지 못했으면 false
 		bool OpenRescueSwitchHelp();
 
+		// 명령 배치 안내의 데모 GIF를 미리 읽는다. 안내를 띄울 맵이 열기 전에 불러 로딩을 미리 끝내 둔다
+		// 닫힌 위젯은 Tick이 돌지 않으므로 끝날 때까지 매 프레임 불러야 한다. 처음 부르면 읽기를 시작한다
+		// 아직 읽는 중인 데모가 있으면 true
+		bool PreloadPlacementDemos();
+
 		// 등장 연출부터 닫기 연출이 끝날 때까지 true
 		bool IsOpen() const;
 
@@ -86,11 +92,17 @@ namespace Engine {
 		// Demo 읽기가 끝났는지 보고, 끝났으면 마무리한다. 이번에 끝났으면 true
 		bool PollDemo(FDemo& Demo);
 		void BuildPlacementItems();
+		// 배치 안내 페이지 하나를 만든다
+		void BuildPlacementPage(const Core::FString& Title, const Engine::FControlPromptDesc& Desc, std::initializer_list<const char*> Lines);
+		// 지금 페이지에 맞춰 제목과 확인 버튼 글자를 바꾼다
+		void RefreshPlacementPageText();
 		// 월드를 일시정지하고 지금 정한 내용으로 창을 연다. 일시정지하지 못하면 false
 		bool BeginOpen();
 		// 지금 보일 내용(아이템 도움말·명령 배치 안내)에 맞춰 글자와 항목의 표시 여부를 정한다
 		void ApplyContent(Engine::EEscapeCommand Command);
 		float GetPanelHeight() const;
+		// 지금 보이는 데모 프레임으로 정한 데모 높이(px). 데모를 보이지 않으면 0
+		float GetDemoHeight() const;
 
 		void UpdateAnimation(float DeltaTime);
 		// 백그라운드 GIF 로드가 끝났는지 보고, 끝났으면 마무리해 데모를 보일 수 있게 한다
@@ -131,9 +143,16 @@ namespace Engine {
 		Engine::UButton* mConfirmButton{};
 		Engine::UTextBlock* mConfirmLabel{};
 
-		// 명령 배치 안내의 아이콘과 설명 줄
-		Engine::FControlPromptWidgets mPlacementIcons{};
-		Core::TArray<Engine::UTextBlock*> mPlacementLines{};
+		// 명령 배치 안내의 한 페이지: 제목, 아이콘, 설명 줄
+		struct FPlacementPage {
+			Core::FString mTitle{};
+			Engine::FControlPromptWidgets mIcons{};
+			Core::TArray<Engine::UTextBlock*> mLines{};
+		};
+
+		// 명령 배치 안내의 페이지들(배치, 취소). 다음 버튼으로 차례로 넘긴다
+		Core::TArray<FPlacementPage> mPlacementPages{};
+		Uint32 mPlacementPageIndex{};
 		// 이번에 연 창이 명령 배치 안내인지
 		bool mPlacementHelp{};
 
@@ -143,9 +162,11 @@ namespace Engine {
 
 		// 명령 도움말과 OpenCustomHelp로 받은 데모(경로별). 맵의 원소 주소는 바뀌지 않는다
 		Core::TMap<Core::FString, FDemo> mCustomDemos{};
+		// 명령 배치 안내 페이지별 데모(mPlacementPages와 같은 순서). BuildWidgetTree에서 한 번 크기를 정하므로 원소 주소는 바뀌지 않는다
+		Core::TArray<FDemo> mPlacementDemos{};
 		// OpenCustomHelp가 고른 데모. GIF가 없으면 nullptr
 		FDemo* mCustomDemo{};
-		// 이번에 연 창의 데모(mCustomDemos의 하나). 데모가 없으면 nullptr
+		// 이번에 연 창의 데모(mCustomDemos, mPlacementDemos의 하나). 데모가 없으면 nullptr
 		FDemo* mActiveDemo{};
 		// 이번에 연 창이 OpenCustomHelp로 연 것인지
 		bool mCustomHelp{};

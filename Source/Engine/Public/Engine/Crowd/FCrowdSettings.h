@@ -481,6 +481,11 @@ namespace Engine {
         UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
         Uint32 mAscendTrailBurst{1};
 
+        // 꼬리를 다는 사람마다 몸 전체를 감싸는 빛기둥(에셋의 에미터 3 Beam)을 꼬리 간격마다 이만큼씩 뿌립니다. 0이면 끔.
+        // 짧게 살아 사람을 따라 오르므로, 빛기둥 안에 든 채 승천하는 것처럼 보입니다(동시 인원은 꼬리 상한과 같습니다)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
+        Uint32 mAscendBeamBurst{10};
+
         // 켜면 솟는 사람을 Idle 클립(똑바로 선 채 들려 올라감)으로 그립니다. 끄면 Fall 클립(팔다리를 휘저음)
         UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
         bool mAscendIdlePose{true};

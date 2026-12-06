@@ -63,6 +63,12 @@ namespace Engine {
         /** @brief 대기 무리를 풀어 걷게 합니다. @return 풀어 준 인원(아직 생기지 않은 인원 포함)입니다. */
         Uint32 ReleaseHoldGroup(Uint32 HoldGroup);
 
+        /** @brief 지금 걷고 있는 사람과 아직 생성 대기 중인 인원을 모두 HoldGroup 대기 무리로 묶어 제자리에 세웁니다. 이미 대기 무리이거나 표식이 붙은 사람은 뺍니다. ReleaseHoldGroup으로 풀 수 있습니다. @return 묶은 인원입니다. */
+        Uint32 HoldAllAgents(Uint32 HoldGroup);
+
+        /** @brief 격자 칸(X, Y, 층 Z)에 서 있는 HoldGroup 대기 무리의 인원입니다. 대기 무리는 CountAgentsInCell에 세지 않으므로 따로 묻습니다. */
+        Uint32 CountHeldAgentsInCell(Uint32 HoldGroup, Int32 CellX, Int32 CellY, Int32 CellZ) const;
+
         /** @brief 사람 하나에 붙일 새 표식 번호(0이 아님)입니다. 액터가 따로 그리는 사람(VIP 합류 인원)에 씁니다. */
         Uint32 AllocateAgentTag();
 
@@ -176,6 +182,9 @@ namespace Engine {
 
         /** @brief 아직 생기지 않은 인원(스포너 요청의 남은 수)입니다. */
         Uint32 GetPendingSpawnCount() const;
+
+        /** @brief 우리에 갇히지 않은 인원과 갇히지 않은 채 생길 인원의 합입니다. 0이면 바닥 스위치를 밟을 사람이 없습니다. */
+        Uint32 GetFreeCrowdCount() const;
 
         /**
          * @brief 한 프레임에 군중을 나눠 돌리는 최대 횟수입니다. 1이면 예전처럼 한 번(최대 0.05초)만 돌립니다.

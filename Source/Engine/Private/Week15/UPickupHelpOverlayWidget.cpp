@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <utility>
 
 namespace Engine {
@@ -61,7 +62,6 @@ namespace Engine {
 		constexpr float HoverScale{1.2f};
 		constexpr float HoverDuration{0.1f};
 
-		// 점프 데모 GIF(콘텐츠 루트 기준)
 		// 아이템 도움말 내용(명령별). 데모 GIF 경로는 콘텐츠 루트 기준이며 같은 경로는 한 번만 읽는다
 		// 문구나 영상을 바꾸려면 아래 항목의 값만 고친다
 		struct FHelpEntry {
@@ -87,6 +87,12 @@ namespace Engine {
 		}
 		// 구출 발판 데모 GIF(콘텐츠 루트 기준). 크기·재생 방식은 점프 데모와 같다
 		constexpr const char* SwitchDemoPath{"UI/Demos/demo_rescue_switch.gif"};
+		// 명령 배치 안내 페이지별 데모 GIF. 순서는 mPlacementPages와 같다(배치, 따라가기, 취소)
+		constexpr const char* PlacementDemoPaths[]{
+			"UI/Demos/demo_place.gif",
+			"UI/Demos/demo_follow.gif",
+			"UI/Demos/demo_cancel.gif",
+		};
 		// 데모를 넣는 칸(px). GIF의 가로세로 비율을 지키며 이 칸 안에 가장 크게 넣는다(점프 데모는 폭이 꽉 찬다)
 		constexpr float DemoWidth{640.0f};
 		constexpr float DemoMaxHeight{462.0f};
@@ -116,11 +122,30 @@ namespace Engine {
 		// 마지막 줄(지우는 방법) 앞에 더 두는 간격(px)
 		constexpr float PlacementLastLineExtraGap{12.0f};
 		constexpr float PlacementTextWidth{700.0f};
+		// 배치 안내 페이지의 제목과 설명 줄. 마지막 페이지가 아니면 확인 버튼이 다음 버튼이 된다
 		constexpr const char* PlacementTitleText{"명령 배치"};
 		constexpr const char* PlacementLineTexts[]{
 			"좌클릭을 누른 채 WASD로 방향을 정하고,",
-			"떼면 배치됩니다.",
+			"떼면 명령을 배치합니다.",
 		};
+		constexpr const char* FollowTitleText{"명령 따라가기"};
+		constexpr const char* FollowLineTexts[]{
+			"사람들은 놓인 명령을 따라",
+			"그 방향으로 움직입니다.",
+		};
+		constexpr const char* CancelTitleText{"명령 취소"};
+		constexpr const char* CancelLineTexts[]{
+			"명령이 놓인 칸에 서서",
+			"좌클릭하면 명령이 지워집니다.",
+		};
+		constexpr const char* NextText{"다음"};
+
+		// 명령 배치 안내에 데모가 있을 때의 위에서 아래로 쌓는 배치(px). 패널 높이는 데모 높이에 따라 정해진다
+		constexpr float PlacementDemoTopInset{120.0f};
+		constexpr float PlacementDemoGap{24.0f};
+		constexpr float PlacementDemoIconSize{100.0f};
+		constexpr float PlacementDemoLineGap{40.0f};
+		constexpr float PlacementDemoBottomInset{150.0f};
 
 		const FVector4 TextColor{1.0f, 1.0f, 1.0f, 1.0f};
 		const FVector4 TransparentColor{0.0f, 0.0f, 0.0f, 0.0f};
@@ -167,6 +192,47 @@ namespace Engine {
 		void FillParent(Engine::UWidget& Widget) {
 			Widget.SetAnchors({0.0f, 0.0f}, {1.0f, 1.0f});
 			Widget.SetOffsets(0.0f, 0.0f, 0.0f, 0.0f);
+		}
+
+		// 데모 프레임을 가로세로 비율을 지키며 DemoWidth x DemoMaxHeight 칸 안에 가장 크게 넣은 크기(px). 프레임이 없으면 0
+		void FitDemo(const Asset::UTexture2D* Frame, float& Width, float& Height) {
+			Width = 0.0f;
+			Height = 0.0f;
+
+			if (Frame != nullptr && Frame->GetSizeX() > 0 && Frame->GetSizeY() > 0) {
+				const float Aspect{static_cast<float>(Frame->GetSizeY()) / static_cast<float>(Frame->GetSizeX())};
+				Width = std::min(DemoWidth, DemoMaxHeight / Aspect);
+				Height = Width * Aspect;
+			}
+		}
+
+		// 명령 배치 안내 한 페이지의 세로 배치. 모든 값은 화면 가운데(패널 가운데) 기준 px
+		struct FPlacementLayout {
+			float mPanelHeight{};
+			float mDemoCenterY{};
+			float mIconCenterY{};
+			float mIconSize{};
+			float mFirstLineY{};
+			float mLineGap{};
+		};
+
+		// 데모가 없으면 고정 배치, 있으면 제목 아래부터 데모, 아이콘, 설명 줄 순으로 쌓아 패널 높이를 정한다
+		FPlacementLayout ComputePlacementLayout(bool DemoShown, float DemoHeight, std::size_t LineCount, bool HasIcons) {
+			if (!DemoShown) {
+				return {PlacementPanelHeight, 0.0f, PlacementIconCenterY, PlacementIconSize, PlacementFirstLineY, PlacementLineGap};
+			}
+
+			// 패널 위 끝을 0으로 놓고 아래로 쌓은 뒤 패널 가운데 기준으로 옮긴다
+			const float DemoTop{PlacementDemoTopInset};
+			const float IconTop{DemoTop + DemoHeight + PlacementDemoGap};
+			// 아이콘이 없는 페이지는 아이콘 칸을 비우고 설명 줄을 데모 바로 아래에 붙인다
+			const float IconBlock{HasIcons ? PlacementDemoIconSize + PlacementDemoGap : 0.0f};
+			const float FirstLine{IconTop + IconBlock + PlacementDemoLineGap * 0.5f};
+			const float LastLine{FirstLine + PlacementDemoLineGap * static_cast<float>(LineCount > 0 ? LineCount - 1 : 0) + PlacementLastLineExtraGap};
+			const float TotalHeight{LastLine + PlacementDemoLineGap * 0.5f + PlacementDemoBottomInset};
+			const float Half{TotalHeight * 0.5f};
+
+			return {TotalHeight,DemoTop + DemoHeight * 0.5f - Half, IconTop + PlacementDemoIconSize * 0.5f - Half, PlacementDemoIconSize, FirstLine - Half, PlacementDemoLineGap};
 		}
 	}
 
@@ -273,6 +339,7 @@ namespace Engine {
 
 		mPlacementHelp = true;
 		mCustomHelp = false;
+		mPlacementPageIndex = 0;
 		ApplyContent(Engine::EEscapeCommand::None);
 
 		return BeginOpen();
@@ -309,6 +376,14 @@ namespace Engine {
 
 		if (mCustomHelp) {
 			mActiveDemo = mCustomDemo;
+		} else if (mPlacementHelp) {
+			// 배치 안내는 페이지마다 데모가 하나씩이다. 미리 읽지 않았으면 지금 읽기 시작한다
+			mActiveDemo = nullptr;
+
+			if (mPlacementPageIndex < mPlacementDemos.size() && mPlacementPageIndex < std::size(PlacementDemoPaths)) {
+				mActiveDemo = &mPlacementDemos[mPlacementPageIndex];
+				BeginDemoLoad(*mActiveDemo, PlacementDemoPaths[mPlacementPageIndex]);
+			}
 		} else if (Entry != nullptr && Entry->mDemoPath != nullptr && Entry->mDemoPath[0] != '\0') {
 			// 명령 도움말 데모도 경로별 데모 맵을 쓴다. 미리 읽기 시작했으면 그대로 두고 아니면 지금 읽기 시작한다
 			mActiveDemo = &mCustomDemos[Entry->mDemoPath];
@@ -319,16 +394,13 @@ namespace Engine {
 
 		mDemoWanted = mActiveDemo != nullptr;
 		mDemoShown = mDemoWanted && mActiveDemo->mAnimation != nullptr;
+		mDemoElapsed = 0.0f;
 
 		const auto Show{[](Engine::UWidget* Widget, bool Shown) {
 			if (Widget != nullptr) {
 				Widget->SetVisibility(Shown ? Engine::ESlateVisibility::HitTestInvisible : Engine::ESlateVisibility::Collapsed);
 			}
 		}};
-
-		if (mTitle != nullptr) {
-			mTitle->SetText(mPlacementHelp ? PlacementTitleText : (Entry != nullptr ? Entry->mTitle : TitleText));
-		}
 
 		if (mBody != nullptr) {
 			mBody->SetText(Entry != nullptr ? Entry->mBody : BodyText);
@@ -337,25 +409,68 @@ namespace Engine {
 		Show(mDemo, mDemoShown);
 		Show(mBody, !mPlacementHelp);
 
-		for (const Engine::FControlIconClusterWidgets& Cluster : mPlacementIcons.mClusters) {
-			for (const Core::TArray<Engine::UImage*>& Row : Cluster.mRows) {
-				for (Engine::UImage* Icon : Row) {
-					Show(Icon, mPlacementHelp);
+		// 지금 페이지의 항목만 보인다
+		for (std::size_t Page{}; Page < mPlacementPages.size(); ++Page) {
+			const bool PageShown{mPlacementHelp && Page == mPlacementPageIndex};
+			const FPlacementPage& Current{mPlacementPages[Page]};
+
+			for (const Engine::FControlIconClusterWidgets& Cluster : Current.mIcons.mClusters) {
+				for (const Core::TArray<Engine::UImage*>& Row : Cluster.mRows) {
+					for (Engine::UImage* Icon : Row) {
+						Show(Icon, PageShown);
+					}
 				}
+			}
+
+			for (Engine::UTextBlock* Joiner : Current.mIcons.mJoiners) {
+				Show(Joiner, PageShown);
+			}
+
+			for (Engine::UTextBlock* Line : Current.mLines) {
+				Show(Line, PageShown);
 			}
 		}
 
-		for (Engine::UTextBlock* Joiner : mPlacementIcons.mJoiners) {
-			Show(Joiner, mPlacementHelp);
+		RefreshPlacementPageText();
+
+		// 명령 도움말은 표의 제목을 쓴다(배치 안내 제목은 RefreshPlacementPageText가 정한다)
+		if (!mPlacementHelp && Entry != nullptr && mTitle != nullptr) {
+			mTitle->SetText(Entry->mTitle);
+		}
+	}
+
+	void UPickupHelpOverlayWidget::RefreshPlacementPageText() {
+		const bool HasNextPage{mPlacementHelp && mPlacementPageIndex + 1 < mPlacementPages.size()};
+
+		if (mTitle != nullptr) {
+			mTitle->SetText(mPlacementHelp && mPlacementPageIndex < mPlacementPages.size() ? mPlacementPages[mPlacementPageIndex].mTitle : Core::FString{TitleText});
 		}
 
-		for (Engine::UTextBlock* Line : mPlacementLines) {
-			Show(Line, mPlacementHelp);
+		if (mConfirmLabel != nullptr) {
+			mConfirmLabel->SetText(HasNextPage ? NextText : ConfirmText);
 		}
 	}
 
 	float UPickupHelpOverlayWidget::GetPanelHeight() const {
-		return mPlacementHelp ? PlacementPanelHeight : PanelHeight;
+		if (!mPlacementHelp) {
+			return PanelHeight;
+		}
+
+		const bool HasPage{mPlacementPageIndex < mPlacementPages.size()};
+		const std::size_t LineCount{HasPage ? mPlacementPages[mPlacementPageIndex].mLines.size() : 0};
+		const bool HasIcons{HasPage && !mPlacementPages[mPlacementPageIndex].mIcons.mClusters.empty()};
+
+		return ComputePlacementLayout(mDemoShown, GetDemoHeight(), LineCount, HasIcons).mPanelHeight;
+	}
+
+	float UPickupHelpOverlayWidget::GetDemoHeight() const {
+		const Asset::UTexture2D* Frame{mDemoShown && mDemo != nullptr ? mDemo->GetTexture() : nullptr};
+
+		float FitWidth{};
+		float FitHeight{};
+		FitDemo(Frame, FitWidth, FitHeight);
+
+		return FitHeight;
 	}
 
 	bool UPickupHelpOverlayWidget::IsOpen() const {
@@ -415,6 +530,8 @@ namespace Engine {
 		}
 
 		PreloadCustomDemo(SwitchDemoPath);
+		// 배치 안내 데모는 크기만 잡아 두고 필요할 때(PreloadPlacementDemos나 안내를 열 때) 읽는다. 레벨마다 모두 읽으면 로딩이 길어진다
+		mPlacementDemos.resize(std::size(PlacementDemoPaths));
 
 		mDemo = Demo.get();
 		mContent->AddChild(std::move(Demo));
@@ -448,20 +565,35 @@ namespace Engine {
 	}
 
 	void UPickupHelpOverlayWidget::BuildPlacementItems() {
-		const Engine::UWorld* World{GetOwningWorld()};
 		// 아이콘은 조작법 띠의 것을 쓴다. 설명은 아래 줄들로 따로 보이므로 항목의 설명 글자는 비운다
-		const Engine::FControlPromptDesc Desc{"", {{{"mouse_left"}}, {{"keyboard_w"}, {"keyboard_a", "keyboard_s", "keyboard_d"}}}};
-		mPlacementIcons = Engine::BuildControlPromptWidgets(*mContent, World != nullptr ? World->GetAssets() : nullptr, Desc, PanelItemZOrder);
+		BuildPlacementPage(PlacementTitleText, {"", {{{"mouse_left"}}, {{"keyboard_w"}, {"keyboard_a", "keyboard_s", "keyboard_d"}}}}, {PlacementLineTexts[0], PlacementLineTexts[1]});
+		// 따라가기 페이지는 입력이 없어 아이콘이 없다
+		BuildPlacementPage(FollowTitleText, {"", {}}, {FollowLineTexts[0], FollowLineTexts[1]});
+		BuildPlacementPage(CancelTitleText, {"", {{{"mouse_left"}}}}, {CancelLineTexts[0], CancelLineTexts[1]});
+	}
 
-		if (mPlacementIcons.mLabel != nullptr) {
-			mPlacementIcons.mLabel->SetVisibility(Engine::ESlateVisibility::Collapsed);
+	void UPickupHelpOverlayWidget::BuildPlacementPage(const Core::FString& Title, const Engine::FControlPromptDesc& Desc, std::initializer_list<const char*> Lines) {
+		const Engine::UWorld* World{GetOwningWorld()};
+
+		FPlacementPage Page{};
+		Page.mTitle = Title;
+
+		// 아이콘이 없는 페이지는 아이콘 위젯을 만들지 않는다
+		if (!Desc.mClusters.empty()) {
+			Page.mIcons = Engine::BuildControlPromptWidgets(*mContent, World != nullptr ? World->GetAssets() : nullptr, Desc, PanelItemZOrder);
+
+			if (Page.mIcons.mLabel != nullptr) {
+				Page.mIcons.mLabel->SetVisibility(Engine::ESlateVisibility::Collapsed);
+			}
 		}
 
-		for (const char* Text : PlacementLineTexts) {
+		for (const char* Text : Lines) {
 			std::unique_ptr<Engine::UTextBlock> Line{MakeText("PickupHelpPlacementLine", Text)};
-			mPlacementLines.push_back(Line.get());
+			Page.mLines.push_back(Line.get());
 			mContent->AddChild(std::move(Line));
 		}
+
+		mPlacementPages.push_back(std::move(Page));
 	}
 
 	void UPickupHelpOverlayWidget::UpdateAnimation(float DeltaTime) {
@@ -488,6 +620,26 @@ namespace Engine {
 			case EState::Closed:
 				break;
 		}
+	}
+
+	bool UPickupHelpOverlayWidget::PreloadPlacementDemos() {
+		if (mRootCanvas == nullptr) {
+			return false;
+		}
+
+		for (std::size_t Page{}; Page < mPlacementDemos.size() && Page < std::size(PlacementDemoPaths); ++Page) {
+			BeginDemoLoad(mPlacementDemos[Page], PlacementDemoPaths[Page]);
+		}
+
+		PollDemoLoad();
+
+		bool Loading{};
+
+		for (const FDemo& Demo : mPlacementDemos) {
+			Loading = Loading || Demo.mLoad != nullptr;
+		}
+
+		return Loading;
 	}
 
 	void UPickupHelpOverlayWidget::BeginDemoLoad(FDemo& Demo, const Core::FString& Path) {
@@ -543,6 +695,12 @@ namespace Engine {
 
 		for (auto& Entry : mCustomDemos) {
 			if (PollDemo(Entry.second) && mActiveDemo == &Entry.second) {
+				ActiveFinished = true;
+			}
+		}
+
+		for (FDemo& Demo : mPlacementDemos) {
+			if (PollDemo(Demo) && mActiveDemo == &Demo) {
 				ActiveFinished = true;
 			}
 		}
@@ -605,18 +763,17 @@ namespace Engine {
 		PlaceCentered(mTitle, 0.0f, -CurrentPanelHeight * 0.5f + TitleInset, TextWidth, TitleFontSize * TextHeightPerFontSize, Scale);
 		PlaceCentered(mBody, 0.0f, mDemoShown ? DemoBodyCenterY : 0.0f, BodyTextWidth, BodyFontSize * TextHeightPerFontSize, Scale);
 
+		const bool HasPage{mPlacementHelp && mPlacementPageIndex < mPlacementPages.size()};
+		const std::size_t PageLineCount{HasPage ? mPlacementPages[mPlacementPageIndex].mLines.size() : 0};
+		const bool PageHasIcons{HasPage && !mPlacementPages[mPlacementPageIndex].mIcons.mClusters.empty()};
+		const FPlacementLayout Layout{ComputePlacementLayout(mDemoShown, GetDemoHeight(), PageLineCount, PageHasIcons)};
+
 		if (mDemo != nullptr) {
-			const Asset::UTexture2D* Frame{mDemo->GetTexture()};
 			float FitWidth{};
 			float FitHeight{};
+			FitDemo(mDemo->GetTexture(), FitWidth, FitHeight);
 
-			if (Frame != nullptr && Frame->GetSizeX() > 0 && Frame->GetSizeY() > 0) {
-				const float Aspect{static_cast<float>(Frame->GetSizeY()) / static_cast<float>(Frame->GetSizeX())};
-				FitWidth = std::min(DemoWidth, DemoMaxHeight / Aspect);
-				FitHeight = FitWidth * Aspect;
-			}
-
-			PlaceCentered(mDemo, 0.0f, DemoCenterY, FitWidth, FitHeight, Scale);
+			PlaceCentered(mDemo, 0.0f, mPlacementHelp ? Layout.mDemoCenterY : DemoCenterY, FitWidth, FitHeight, Scale);
 			mDemo->SetCornerRadius(DemoCornerRadius * Scale);
 		}
 		PlaceCentered(mConfirmButton, 0.0f, CurrentPanelHeight * 0.5f - ConfirmInset, ConfirmWidth, ConfirmHeight, Scale);
@@ -629,19 +786,24 @@ namespace Engine {
 			mBody->SetFontSize(BodyFontSize * Scale);
 		}
 
-		if (!mPlacementHelp) {
+		if (!mPlacementHelp || mPlacementPageIndex >= mPlacementPages.size()) {
 			return;
 		}
 
-		const Engine::FControlPromptMetrics Metrics{PlacementIconSize, BodyFontSize};
-		const float IconsWidth{Engine::MeasureControlIconsWidth(mPlacementIcons, Metrics)};
-		Engine::PlaceControlIcons(mPlacementIcons, {0.5f, 0.5f}, -IconsWidth * 0.5f, PlacementIconCenterY, Metrics, Scale);
+		// 지금 페이지만 놓는다. 다른 페이지 항목은 숨겨져 있다
+		const FPlacementPage& Page{mPlacementPages[mPlacementPageIndex]};
+		const Engine::FControlPromptMetrics Metrics{Layout.mIconSize, BodyFontSize};
 
-		for (std::size_t Index{}; Index < mPlacementLines.size(); ++Index) {
-			const float ExtraGap{Index + 1 == mPlacementLines.size() ? PlacementLastLineExtraGap : 0.0f};
-			const float CenterY{PlacementFirstLineY + PlacementLineGap * static_cast<float>(Index) + ExtraGap};
-			PlaceCentered(mPlacementLines[Index], 0.0f, CenterY, PlacementTextWidth, BodyFontSize * TextHeightPerFontSize, Scale);
-			mPlacementLines[Index]->SetFontSize(BodyFontSize * Scale);
+		if (PageHasIcons) {
+			const float IconsWidth{Engine::MeasureControlIconsWidth(Page.mIcons, Metrics)};
+			Engine::PlaceControlIcons(Page.mIcons, {0.5f, 0.5f}, -IconsWidth * 0.5f, Layout.mIconCenterY, Metrics, Scale);
+		}
+
+		for (std::size_t Index{}; Index < Page.mLines.size(); ++Index) {
+			const float ExtraGap{Index + 1 == Page.mLines.size() ? PlacementLastLineExtraGap : 0.0f};
+			const float CenterY{Layout.mFirstLineY + Layout.mLineGap * static_cast<float>(Index) + ExtraGap};
+			PlaceCentered(Page.mLines[Index], 0.0f, CenterY, PlacementTextWidth, BodyFontSize * TextHeightPerFontSize, Scale);
+			Page.mLines[Index]->SetFontSize(BodyFontSize * Scale);
 		}
 	}
 
@@ -674,6 +836,13 @@ namespace Engine {
 
 		if (Input != nullptr && Input->WasPressed(Core::EKey::Escape, Core::EInputRoute::Game)) {
 			BeginClose();
+
+			return;
+		}
+
+		// Space와 Enter는 확인 버튼을 누른 것과 같다(다음 페이지로 넘기거나 닫는다)
+		if (mState == EState::Open && Input != nullptr && (Input->WasPressed(Core::EKey::Space, Core::EInputRoute::Game) || Input->WasPressed(Core::EKey::Enter, Core::EInputRoute::Game))) {
+			HandleConfirmClicked();
 		}
 	}
 
@@ -741,6 +910,14 @@ namespace Engine {
 	}
 
 	void UPickupHelpOverlayWidget::HandleConfirmClicked() {
+		// 배치 안내는 마지막 페이지 전까지 다음 페이지로 넘기고, 마지막에서 닫는다
+		if (mPlacementHelp && mState == EState::Open && mPlacementPageIndex + 1 < mPlacementPages.size()) {
+			++mPlacementPageIndex;
+			ApplyContent(Engine::EEscapeCommand::None);
+
+			return;
+		}
+
 		BeginClose();
 	}
 }

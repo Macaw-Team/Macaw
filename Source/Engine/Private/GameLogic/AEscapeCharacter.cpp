@@ -11,7 +11,11 @@
 #include "Engine/Component/UCharacterMovementComponent.h"
 #include "Engine/Component/USkeletalMeshComponent.h"
 #include "Engine/Component/USpringArmComponent.h"
+#include "CoreUObject/Reflection/Cast.h"
+#include "Engine/APlayerController.h"
 #include "Engine/Audio/UAudioSubsystem.h"
+#include "Engine/Crowd/ACrowdSpawner.h"
+#include "Engine/ULevel.h"
 #include "Engine/Collision/FHitResult.h"
 #include "Engine/GameLogic/AEscapeCommandPickup.h"
 #include "Engine/GameLogic/AEscapeGrid.h"
@@ -76,6 +80,46 @@ namespace Engine {
 			Engine::PlayWeek15Sound(World, Engine::Week15Sound::CommandPlace[Index]);
 		}
 
+		// 맵의 입구 정문(본대 군중이 나오는 곳) 위치를 찾는다. 스위치를 기다리지 않는 스포너들의 인원 가중 평균
+		// 정문이 없거나(메뉴·천국 맵) 인원이 0이면 false
+		bool FindCrowdGateLocation(const Engine::UWorld* World, FVector& OutLocation) {
+			if (World == nullptr) {
+				return false;
+			}
+
+			FVector Sum{};
+			float TotalWeight{};
+
+			for (const Engine::ULevel* Level : World->GetActiveLevels()) {
+				if (Level == nullptr) {
+					continue;
+				}
+
+				for (const auto& Actor : Level->GetActors()) {
+					if (Actor == nullptr || Actor->IsPendingDestroy()) {
+						continue;
+					}
+
+					const auto* Spawner{CoreUObject::Cast<Engine::ACrowdSpawner>(Actor.get())};
+
+					if (Spawner == nullptr || !Spawner->GetWaitSwitchTag().empty() || Spawner->GetCount() <= 0) {
+						continue;
+					}
+
+					const float Weight{static_cast<float>(Spawner->GetCount())};
+					Sum += Spawner->GetActorLocation() * Weight;
+					TotalWeight += Weight;
+				}
+			}
+
+			if (TotalWeight <= 0.0f) {
+				return false;
+			}
+
+			OutLocation = Sum * (1.0f / TotalWeight);
+			return true;
+		}
+
 		// 음높이를 바꿔 소리를 낸다. 오디오가 없으면 아무것도 하지 않음
 		void PlayPitchedSound(const Engine::UWorld* World, const char* Path, float Volume, float Pitch) {
 			const Engine::UGameInstance* GameInstance{World != nullptr ? World->GetGameInstance() : nullptr};
@@ -123,6 +167,42 @@ namespace Engine {
 		// 줌은 처음 카메라 거리에서 시작
 		if (const Engine::USpringArmComponent* Boom{GetCameraBoom()}) {
 			mZoomTargetDistance = std::clamp(Boom->GetTargetArmLength(), std::min(mMinZoomDistance, mMaxZoomDistance), std::max(mMinZoomDistance, mMaxZoomDistance));
+		}
+
+		FaceCameraTowardCrowdGate();
+	}
+
+	// 플레이 시작 때 카메라가 입구 정문(군중이 쏟아져 나오는 문)을 정면으로 바라보게 yaw 를 돌린다. 모든 맵에 적용, 정문이 없는 맵은 그대로
+	void AEscapeCharacter::FaceCameraTowardCrowdGate() {
+		Engine::USpringArmComponent* Boom{GetCameraBoom()};
+		FVector Gate{};
+
+		if (Boom == nullptr || !FindCrowdGateLocation(GetWorld(), Gate)) {
+			return;
+		}
+
+		const FVector Location{GetActorLocation()};
+		const float DeltaX{Gate.x - Location.x};
+		const float DeltaY{Gate.y - Location.y};
+
+		// 정문 바로 위에서 시작하면 방향이 정해지지 않으므로 그대로 둠
+		if (DeltaX * DeltaX + DeltaY * DeltaY < 1.0f) {
+			return;
+		}
+
+		const float Yaw{std::atan2(DeltaY, DeltaX) * 180.0f / 3.14159265358979323846f};
+		FRotator Rotation{Boom->GetControlRotation()};
+		Rotation.yaw = Yaw;
+		Boom->SetControlRotation(Rotation);
+		Boom->UpdateDesiredArmLocation(0.0f);
+
+		// 컨트롤러 마우스 룩을 쓰는 경우 스프링 암이 컨트롤러 회전을 따르므로 같이 맞춤
+		if (Engine::UWorld* World{GetWorld()}) {
+			if (Engine::APlayerController* Controller{World->GetFirstPlayerController()}; Controller != nullptr && Controller->GetPawn() == this) {
+				FRotator ControlRotation{Controller->GetControlRotation()};
+				ControlRotation.yaw = Yaw;
+				Controller->SetControlRotation(ControlRotation);
+			}
 		}
 	}
 
