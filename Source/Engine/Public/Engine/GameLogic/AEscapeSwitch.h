@@ -11,6 +11,7 @@
 namespace Engine {
 
 	class UStaticMeshComponent;
+	class UBillboardTextComponent;
 
 	// 격자 한 칸에 맞춰 놓는 바닥 스위치. 군중이 RequiredCount 명 이상 그 칸에 올라서면 한 번 눌리고(다시 올라오지 않음)
 	// OnSwitchPressed 를 알림. 이때 WaitSwitchTag 가 이 스위치의 SwitchTag 와 같은 군중 스포너들이 군중을 내보냄
@@ -90,6 +91,10 @@ namespace Engine {
 		void ApplyButtonHeight();
 		// 판과 버튼 머티리얼. 버튼은 바닥까지 눌린 뒤(mPressedLook)부터 눌림 색
 		void ApplyMaterials();
+		// 필요 인원 표시(판 둘레 눈금 + 머리 위 "n/필요" 숫자)를 실행 중에만 만듦. 맵에 저장되지 않음
+		void BuildCountIndicator();
+		// 칸 위 인원만큼 눈금을 켜고 숫자를 바꿈
+		void UpdateCountIndicator(Uint32 Count);
 
 	private:
 		// 스위치 태그(예: "GateA"). 같은 태그를 WaitSwitchTag 에 적은 군중 스포너가 눌릴 때 군중을 내보냄. 비우면 알림만 보냄
@@ -119,6 +124,30 @@ namespace Engine {
 		UPROPERTY(Edit, Serialize, Category = "Switch", Getter = IsSnapToGrid, Setter = SetSnapToGrid)
 		bool mSnapToGrid{true};
 
+		// 몇 명이 밟아야 하는지 보여 줌: 판 둘레 눈금(필요 인원만큼, 많으면 24칸으로 나눔)이 올라선 인원만큼 켜지고, 머리 위에 "7/20" 숫자
+		UPROPERTY(Edit, Serialize, Category = "Count Indicator")
+		bool mShowCountIndicator{true};
+
+		// 머리 위 숫자를 띄울 높이(m). 0 이하이면 숫자는 안 보이고 눈금만
+		UPROPERTY(Edit, Serialize, Category = "Count Indicator")
+		float mCountLabelHeight{2.5f};
+
+		// 머리 위 숫자 크기
+		UPROPERTY(Edit, Serialize, Category = "Count Indicator")
+		float mCountLabelSize{1.2f};
+
+		// 숫자가 벽·메시에 가려지면 안 보이게(깊이 비교). 끄면 메시를 뚫고 늘 보임
+		UPROPERTY(Edit, Serialize, Category = "Count Indicator")
+		bool mCountLabelDepthTest{true};
+
+		// 켜진 눈금 머티리얼(밝은 발광)
+		UPROPERTY(Edit, Serialize, Category = "Count Indicator", Meta = (AssetType = "Material", EmptyLabel = "Default"))
+		Core::FString mIndicatorLitMaterialPath{"Materials/M_GoalGlow.masset"};
+
+		// 꺼진 눈금 머티리얼(어두운 회색)
+		UPROPERTY(Edit, Serialize, Category = "Count Indicator", Meta = (AssetType = "Material", EmptyLabel = "Default"))
+		Core::FString mIndicatorDimMaterialPath{"Materials/Switch/M_SwitchFrame.masset"};
+
 		UPROPERTY(Edit, Serialize, Category = "Switch", Getter = IsSwitchEnabled, Setter = SetSwitchEnabled)
 		bool mEnabled{true};
 
@@ -135,6 +164,9 @@ namespace Engine {
 		float mPressElapsed{};
 		bool mPressedLook{};
 		bool mSnapping{};
+		Core::TArray<Engine::UStaticMeshComponent*> mSegments{};  ///< 필요 인원 눈금(실행 중에만 만든 컴포넌트)
+		Engine::UBillboardTextComponent* mCountLabel{};           ///< 머리 위 "n/필요" 숫자
+		Int32 mShownCount{-1};                                    ///< 지금 보여 주는 인원. 바뀔 때만 다시 그림
 	};
 
 }
