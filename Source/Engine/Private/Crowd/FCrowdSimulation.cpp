@@ -154,8 +154,9 @@ namespace Engine {
             return;
         }
 
-        // 프레임이 크게 튀면(중단점, 로딩) 사람이 벽을 뚫지 않게 시간을 자릅니다.
-        const float StepTime{std::min(DeltaTime, 1.0f / 20.0f)};
+        // 프레임이 비정상적으로 튀면(중단점, 로딩) 사람이 벽을 뚫지 않게 시간을 자릅니다.
+        // 배속(최대 16배)의 정상 프레임은 넘지 않도록 넉넉하게 둡니다.
+        const float StepTime{std::min(DeltaTime, 0.5f)};
 
         using FClock = std::chrono::steady_clock;
         const auto FrameStart{FClock::now()};
