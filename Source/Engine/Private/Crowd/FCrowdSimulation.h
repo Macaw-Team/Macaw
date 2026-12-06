@@ -51,7 +51,10 @@ namespace Engine {
          * @param[out] Message 결과 요약입니다.
          * @return 요청을 받았으면 true입니다. 생성 칸이 없으면 false입니다.
          */
-        bool AddSpawn(const FVector& SpawnLocation, float SpawnRadius, Uint32 Count, Engine::ECrowdHeading Heading, Core::FString& Message, Uint32 Tag = 0);
+        bool AddSpawn(const FVector& SpawnLocation, float SpawnRadius, Uint32 Count, Engine::ECrowdHeading Heading, Core::FString& Message, Uint32 Tag = 0, Uint32 HoldGroup = 0);
+
+        /** @brief 대기 무리(HoldGroup) 번호가 붙은 사람을 모두 풀어 걷게 합니다. 아직 생성 대기 중인 인원도 풀린 채로 나옵니다. @return 풀어 준 인원입니다. */
+        Uint32 ReleaseHoldGroup(Uint32 HoldGroup);
 
         /** @brief 이번 프레임에 골 볼륨 범위가 필요한지 봅니다. 표를 구울 때만 필요합니다. */
         bool NeedsEscapeGoals(const Engine::AEscapeGrid* Grid) const;
@@ -188,6 +191,7 @@ namespace Engine {
             bool mResolved{};                                                  ///< 생성 칸을 골랐으면 true
             float mSpawnCarry{};                                               ///< 초당 생성 인원을 프레임으로 나눌 때 남은 소수점 인원
             Uint32 mTag{};                                                     ///< 만든 사람에게 붙일 표식. 0이면 일반 사람
+            Uint32 mHold{};                                                    ///< 만든 사람을 묶어 둘 대기 무리 번호. 0이면 바로 걷습니다
         };
 
         /** @brief 요청의 생성 칸을 고릅니다. 칸이 없으면 인원을 0으로 만들고 Message에 원인을 남깁니다. */

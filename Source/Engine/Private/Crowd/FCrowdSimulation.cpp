@@ -32,7 +32,7 @@ namespace Engine {
 
     FCrowdSimulation::~FCrowdSimulation() = default;
 
-    bool FCrowdSimulation::AddSpawn(const FVector& SpawnLocation, float SpawnRadius, Uint32 Count, Engine::ECrowdHeading Heading, Core::FString& Message, Uint32 Tag) {
+    bool FCrowdSimulation::AddSpawn(const FVector& SpawnLocation, float SpawnRadius, Uint32 Count, Engine::ECrowdHeading Heading, Core::FString& Message, Uint32 Tag, Uint32 HoldGroup) {
         // 군중이 없으면 만듭니다. 생성 위치는 요청마다 따로 들고 있으므로 칸 창구에는 넘기지 않습니다.
         if (mGround == nullptr) {
             mGround = std::make_unique<Engine::FCrowdEscapeGround>(FVector{}, 0.0f);
@@ -44,6 +44,7 @@ namespace Engine {
         Request.mPending = std::min(Count, mSettings.mMaxAgents);
         Request.mHeading = Heading;
         Request.mTag = Tag;
+        Request.mHold = HoldGroup;
 
         // 격자가 이미 준비됐으면(게임 중 이벤트로 부른 경우) 바로 칸을 고르고, 아니면 BindEscapeGrid()가 처음 준비될 때 고릅니다.
         bool Accepted{true};
@@ -193,7 +194,15 @@ namespace Engine {
 
                     Engine::FCrowdContext SpawnContext{mAgents, *mGround, mSettings, mNeighbors, mStats, mRandom, Request.mCells, Request.mPending, Request.mHeading, StepTime, mChangedCells, &Request.mSpawnCarry};
                     SpawnContext.mSpawnTag = Request.mTag;
+                    const Uint32 FirstNew{mAgents.Num()};
                     mProcessors[0]->Execute(SpawnContext);
+
+                    // 대기 무리로 만든 사람은 풀려날 때까지 묶어 둡니다.
+                    if (Request.mHold != 0) {
+                        for (Uint32 Index{FirstNew}; Index < mAgents.Num(); ++Index) {
+                            mAgents.mHold[Index] = Request.mHold;
+                        }
+                    }
                 }
 
                 // 다 만든 요청은 지웁니다. 아직 칸을 못 고른(격자 준비 전) 요청은 남깁니다.
@@ -303,6 +312,30 @@ namespace Engine {
         }
 
         SyncTrails(World, DeltaTime);
+    }
+
+    Uint32 FCrowdSimulation::ReleaseHoldGroup(Uint32 HoldGroup) {
+        if (HoldGroup == 0) {
+            return 0;
+        }
+
+        Uint32 Released{};
+
+        for (Uint32 Index{}; Index < mAgents.Num(); ++Index) {
+            if (mAgents.mHold[Index] == HoldGroup) {
+                mAgents.mHold[Index] = 0;
+                ++Released;
+            }
+        }
+
+        for (FSpawnRequest& Request : mSpawnRequests) {
+            if (Request.mHold == HoldGroup) {
+                Request.mHold = 0;
+                Released += Request.mPending;
+            }
+        }
+
+        return Released;
     }
 
     void FCrowdSimulation::AddLightColumn(const FVector& Base, float Height, float Radius) {
@@ -441,7 +474,8 @@ namespace Engine {
         Uint32 Count{};
 
         for (Uint32 Index{}; Index < mAgents.Num(); ++Index) {
-            if (mAgents.mCellX[Index] == X && mAgents.mCellY[Index] == Y && mAgents.mCellZ[Index] == Z
+            // 갇혀 있는 대기 무리(mHold)는 세지 않습니다. 갇힌 사람들이 스위치를 스스로 눌러 미리 풀려나지 않게 합니다.
+            if (mAgents.mCellX[Index] == X && mAgents.mCellY[Index] == Y && mAgents.mCellZ[Index] == Z && mAgents.mHold[Index] == 0
                 && mAgents.mState[Index] != Engine::ECrowdAgentState::Fall && mAgents.mRemove[Index] == Engine::ECrowdRemoveReason::None) {
                 ++Count;
             }

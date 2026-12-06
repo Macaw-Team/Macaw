@@ -492,6 +492,13 @@ namespace Engine {
 
             // 곡선 반지름 = 걷기 속도 ÷ 회전 속도. 90도로 꺾을 때는 이 반지름만큼 미리 돌기 시작해야
             // 곡선의 가운데가 꺾는 지점을 지나갑니다. 늦게 돌면 바깥으로 부풀어 가장자리 밖으로 나갑니다.
+            // 갇혀 있는 대기 무리: 풀려날 때까지 제자리에 섭니다. 회전·점프도 미룹니다(칸 명령은 이미 받아 두었다가 풀린 뒤 따릅니다).
+            if (Agents.mHold[Index] != 0) {
+                Agents.mVelX[Index] = 0.0f;
+                Agents.mVelY[Index] = 0.0f;
+                continue;
+            }
+
             const float TurnRate{Agents.mTurnRate[Index]};
             const float TurnRadius{Agents.mWalkSpeed[Index] / TurnRate};
 

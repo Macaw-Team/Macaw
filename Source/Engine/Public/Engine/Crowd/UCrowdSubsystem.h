@@ -55,7 +55,13 @@ namespace Engine {
          * @param[in] Tag 만든 사람에게 붙일 표식입니다. 0이면 일반 사람이고, 0이 아니면 BAT로 그리지 않아 액터가 따로 그립니다(AllocateAgentTag로 받음).
          * @return 요청을 받았으면 true입니다. 플레이 중(Starting 또는 Playing)인 게임·PIE 월드가 아니거나 생성 칸이 없으면 false입니다.
          */
-        bool AddSpawn(const FVector& SpawnLocation, float SpawnRadius, Uint32 Count, Engine::ECrowdHeading Heading, Core::FString& Message, Uint32 Tag = 0);
+        bool AddSpawn(const FVector& SpawnLocation, float SpawnRadius, Uint32 Count, Engine::ECrowdHeading Heading, Core::FString& Message, Uint32 Tag = 0, Uint32 HoldGroup = 0);
+
+        /** @brief 대기 무리에 붙일 새 번호(0이 아님)입니다. AddSpawn의 HoldGroup으로 넘기면 그 사람들은 ReleaseHoldGroup까지 제자리에 섭니다. */
+        Uint32 AllocateHoldGroup();
+
+        /** @brief 대기 무리를 풀어 걷게 합니다. @return 풀어 준 인원(아직 생기지 않은 인원 포함)입니다. */
+        Uint32 ReleaseHoldGroup(Uint32 HoldGroup);
 
         /** @brief 사람 하나에 붙일 새 표식 번호(0이 아님)입니다. 액터가 따로 그리는 사람(VIP 합류 인원)에 씁니다. */
         Uint32 AllocateAgentTag();
@@ -198,7 +204,8 @@ namespace Engine {
         CoreUObject::FDelegateHandle mCellInfoChangedHandle{};          ///< 그 구독의 핸들
         Uint32 mFallEventSerial{};                                      ///< GetFallEventSerial()이 돌려주는 번호
         Uint32 mBurnEventSerial{};                                      ///< GetBurnEventSerial()이 돌려주는 번호
-        Uint32 mNextAgentTag{1};                                        ///< AllocateAgentTag()가 다음에 줄 번호
+        Uint32 mNextAgentTag{1};
+        Uint32 mNextHoldGroup{1};                                       ///< AllocateHoldGroup()이 다음에 줄 번호                                        ///< AllocateAgentTag()가 다음에 줄 번호
     };
 
 }
