@@ -19,7 +19,9 @@ namespace Engine {
 	// 노드 상태: 다음 스테이지보다 앞은 클리어, 다음 스테이지는 현재, 그 뒤는 잠김
 	// 노드 아래에는 그 스테이지의 VIP를 한 줄로 늘어놓는다(UVipRecordSubsystem의 기록: 구출, 추락, 구조 대기. 잠긴 스테이지는 "?")
 	// 열린 스테이지를 선택하면 VIP 칸 사이가 벌어지며 아래에 이름(Week15Levels의 VIP 이름)이 나타나, 들어가기 전에 누가 있는지 보인다
-	// 선택한 스테이지에 아직 구하지 못한 VIP가 있으면 옆에 "살려주세요..!" 말풍선을 띄운다
+	// 선택한 스테이지에 아직 구하지 못한 VIP가 있으면 옆에 "살려주세요..!", 모두 구했으면 "감사합니다!" 말풍선을 띄운다
+	// 고를 수 있는 범위는 넘겨받은 다음 스테이지와 진행 기록(UVipRecordSubsystem)으로 연 스테이지 중 더 뒤까지다
+	// 디버그: F7을 누르면 모든 스테이지를 연다
 	// 화면 아래에는 조작 안내 띠가 올라온다
 	// 입력: ←→/A·D로 고르고 Enter·Space로 그 스테이지로 넘어간다. 열린 노드를 좌클릭하면 그 노드를 고르고, 고른 노드를 좌클릭하면 넘어간다. 닫을 수 있으면 Esc로 닫기를 요청한다
 	// 닫을 때는 등장 연출을 거꾸로 재생한 뒤 숨는다
@@ -74,6 +76,8 @@ namespace Engine {
 			// 구출일 때 뒤에 까는 빛 번짐
 			Engine::UImage* mGlow{};
 			Engine::UImage* mCircle{};
+			// VIP 사진. 사진이 있으면 사람 모양 대신 동그라미 안에 넣는다(없으면 nullptr)
+			Engine::UImage* mPortrait{};
 			// 사람 모양(머리, 몸)
 			Engine::UImage* mHead{};
 			Engine::UImage* mBody{};
@@ -130,6 +134,8 @@ namespace Engine {
 		Engine::UImage* mBubble{};
 		Engine::UImage* mBubbleTail{};
 		Engine::UTextBlock* mBubbleText{};
+		// 말풍선이 지금 감사 인사를 보이는지. 글자가 바뀔 때만 다시 넣는다
+		bool mBubbleThanks{};
 		Engine::UTextBlock* mStageLabel{};
 		Engine::UTextBlock* mNameLabel{};
 		Engine::UControlsBarWidget* mControlsBar{};

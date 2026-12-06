@@ -238,8 +238,8 @@ namespace Engine {
 			return;
 		}
 
-		// 저장된 진행 상황이 아직 없으므로 메뉴에서는 모든 스테이지를 고를 수 있게 한다
-		Overlay->SetNextLevelIndex(-1);
+		// 메뉴에서는 진행 기록(UVipRecordSubsystem)으로 연 스테이지까지만 고를 수 있다. 오버레이가 기록을 직접 읽으므로 첫 스테이지만 넘긴다
+		Overlay->SetNextLevelIndex(0);
 		// 메뉴에서 열면 첫 스테이지(튜토리얼)부터 보여 준다
 		Overlay->SetSelectedLevelIndex(0);
 		Overlay->SetCanClose(true);

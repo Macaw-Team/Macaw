@@ -54,13 +54,16 @@ namespace Engine {
 		constexpr float ConfirmHeight{60.0f};
 		constexpr float BodyFontSize{28.0f};
 		constexpr float TextWidth{600.0f};
+		// 설명 한 줄 폭. 볼륨 도움말의 긴 설명도 한 줄에 들어가게 패널 폭에 가깝게 둔다
+		constexpr float BodyTextWidth{700.0f};
 		constexpr float TextHeightPerFontSize{1.5f};
 		constexpr float HoverIdleOpacity{0.7f};
 		constexpr float HoverScale{1.2f};
 		constexpr float HoverDuration{0.1f};
 
+		// 점프 데모 GIF(콘텐츠 루트 기준)
 		// 아이템 도움말 내용(명령별). 데모 GIF 경로는 콘텐츠 루트 기준이며 같은 경로는 한 번만 읽는다
-		// 하이점프는 새 문구와 영상이 준비되기 전까지 일반 점프와 같은 내용을 쓴다. 준비되면 아래 HighJump 항목의 세 값만 바꾼다
+		// 문구나 영상을 바꾸려면 아래 항목의 값만 고친다
 		struct FHelpEntry {
 			Engine::EEscapeCommand mCommand;
 			const char* mTitle;
@@ -84,8 +87,9 @@ namespace Engine {
 		}
 		// 구출 발판 데모 GIF(콘텐츠 루트 기준). 크기·재생 방식은 점프 데모와 같다
 		constexpr const char* SwitchDemoPath{"UI/Demos/demo_rescue_switch.gif"};
-		// 데모를 보이는 폭(px). 높이는 GIF의 가로세로 비율을 따른다
+		// 데모를 넣는 칸(px). GIF의 가로세로 비율을 지키며 이 칸 안에 가장 크게 넣는다(점프 데모는 폭이 꽉 찬다)
 		constexpr float DemoWidth{640.0f};
+		constexpr float DemoMaxHeight{462.0f};
 		// 긴 프레임에 재생이 크게 건너뛰지 않게 한 프레임 시간을 제한한다
 		constexpr float DemoMaxStepSeconds{0.1f};
 
@@ -216,9 +220,50 @@ namespace Engine {
 		}
 
 		mPlacementHelp = false;
-		mRescueSwitchHelp = false;
+		mCustomHelp = false;
 		ApplyContent(Command);
 		BeginOpen();
+	}
+
+	bool UPickupHelpOverlayWidget::OpenCustomHelp(const Core::FString& Title, const Core::FString& Body, const Core::FString& DemoPath) {
+		if (mState != EState::Closed || mRootCanvas == nullptr) {
+			return false;
+		}
+
+		mPlacementHelp = false;
+		mCustomHelp = true;
+
+		// 처음 여는 GIF면 여기서 읽기 시작하고, 끝나기 전에는 데모 없이 열었다가 끝나는 대로 보인다
+		mCustomDemo = nullptr;
+
+		if (!DemoPath.empty()) {
+			mCustomDemo = &mCustomDemos[DemoPath];
+			BeginDemoLoad(*mCustomDemo, DemoPath);
+		}
+
+		ApplyContent(Engine::EEscapeCommand::None);
+
+		if (mTitle != nullptr) {
+			mTitle->SetText(Title);
+		}
+
+		if (mBody != nullptr) {
+			mBody->SetText(Body);
+		}
+
+		return BeginOpen();
+	}
+
+	void UPickupHelpOverlayWidget::PreloadCustomDemo(const Core::FString& DemoPath) {
+		if (DemoPath.empty()) {
+			return;
+		}
+
+		BeginDemoLoad(mCustomDemos[DemoPath], DemoPath);
+	}
+
+	bool UPickupHelpOverlayWidget::OpenRescueSwitchHelp() {
+		return OpenCustomHelp(SwitchTitleText, SwitchBodyText, SwitchDemoPath);
 	}
 
 	bool UPickupHelpOverlayWidget::OpenPlacementHelp() {
@@ -227,19 +272,7 @@ namespace Engine {
 		}
 
 		mPlacementHelp = true;
-		mRescueSwitchHelp = false;
-		ApplyContent(Engine::EEscapeCommand::None);
-
-		return BeginOpen();
-	}
-
-	bool UPickupHelpOverlayWidget::OpenRescueSwitchHelp() {
-		if (mState != EState::Closed || mRootCanvas == nullptr) {
-			return false;
-		}
-
-		mPlacementHelp = false;
-		mRescueSwitchHelp = true;
+		mCustomHelp = false;
 		ApplyContent(Engine::EEscapeCommand::None);
 
 		return BeginOpen();
@@ -272,20 +305,20 @@ namespace Engine {
 	}
 
 	void UPickupHelpOverlayWidget::ApplyContent(Engine::EEscapeCommand Command) {
-		const FHelpEntry* Entry{mPlacementHelp || mRescueSwitchHelp ? nullptr : FindHelpEntry(Command)};
-		const char* DemoPath{mRescueSwitchHelp ? SwitchDemoPath : (Entry != nullptr ? Entry->mDemoPath : nullptr)};
+		const FHelpEntry* Entry{mCustomHelp || mPlacementHelp ? nullptr : FindHelpEntry(Command)};
 
-		mCurrentDemoSlot = -1;
-
-		for (Index_t Index{}; DemoPath != nullptr && Index < mDemoSlots.size(); ++Index) {
-			if (mDemoSlots[Index].mPath == DemoPath) {
-				mCurrentDemoSlot = static_cast<Int32>(Index);
-				break;
-			}
+		if (mCustomHelp) {
+			mActiveDemo = mCustomDemo;
+		} else if (Entry != nullptr && Entry->mDemoPath != nullptr && Entry->mDemoPath[0] != '\0') {
+			// 명령 도움말 데모도 경로별 데모 맵을 쓴다. 미리 읽기 시작했으면 그대로 두고 아니면 지금 읽기 시작한다
+			mActiveDemo = &mCustomDemos[Entry->mDemoPath];
+			BeginDemoLoad(*mActiveDemo, Entry->mDemoPath);
+		} else {
+			mActiveDemo = nullptr;
 		}
 
-		mDemoWanted = DemoPath != nullptr;
-		mDemoShown = mDemoWanted && GetDemoAnimation() != nullptr;
+		mDemoWanted = mActiveDemo != nullptr;
+		mDemoShown = mDemoWanted && mActiveDemo->mAnimation != nullptr;
 
 		const auto Show{[](Engine::UWidget* Widget, bool Shown) {
 			if (Widget != nullptr) {
@@ -294,11 +327,11 @@ namespace Engine {
 		}};
 
 		if (mTitle != nullptr) {
-			mTitle->SetText(mPlacementHelp ? PlacementTitleText : (mRescueSwitchHelp ? SwitchTitleText : (Entry != nullptr ? Entry->mTitle : TitleText)));
+			mTitle->SetText(mPlacementHelp ? PlacementTitleText : (Entry != nullptr ? Entry->mTitle : TitleText));
 		}
 
 		if (mBody != nullptr) {
-			mBody->SetText(mRescueSwitchHelp ? SwitchBodyText : (Entry != nullptr ? Entry->mBody : BodyText));
+			mBody->SetText(Entry != nullptr ? Entry->mBody : BodyText);
 		}
 
 		Show(mDemo, mDemoShown);
@@ -376,42 +409,12 @@ namespace Engine {
 		Demo->SetZOrder(PanelItemZOrder);
 		Demo->SetVisibility(Engine::ESlateVisibility::Collapsed);
 
-		const Engine::UWorld* World{GetOwningWorld()};
-
-		// 표의 데모 경로와 구출 발판 데모를 중복 없이 슬롯으로 모은다
-		mDemoSlots.clear();
-
-		const auto AddSlot{[this](const char* Path) {
-			for (const FDemoSlot& Slot : mDemoSlots) {
-				if (Slot.mPath == Path) {
-					return;
-				}
-			}
-
-			FDemoSlot Slot{};
-			Slot.mPath = Path;
-			mDemoSlots.push_back(std::move(Slot));
-		}};
-
-		for (const FHelpEntry& Entry : HelpEntries) {
-			if (Entry.mDemoPath != nullptr) {
-				AddSlot(Entry.mDemoPath);
-			}
-		}
-
-		AddSlot(SwitchDemoPath);
-
 		// 레벨 시작을 막지 않게 워커 스레드에서 읽는다. 끝나기 전에 창을 열면 데모 없이 열고 끝나는 대로 보인다
-		if (Asset::FAssetManager* Assets{World != nullptr ? World->GetAssets() : nullptr}) {
-			for (FDemoSlot& Slot : mDemoSlots) {
-				Core::FString Error{};
-				Slot.mLoad = Assets->BeginLoadAnimatedTexture(Core::FilePath::FromUtf8(Slot.mPath), Error);
-
-				if (Slot.mLoad == nullptr) {
-					MACAW_LOG(LogPickupHelp, Warning, "[PickupHelp] Cannot load demo '{}': {}", Slot.mPath, Error);
-				}
-			}
+		for (const FHelpEntry& Entry : HelpEntries) {
+			PreloadCustomDemo(Entry.mDemoPath);
 		}
+
+		PreloadCustomDemo(SwitchDemoPath);
 
 		mDemo = Demo.get();
 		mContent->AddChild(std::move(Demo));
@@ -487,40 +490,65 @@ namespace Engine {
 		}
 	}
 
-	void UPickupHelpOverlayWidget::PollDemoLoad() {
-		const bool Loading{std::any_of(mDemoSlots.begin(), mDemoSlots.end(), [](const FDemoSlot& Slot) {
-			return Slot.mLoad != nullptr;
-		})};
-
-		if (!Loading) {
+	void UPickupHelpOverlayWidget::BeginDemoLoad(FDemo& Demo, const Core::FString& Path) {
+		if (Demo.mPath == Path && (Demo.mAnimation != nullptr || Demo.mLoad != nullptr)) {
 			return;
 		}
+
+		Demo.mPath = Path;
+		Demo.mAnimation.reset();
+		Demo.mLoad.reset();
 
 		const Engine::UWorld* World{GetOwningWorld()};
 		Asset::FAssetManager* Assets{World != nullptr ? World->GetAssets() : nullptr};
 
-		if (Assets == nullptr) {
+		if (Assets == nullptr || Path.empty()) {
 			return;
 		}
 
-		// 로드가 끝났으면 결과를 받아 두고 로드를 비운다
-		for (FDemoSlot& Slot : mDemoSlots) {
-			Core::FString Error{};
+		Core::FString Error{};
+		Demo.mLoad = Assets->BeginLoadAnimatedTexture(Core::FilePath::FromUtf8(Path), Error);
 
-			if (Slot.mLoad == nullptr || !Assets->TryFinishLoadAnimatedTexture(*Slot.mLoad, Error)) {
-				continue;
-			}
+		if (Demo.mLoad == nullptr) {
+			MACAW_LOG(LogPickupHelp, Warning, "[PickupHelp] Cannot load demo '{}': {}", Path, Error);
+		}
+	}
 
-			Slot.mAnimation = Slot.mLoad->GetResult();
-			Slot.mLoad.reset();
+	bool UPickupHelpOverlayWidget::PollDemo(FDemo& Demo) {
+		if (Demo.mLoad == nullptr) {
+			return false;
+		}
 
-			if (Slot.mAnimation == nullptr) {
-				MACAW_LOG(LogPickupHelp, Warning, "[PickupHelp] Cannot load demo '{}': {}", Slot.mPath, Error);
+		const Engine::UWorld* World{GetOwningWorld()};
+		Asset::FAssetManager* Assets{World != nullptr ? World->GetAssets() : nullptr};
+		Core::FString Error{};
+
+		if (Assets == nullptr || !Assets->TryFinishLoadAnimatedTexture(*Demo.mLoad, Error)) {
+			return false;
+		}
+
+		Demo.mAnimation = Demo.mLoad->GetResult();
+		Demo.mLoad.reset();
+
+		if (Demo.mAnimation == nullptr) {
+			MACAW_LOG(LogPickupHelp, Warning, "[PickupHelp] Cannot load demo '{}': {}", Demo.mPath, Error);
+			return false;
+		}
+
+		return true;
+	}
+
+	void UPickupHelpOverlayWidget::PollDemoLoad() {
+		bool ActiveFinished{};
+
+		for (auto& Entry : mCustomDemos) {
+			if (PollDemo(Entry.second) && mActiveDemo == &Entry.second) {
+				ActiveFinished = true;
 			}
 		}
 
 		// 이미 열려 있는 창이면 지금부터 데모를 보인다
-		if (mState != EState::Closed && mDemoWanted && !mDemoShown && GetDemoAnimation() != nullptr) {
+		if (ActiveFinished && mState != EState::Closed && mDemoWanted && !mDemoShown) {
 			mDemoShown = true;
 			mDemoElapsed = 0.0f;
 
@@ -530,16 +558,8 @@ namespace Engine {
 		}
 	}
 
-	const Asset::FAnimatedTexture* UPickupHelpOverlayWidget::GetDemoAnimation() const {
-		if (mCurrentDemoSlot < 0 || static_cast<Index_t>(mCurrentDemoSlot) >= mDemoSlots.size()) {
-			return nullptr;
-		}
-
-		return mDemoSlots[static_cast<Index_t>(mCurrentDemoSlot)].mAnimation.get();
-	}
-
 	void UPickupHelpOverlayWidget::UpdateDemo(float DeltaTime) {
-		const Asset::FAnimatedTexture* Animation{GetDemoAnimation()};
+		const Asset::FAnimatedTexture* Animation{mActiveDemo != nullptr ? mActiveDemo->mAnimation.get() : nullptr};
 
 		if (!mDemoShown || mDemo == nullptr || Animation == nullptr || mState == EState::Closed) {
 			return;
@@ -583,12 +603,20 @@ namespace Engine {
 		}
 
 		PlaceCentered(mTitle, 0.0f, -CurrentPanelHeight * 0.5f + TitleInset, TextWidth, TitleFontSize * TextHeightPerFontSize, Scale);
-		PlaceCentered(mBody, 0.0f, mDemoShown ? DemoBodyCenterY : 0.0f, TextWidth, BodyFontSize * TextHeightPerFontSize, Scale);
+		PlaceCentered(mBody, 0.0f, mDemoShown ? DemoBodyCenterY : 0.0f, BodyTextWidth, BodyFontSize * TextHeightPerFontSize, Scale);
 
 		if (mDemo != nullptr) {
 			const Asset::UTexture2D* Frame{mDemo->GetTexture()};
-			const float DemoHeight{Frame != nullptr && Frame->GetSizeX() > 0 ? DemoWidth * static_cast<float>(Frame->GetSizeY()) / static_cast<float>(Frame->GetSizeX()) : 0.0f};
-			PlaceCentered(mDemo, 0.0f, DemoCenterY, DemoWidth, DemoHeight, Scale);
+			float FitWidth{};
+			float FitHeight{};
+
+			if (Frame != nullptr && Frame->GetSizeX() > 0 && Frame->GetSizeY() > 0) {
+				const float Aspect{static_cast<float>(Frame->GetSizeY()) / static_cast<float>(Frame->GetSizeX())};
+				FitWidth = std::min(DemoWidth, DemoMaxHeight / Aspect);
+				FitHeight = FitWidth * Aspect;
+			}
+
+			PlaceCentered(mDemo, 0.0f, DemoCenterY, FitWidth, FitHeight, Scale);
 			mDemo->SetCornerRadius(DemoCornerRadius * Scale);
 		}
 		PlaceCentered(mConfirmButton, 0.0f, CurrentPanelHeight * 0.5f - ConfirmInset, ConfirmWidth, ConfirmHeight, Scale);

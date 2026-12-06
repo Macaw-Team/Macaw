@@ -11,6 +11,7 @@
 #include "Engine/Week15/UFastForwardSubsystem.h"
 #include "Engine/Week15/UStageClearSubsystem.h"
 #include "Engine/Week15/UVipRecordSubsystem.h"
+#include "Engine/Week15/Week15Levels.h"
 
 #include <algorithm>
 #include <cmath>
@@ -96,6 +97,10 @@ namespace Engine {
 		const FVector4 DeadOutline{0.337f, 0.361f, 0.408f, 1.0f};
 		const FVector4 DeadPerson{0.42f, 0.447f, 0.502f, 1.0f};
 		const FVector4 DeadCross{1.0f, 0.231f, 0.188f, 1.0f};
+		// VIP 사진에 곱하는 색. 구출·대기는 그대로, 추락은 어둡게 빼서 X가 잘 보이게 한다
+		const FVector4 PortraitSavedTint{1.0f, 1.0f, 1.0f, 1.0f};
+		const FVector4 PortraitWaitingTint{1.0f, 1.0f, 1.0f, 1.0f};
+		const FVector4 PortraitDeadTint{0.35f, 0.35f, 0.38f, 1.0f};
 
 		// 패널 왼쪽 위 기준 고정 위치에 둔다
 		void PlaceAt(Engine::UWidget& Widget, float Left, float Top, float Width, float Height) {
@@ -285,6 +290,7 @@ namespace Engine {
 
 		// 맵에 있는 VIP(상태가 알려진 순번)만 순서대로 보인다
 		struct FVipResult {
+			Int32 mSlot;
 			Core::FString mName;
 			Engine::EVipStatus mStatus;
 		};
@@ -300,7 +306,7 @@ namespace Engine {
 					continue;
 				}
 
-				Vips.push_back({Run[Slot].mName.empty() ? Core::FString{"VIP " + std::to_string(Slot + 1)} : Run[Slot].mName, Run[Slot].mStatus});
+				Vips.push_back({static_cast<Int32>(Slot), Run[Slot].mName.empty() ? Core::FString{"VIP " + std::to_string(Slot + 1)} : Run[Slot].mName, Run[Slot].mStatus});
 			}
 		}
 
@@ -372,13 +378,16 @@ namespace Engine {
 		PlaceAt(*Header, 0.0f, VipHeaderTop, PanelWidth, VipHeaderHeight);
 
 		const float RowLeft{MidX - VipRowWidth * 0.5f};
+		const Int32 LevelIndex{Engine::Week15::FindCurrentLevelIndex(World)};
 
 		for (std::size_t Index{}; Index < Vips.size(); ++Index) {
 			const FVipResult& Vip{Vips[Index]};
 			const float ItemLeft{RowLeft + static_cast<float>(Index) * (VipItemWidth + VipItemGap)};
 			const float CenterX{ItemLeft + VipItemWidth * 0.5f};
 
-			AddPersonIcon(Results, CenterX, VipRowTop + VipIconSize * 0.5f, VipIconSize, Vip.mStatus);
+			FVector4 PortraitUVRect{0.0f, 0.0f, 1.0f, 1.0f};
+			Asset::UTexture2D* Portrait{Engine::Week15::LoadVipPortrait(World, LevelIndex, Vip.mSlot, PortraitUVRect)};
+			AddPersonIcon(Results, CenterX, VipRowTop + VipIconSize * 0.5f, VipIconSize, Vip.mStatus, Portrait, PortraitUVRect);
 
 			// 긴 이름도 잘리지 않게 칸 사이 간격까지 넓혀 둔다
 			const float TextTop{VipRowTop + VipIconSize + VipNameGap};
@@ -390,7 +399,8 @@ namespace Engine {
 		}
 	}
 
-	void UStageClearBannerWidget::AddPersonIcon(Engine::UCanvasPanel& Panel, float CenterX, float CenterY, float Size, Engine::EVipStatus Status) const {
+	void UStageClearBannerWidget::AddPersonIcon(Engine::UCanvasPanel& Panel, float CenterX, float CenterY, float Size, Engine::EVipStatus Status,
+		Asset::UTexture2D* Portrait, const FVector4& PortraitUVRect) const {
 		const bool Saved{Status == Engine::EVipStatus::Saved};
 		const bool Dead{Status == Engine::EVipStatus::Dead};
 		const float Top{CenterY - Size * 0.5f};
@@ -411,19 +421,30 @@ namespace Engine {
 		Circle->SetOutlineColor(Saved ? SavedOutline : Dead ? DeadOutline : WaitingOutline);
 		PlaceCenteredAt(*Circle, CenterX, CenterY, Size, Size);
 
-		const FVector4& Person{Saved ? SavedPerson : Dead ? DeadPerson : WaitingPerson};
+		if (Portrait != nullptr) {
+			// 테두리 안쪽에 사진을 넣고 사람 모양은 그리지 않는다
+			const float PortraitSize{Size * (1.0f - 2.0f * OutlineRatio)};
+			Engine::UImage* Photo{AddPart<Engine::UImage>(Panel, "StageClearIconPortrait")};
+			Photo->SetTexture(Portrait);
+			Photo->SetUVRect(PortraitUVRect);
+			Photo->SetColorAndOpacity(Saved ? PortraitSavedTint : Dead ? PortraitDeadTint : PortraitWaitingTint);
+			Photo->SetCornerRadius(PortraitSize * 0.5f);
+			PlaceCenteredAt(*Photo, CenterX, CenterY, PortraitSize, PortraitSize);
+		} else {
+			const FVector4& Person{Saved ? SavedPerson : Dead ? DeadPerson : WaitingPerson};
 
-		const float HeadSize{Size * HeadRatio};
-		Engine::UImage* Head{AddPart<Engine::UImage>(Panel, "StageClearIconHead")};
-		Head->SetColorAndOpacity(Person);
-		Head->SetCornerRadius(HeadSize * 0.5f);
-		PlaceCenteredAt(*Head, CenterX, Top + Size * HeadTopRatio + HeadSize * 0.5f, HeadSize, HeadSize);
+			const float HeadSize{Size * HeadRatio};
+			Engine::UImage* Head{AddPart<Engine::UImage>(Panel, "StageClearIconHead")};
+			Head->SetColorAndOpacity(Person);
+			Head->SetCornerRadius(HeadSize * 0.5f);
+			PlaceCenteredAt(*Head, CenterX, Top + Size * HeadTopRatio + HeadSize * 0.5f, HeadSize, HeadSize);
 
-		const float BodyHeight{Size * BodyHeightRatio};
-		Engine::UImage* Body{AddPart<Engine::UImage>(Panel, "StageClearIconBody")};
-		Body->SetColorAndOpacity(Person);
-		Body->SetCornerRadius(BodyHeight);
-		PlaceCenteredAt(*Body, CenterX, Top + Size * BodyTopRatio + BodyHeight * 0.5f, Size * BodyWidthRatio, BodyHeight);
+			const float BodyHeight{Size * BodyHeightRatio};
+			Engine::UImage* Body{AddPart<Engine::UImage>(Panel, "StageClearIconBody")};
+			Body->SetColorAndOpacity(Person);
+			Body->SetCornerRadius(BodyHeight);
+			PlaceCenteredAt(*Body, CenterX, Top + Size * BodyTopRatio + BodyHeight * 0.5f, Size * BodyWidthRatio, BodyHeight);
+		}
 
 		if (!Dead) {
 			return;

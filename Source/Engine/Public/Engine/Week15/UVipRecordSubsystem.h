@@ -31,6 +31,7 @@ namespace Engine {
 	// VIP 상태를 모아 두는 게임 인스턴스 서브시스템. 맵이 바뀌어도 남는다(파일에는 저장하지 않음)
 	// 이번 판: 지금 월드의 VIP(AEscapeRecruit)가 시작할 때와 구출·추락할 때 알린다. 인게임 HUD(UVipStatusWidget)가 읽는다
 	// 최고 기록: 스테이지를 클리어하면(UStageClearSubsystem) 이번 판 결과를 스테이지별 최고 기록에 합친다. 스테이지 선택 메뉴가 읽는다
+	// 스테이지 진행: 열린 스테이지 중 가장 뒤의 목록 위치도 함께 둔다. 처음에는 첫 스테이지(튜토리얼)만 열려 있고, 클리어하면 다음 스테이지가 열린다
 	// 스테이지는 Week15::GetLevels()의 목록 위치로 구분한다
 	UCLASS()
 	class UVipRecordSubsystem final : public Engine::UGameInstanceSubsystem {
@@ -61,6 +62,15 @@ namespace Engine {
 		// LevelIndex번째 스테이지에 그릴 VIP 수. 목록의 VIP 수와 기록된 VIP 수 중 큰 값
 		Int32 GetVipCount(Int32 LevelIndex) const;
 
+		// LevelIndex번째 스테이지까지 연다. 이미 더 뒤까지 열려 있으면 그대로 둔다. 목록 밖이면 마지막 스테이지까지 연다
+		void UnlockLevel(Int32 LevelIndex);
+
+		// 모든 스테이지를 연다(디버그용)
+		void UnlockAllLevels();
+
+		// 열린 스테이지 중 가장 뒤의 목록 위치. 최소 0(첫 스테이지)
+		Int32 GetLastUnlockedLevelIndex() const;
+
 	private:
 		Engine::FVipRunEntry* FindRunEntry(const Engine::UWorld* World, Int32 Slot);
 
@@ -70,6 +80,8 @@ namespace Engine {
 		// 이번 판 월드와 그 VIP 목록. 월드 주소는 구분에만 쓰고 따라가지 않는다
 		const Engine::UWorld* mRunWorld{};
 		Core::TArray<Engine::FVipRunEntry> mRun{};
+		// 열린 스테이지 중 가장 뒤의 목록 위치
+		Int32 mLastUnlockedLevelIndex{};
 	};
 
 }

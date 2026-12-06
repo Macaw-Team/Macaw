@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Core/ReflectionMacros.h"
+#include "Core/Types.h"
 #include "Engine/Subsystem/UGameInstanceSubsystem.h"
 
 #include "UTutorialRecordSubsystem.generated.h"
@@ -20,6 +21,10 @@ namespace Engine {
 		bool IsCommandPlacementHelpShown() const;
 		void MarkCommandPlacementHelpShown();
 
+		// 도움말 볼륨의 팝업 도움말. Key는 볼륨이 정한 이름(같은 Key는 한 번만 띄움)
+		bool IsHelpPopupShown(const Core::FString& Key) const;
+		void MarkHelpPopupShown(const Core::FString& Key);
+
 		// 구출 발판 안내(GIF)를 이미 보여 줬는지
 		bool IsRescueSwitchHelpShown() const;
 		void MarkRescueSwitchHelpShown();
@@ -27,6 +32,7 @@ namespace Engine {
 	private:
 		bool mCommandPlacementHelpShown{};
 		bool mRescueSwitchHelpShown{};
+		Core::TArray<Core::FString> mShownHelpPopups{};
 	};
 
 }

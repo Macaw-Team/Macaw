@@ -56,6 +56,10 @@ namespace Engine {
 		constexpr const char* RescueSwitchHelpScenePath{"Maps/FlowTestHard.masset"};
 		// 명령 전환 안내를 띄운 뒤 Q나 E를 누르고 나서 내리기까지의 시간(초)
 		constexpr float CommandSwitchHintHideSeconds{1.0f};
+		// 점프를 얻은 뒤 점프 도움말에 이어 띄우는 명령 전환 도움말
+		constexpr const char* CommandSwitchHelpTitle{"명령 전환"};
+		constexpr const char* CommandSwitchHelpBody{"QE로 명령어를 바꿀 수 있습니다"};
+		constexpr const char* CommandSwitchHelpDemoPath{"UI/Demos/demo_qe.gif"};
 		// 일시정지 메뉴를 클리어 배너(900)와 스테이지 클리어의 레벨 선택 오버레이(1000)보다 위에 둔다
 		constexpr Int32 PauseMenuZOrder{1100};
 
@@ -208,6 +212,7 @@ namespace Engine {
 
 		InitializeControlsHelp();
 		UpdatePickupPrompt();
+		OpenCommandSwitchHelp();
 		UpdateRescueSwitchHelp();
 		ShowKeysAfterPickupHelp();
 		HandleHelpInput();
@@ -386,6 +391,31 @@ namespace Engine {
 		}
 
 		return Help->OpenPlacementHelp();
+	}
+
+	bool AGameplayHUD::OpenCustomHelp(const Core::FString& Title, const Core::FString& Body, const Core::FString& DemoPath) {
+		const Engine::UPauseMenuWidget* PauseMenu{mPauseMenu.Get()};
+		const Engine::UStageClearSubsystem* StageClear{GetStageClear()};
+		Engine::UPickupHelpOverlayWidget* Help{mPickupHelp.Get()};
+
+		if (Help == nullptr || mCutsceneMode || IsIntroTourActive() || IsScreenTransitioning() || (PauseMenu != nullptr && PauseMenu->IsOpen()) ||
+			(StageClear != nullptr && StageClear->IsStageClearActive())) {
+			return false;
+		}
+
+		return Help->OpenCustomHelp(Title, Body, DemoPath);
+	}
+
+	bool AGameplayHUD::PreloadCustomHelpDemo(const Core::FString& DemoPath) {
+		Engine::UPickupHelpOverlayWidget* Help{mPickupHelp.Get()};
+
+		if (Help == nullptr) {
+			return false;
+		}
+
+		Help->PreloadCustomDemo(DemoPath);
+
+		return true;
 	}
 
 	void AGameplayHUD::SetCutsceneMode(bool Active) {
@@ -597,6 +627,20 @@ namespace Engine {
 		// 점프를 얻으면 가진 명령이 둘 이상이 되므로 명령 전환을 알려 준다
 		if (mTrackedCommand == Engine::EEscapeCommand::Jump) {
 			mKeysAfterPickupHelp = Engine::ControlsKey::ChangeCommand;
+			mCommandSwitchHelpPending = true;
+			// 점프 도움말을 보는 동안 읽어 두어 이어서 열 때 바로 보이게 한다
+			PickupHelp->PreloadCustomDemo(CommandSwitchHelpDemoPath);
+		}
+	}
+
+	void AGameplayHUD::OpenCommandSwitchHelp() {
+		if (!mCommandSwitchHelpPending || IsPickupHelpOpen()) {
+			return;
+		}
+
+		// 화면 전환·일시정지 메뉴 등으로 지금 못 열면 다음 Tick에 다시 시도한다
+		if (OpenCustomHelp(CommandSwitchHelpTitle, CommandSwitchHelpBody, CommandSwitchHelpDemoPath)) {
+			mCommandSwitchHelpPending = false;
 		}
 	}
 

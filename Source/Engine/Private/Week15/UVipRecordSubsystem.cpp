@@ -99,10 +99,25 @@ namespace Engine {
 			return 0;
 		}
 
-		const Int32 Listed{static_cast<Int32>(Levels[static_cast<std::size_t>(LevelIndex)].mVipNames.size())};
+		const Int32 Listed{static_cast<Int32>(Levels[static_cast<std::size_t>(LevelIndex)].mVips.size())};
 		const Int32 Recorded{static_cast<std::size_t>(LevelIndex) < mBest.size() ? static_cast<Int32>(mBest[static_cast<std::size_t>(LevelIndex)].size()) : 0};
 
 		return std::max(Listed, Recorded);
+	}
+
+	void UVipRecordSubsystem::UnlockLevel(Int32 LevelIndex) {
+		const Int32 LastIndex{std::max(static_cast<Int32>(Engine::Week15::GetLevels().size()) - 1, 0)};
+		const Int32 Target{LevelIndex >= 0 && LevelIndex <= LastIndex ? LevelIndex : LastIndex};
+
+		mLastUnlockedLevelIndex = std::max(mLastUnlockedLevelIndex, Target);
+	}
+
+	void UVipRecordSubsystem::UnlockAllLevels() {
+		UnlockLevel(-1);
+	}
+
+	Int32 UVipRecordSubsystem::GetLastUnlockedLevelIndex() const {
+		return std::max(mLastUnlockedLevelIndex, 0);
 	}
 
 }

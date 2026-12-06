@@ -10,6 +10,7 @@ cbuffer GameUIConstants : register(b0) {
 	float4 UVRect;
 	float4 Color;
 	// x: 텍스처 사용, y: 그라데이션 종류(0 없음, 1 방사형, 2 선형), z: 그라데이션 시작 구간(0~1)
+	// w: 텍스처가 sRGB 뷰라 샘플이 선형값이면 1. UI는 sRGB 값을 그대로 쓰므로 샘플을 sRGB로 되돌린다
 	float4 Options;
 	// x,y: 사각형 픽셀 크기, z: 모서리 반지름(px), w: 외곽선 두께(px)
 	float4 Shape;
@@ -56,11 +57,23 @@ float RoundedRectDistance(float2 LocalPixel, float2 Size, float Radius) {
 	return length(max(Q, 0.0f)) + min(max(Q.x, Q.y), 0.0f) - Radius;
 }
 
+// 선형값을 sRGB 값으로 바꾼다(정확한 구간식)
+float3 LinearToSRGB(float3 Linear) {
+	Linear = saturate(Linear);
+	float3 Low = Linear * 12.92f;
+	float3 High = 1.055f * pow(Linear, 1.0f / 2.4f) - 0.055f;
+	return lerp(Low, High, step(0.0031308f, Linear));
+}
+
 float4 PixelMain(FPixelInput Input) : SV_TARGET {
 	float4 Sampled = float4(1.0f, 1.0f, 1.0f, 1.0f);
 
 	if (Options.x > 0.5f) {
 		Sampled = UITexture.Sample(UISampler, Input.UV);
+
+		if (Options.w > 0.5f) {
+			Sampled.rgb = LinearToSRGB(Sampled.rgb);
+		}
 	}
 
 	float4 Tint = Color;
