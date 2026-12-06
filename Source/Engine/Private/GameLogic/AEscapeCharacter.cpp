@@ -360,11 +360,13 @@ namespace Engine {
 			Commands->UnlockCommand(Command);
 		}
 
-		// 얻은 명령을 바로 쓸 수 있도록 선택. 미리보기 중이면 미리보기에도 반영
-		mSelectedCommand = Command;
+		// 얻은 명령은 해금만 하고 지금 고른 명령은 그대로 둔다. 고른 명령이 없을 때만(해금 상태가 아닐 때) 얻은 명령을 고름
+		if (!HasCommand(mSelectedCommand)) {
+			mSelectedCommand = Command;
 
-		if (Engine::AEscapeGrid* Grid{mGrid.Get()}; Grid != nullptr && !Grid->IsPendingDestroy()) {
-			Grid->SetPreviewCommand(mSelectedCommand);
+			if (Engine::AEscapeGrid* Grid{mGrid.Get()}; Grid != nullptr && !Grid->IsPendingDestroy()) {
+				Grid->SetPreviewCommand(mSelectedCommand);
+			}
 		}
 
 		return Added;
