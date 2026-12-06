@@ -116,6 +116,11 @@ namespace Engine {
 		mPendingTransitionRequest = Request;
 		mHasPendingTransitionRequest = true;
 
+		// 다시 하기(Week15 UStageFailSubsystem)가 지금 장면 경로를 알 수 있게 세션 값으로 남긴다. 게임 인스턴스는 레벨 전환을 가로질러 유지된다
+		if (mGameInstance != nullptr) {
+			mGameInstance->SetSessionValue("Engine.CurrentScenePath", Request.mTargetScenePath);
+		}
+
 		return true;
 	}
 

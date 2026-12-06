@@ -13,6 +13,7 @@
 
 namespace Asset {
 	class FAnimatedTexture;
+	class FAnimatedTextureLoad;
 }
 
 namespace Engine {
@@ -68,6 +69,8 @@ namespace Engine {
 		float GetPanelHeight() const;
 
 		void UpdateAnimation(float DeltaTime);
+		// 백그라운드 GIF 로드가 끝났는지 보고, 끝났으면 마무리해 데모를 보일 수 있게 한다
+		void PollDemoLoad();
 		// 데모 재생 시간을 진행시키고 보일 프레임을 정한다
 		void UpdateDemo(float DeltaTime);
 		// 연출 경과 시간에 맞게 배경 불투명도와 패널 내용의 위치·크기·불투명도를 정한다
@@ -114,8 +117,12 @@ namespace Engine {
 		bool mConfirmHoverTarget{};
 		float mConfirmHoverProgress{};
 
-		// 데모 GIF의 프레임들. 못 읽었으면 nullptr이며 데모를 보이지 않는다
+		// 데모 GIF의 프레임들. 아직 읽는 중이거나 못 읽었으면 nullptr이며 데모를 보이지 않는다
 		std::shared_ptr<const Asset::FAnimatedTexture> mDemoAnimation{};
+		// 백그라운드로 읽는 중인 데모 GIF. 마무리되면 비운다
+		std::shared_ptr<Asset::FAnimatedTextureLoad> mDemoLoad{};
+		// 이번에 연 창이 데모가 있는 명령의 도움말인지. GIF가 아직 안 읽혔어도 true일 수 있다
+		bool mDemoWanted{};
 		// 이번에 연 창에서 데모를 보이는지
 		bool mDemoShown{};
 		// 데모를 재생한 시간(초). 한 바퀴를 넘으면 처음으로 돌아간다

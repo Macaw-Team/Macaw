@@ -39,6 +39,8 @@ namespace Engine {
         Core::TArray<float> mUpX{};      ///< 무작위 자세일 때 머리 방향 X (회전 전 좌표, 단위 벡터). 들어올 때 무작위로 정합니다
         Core::TArray<float> mUpY{};      ///< 무작위 자세일 때 머리 방향 Y
         Core::TArray<float> mUpZ{};      ///< 무작위 자세일 때 머리 방향 Z
+        Core::TArray<float> mRemain{};   ///< 자기 자리까지 남은 거리(m). 날아가는 동안 빛과 꼬리에 씁니다
+        Core::TArray<Uint8> mSeated{};   ///< 자리에 박혔으면 1 (mOrbitSeatDistance 안으로 들어온 적이 있음)
 
         bool mHasCenter{};   ///< 첫 도착으로 자리를 정했으면 true
         float mCenterX{};    ///< 기준점 X (첫 도착 출구 칸 중심)
@@ -47,12 +49,15 @@ namespace Engine {
         float mRadius{};     ///< 구의 지금 반지름(m). 목표 반지름을 부드럽게 따라갑니다
         float mSpin{};       ///< 구 전체 회전각(라디안, 세로축 기준). 로고에서는 0입니다
         Uint32 mAddCount{};  ///< 지금까지 넣은 인원. 무작위 값을 고르는 씨앗입니다
+        Uint32 mSeatedTotal{}; ///< 자리에 박힌 누적 인원
 
         Core::TArray<float> mLogoU{};  ///< 로고 자리의 가로 위치(칸 단위, 가운데가 0, 오른쪽이 +). 채우는 순서입니다
         Core::TArray<float> mLogoV{};  ///< 로고 자리의 세로 위치(칸 단위, 맨 아래 줄이 0)
         Uint32 mLogoRows{};            ///< 로고 자리의 세로 줄 수
         Uint32 mLogoBuiltColumns{};    ///< 로고 자리를 만든 가로 칸 수
         float mLogoBuiltThreshold{};   ///< 로고 자리를 만든 문턱값. 둘 중 하나라도 설정이 바뀌면 다시 만듭니다
+        bool mLogoBuiltRandom{};       ///< 로고 자리를 무작위 순서로 만들었으면 true
+        Core::TArray<Uint32> mLogoOrder{}; ///< 채우는 순번 → 로고 자리 번호. 무작위 순서가 아니면 0, 1, 2, ...
 
         /** @brief 들어 있는 인원입니다. */
         Uint32 Num() const {
@@ -108,14 +113,16 @@ namespace Engine {
             const Uint32 Columns{std::clamp(Settings.mLogoColumns, 4u, CrowdLogoBitmap::Width)};
             const float Threshold{std::clamp(Settings.mLogoFillThreshold, 0.01f, 1.0f)};
 
-            if (Columns == mLogoBuiltColumns && Threshold == mLogoBuiltThreshold) {
+            if (Columns == mLogoBuiltColumns && Threshold == mLogoBuiltThreshold && Settings.mLogoRandomOrder == mLogoBuiltRandom) {
                 return;
             }
 
             mLogoBuiltColumns = Columns;
             mLogoBuiltThreshold = Threshold;
+            mLogoBuiltRandom = Settings.mLogoRandomOrder;
             mLogoU.clear();
             mLogoV.clear();
+            mLogoOrder.clear();
 
             const float CellWidth{static_cast<float>(CrowdLogoBitmap::Width) / static_cast<float>(Columns)};
             const Uint32 Rows{std::max(1u, static_cast<Uint32>(std::lround(static_cast<float>(CrowdLogoBitmap::Height) / CellWidth)))};
@@ -145,6 +152,35 @@ namespace Engine {
                     }
                 }
             }
+
+            // 채우는 순서: 무작위면 정수 해시로 고정된 순서를 섞습니다(Fisher-Yates). 매번 같은 순서라 다시 만들어도 자리가 튀지 않습니다.
+            const Uint32 Pixels{static_cast<Uint32>(mLogoU.size())};
+            mLogoOrder.resize(Pixels);
+
+            for (Uint32 Index{}; Index < Pixels; ++Index) {
+                mLogoOrder[Index] = Index;
+            }
+
+            if (mLogoBuiltRandom) {
+                for (Uint32 Index{Pixels}; Index > 1; --Index) {
+                    const Uint32 Pick{std::min(static_cast<Uint32>(HashUnit(Index * 7919u + 17u) * static_cast<float>(Index)), Index - 1)};
+                    std::swap(mLogoOrder[Index - 1], mLogoOrder[Pick]);
+                }
+            }
+        }
+
+        /**
+         * @brief 모양의 기준점을 직접 정합니다. 출구가 없는 연출 맵(천국)에서 씁니다. 첫 도착으로 기준점을 정하는 것보다 먼저 부릅니다.
+         * @param[in] X 기준점 X
+         * @param[in] Y 기준점 Y
+         * @param[in] FloorZ 모양 바닥 기준 높이. 모양은 이보다 mOrbitLift 위에 뜹니다
+         */
+        void SetAnchor(float X, float Y, float FloorZ, const Engine::FCrowdSettings& Settings) {
+            mHasCenter = true;
+            mCenterX = X;
+            mCenterY = Y;
+            mFloorZ = FloorZ;
+            mRadius = TargetRadius(std::max(Num(), 1u), Settings);
         }
 
         /**
@@ -181,7 +217,8 @@ namespace Engine {
                 float NormalY{};
                 LogoNormal(Settings, NormalX, NormalY);
                 const Uint32 Pixels{static_cast<Uint32>(mLogoU.size())};
-                const Uint32 Pixel{Slot % Pixels};
+                const Uint32 Order{Slot % Pixels};
+                const Uint32 Pixel{Order < mLogoOrder.size() ? mLogoOrder[Order] : Order};
                 const float Layer{static_cast<float>(Slot / Pixels)};
                 const float Spacing{std::max(Settings.mLogoSpacing, 0.05f)};
                 const float Right{mLogoU[Pixel] * Spacing};
@@ -253,6 +290,8 @@ namespace Engine {
             mUpY.push_back(UpRing * std::sin(UpAngle));
             mUpZ.push_back(UpZ);
             mFacing.push_back(HashUnit(Seed + 2u) * TwoPi);
+            mRemain.push_back(1.0e6f);
+            mSeated.push_back(0);
         }
 
         /** @brief 모양을 돌리고, 사람마다 자기 자리 쪽으로 따라가게 합니다. */
@@ -278,6 +317,7 @@ namespace Engine {
             mRadius += (TargetRadius(Count, Settings) - mRadius) * Follow;
             // 반지름이 커지면 구 중심이 올라갑니다. 좌표는 중심 기준이라 그만큼 빼야 사람들이 같이 튀어 오르지 않습니다.
             const float CenterRise{CenterZ(Settings) - OldCenterZ};
+            const float SeatDistance{std::max(Settings.mOrbitSeatDistance, 0.01f)};
 
             for (Uint32 Index{}; Index < Count; ++Index) {
                 float TargetX{};
@@ -290,6 +330,17 @@ namespace Engine {
                 mLocalY[Index] += (TargetY - mLocalY[Index]) * Follow;
                 mLocalZ[Index] += (TargetZ - mLocalZ[Index]) * Follow;
                 mAge[Index] += DeltaTime;
+
+                // 자리까지 남은 거리. 빛·꼬리와 "자리에 박힘" 판정에 씁니다.
+                const float DX{TargetX - mLocalX[Index]};
+                const float DY{TargetY - mLocalY[Index]};
+                const float DZ{TargetZ - mLocalZ[Index]};
+                mRemain[Index] = std::sqrt(DX * DX + DY * DY + DZ * DZ);
+
+                if (mSeated[Index] == 0 && mRemain[Index] < SeatDistance) {
+                    mSeated[Index] = 1;
+                    ++mSeatedTotal;
+                }
             }
         }
     };

@@ -1756,6 +1756,75 @@ namespace Asset {
         return Animation;
     }
 
+    std::shared_ptr<Asset::FAnimatedTextureLoad> Asset::FAssetManager::BeginLoadAnimatedTexture(const std::filesystem::path& Path, Core::FString& Error) {
+        Core::FString Key{};
+        const auto ResolvedPath{ResolveAssetLoadPath(Path, Key, Error)};
+
+        if (Key.empty()) {
+            return nullptr;
+        }
+
+        auto Load{std::make_shared<Asset::FAnimatedTextureLoad>()};
+        Load->mKey = Key;
+
+        if (const auto Existing{mAnimatedTextures.find(Key)}; Existing != mAnimatedTextures.end()) {
+            Asset::AssetStats::AssetCacheHits.Add();
+            Load->mResult = Existing->second;
+            Load->mFinished = true;
+
+            return Load;
+        }
+
+        Load->mPath = ResolvedPath;
+        Asset::FAnimatedTextureLoad* Raw{Load.get()};
+        // 워커는 파일을 읽고 디코딩만 한다. 텍스처 객체는 TryFinishLoadAnimatedTexture가 메인 스레드에서 만든다
+        Raw->mWorker = std::jthread{[Raw]() {
+            Raw->mDecodeSucceeded = Asset::FAnimatedTexture::DecodeGif(Raw->mPath, Raw->mDecoded, Raw->mError);
+            Raw->mDecodeDone.store(true, std::memory_order_release);
+        }};
+
+        return Load;
+    }
+
+    bool Asset::FAssetManager::TryFinishLoadAnimatedTexture(Asset::FAnimatedTextureLoad& Load, Core::FString& Error) {
+        if (Load.mFinished) {
+            return true;
+        }
+
+        if (!Load.mDecodeDone.load(std::memory_order_acquire)) {
+            return false;
+        }
+
+        Load.mWorker.join();
+        Load.mFinished = true;
+
+        // 기다리는 동안 같은 GIF를 다른 곳에서 먼저 읽었으면 그것을 쓴다
+        if (const auto Existing{mAnimatedTextures.find(Load.mKey)}; Existing != mAnimatedTextures.end()) {
+            Load.mResult = Existing->second;
+            Load.mDecoded = {};
+
+            return true;
+        }
+
+        if (!Load.mDecodeSucceeded) {
+            Error = Load.mError;
+            Load.mDecoded = {};
+
+            return true;
+        }
+
+        auto Animation{std::make_shared<Asset::FAnimatedTexture>()};
+
+        if (Animation->LoadFromDecoded(Load.mDecoded, Error)) {
+            mAnimatedTextures.emplace(Load.mKey, Animation);
+            Load.mResult = std::move(Animation);
+        }
+
+        Load.mDecoded = {};
+
+        return true;
+    }
+
     /**
      * @brief 텍스처 에셋을 캐시에서 조회하거나 파일에서 로드하여 보관합니다.
      */

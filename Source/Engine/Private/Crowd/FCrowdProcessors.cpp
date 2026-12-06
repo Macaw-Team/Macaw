@@ -40,6 +40,12 @@ namespace Engine {
          */
         void BeginBurn(Engine::FCrowdAgents& Agents, Uint32 Index, Engine::FCrowdContext& Context) {
             const float SurfaceZ{Context.mKillHeight};
+
+            // 떨어지다가 용암에 닿은 사람은 떨어져 죽은 것으로 칩니다(HUD의 추락 방향 표시). 걸어서 들어간 사람은 아닙니다.
+            if (Agents.mState[Index] == Engine::ECrowdAgentState::Fall) {
+                Context.mStats.mFallDeaths.push_back(FVector{Agents.mFallOriginX[Index], Agents.mFallOriginY[Index], Agents.mFallOriginZ[Index]});
+            }
+
             Agents.mPosZ[Index] = SurfaceZ;
             Agents.mVelX[Index] = 0.0f;
             Agents.mVelY[Index] = 0.0f;
@@ -395,7 +401,9 @@ namespace Engine {
             // 질문 ②: 발밑을 걸을 수 없으면 떨어집니다. 구멍, 맵 밖, 접힌 다리가 모두 여기에 걸립니다.
             if (!Ground.IsWalkable(X, Y, Z)) {
                 Agents.mState[Index] = Engine::ECrowdAgentState::Fall;
-                Context.mStats.mFallStarts.push_back(FVector{X, Y, Z});
+                Agents.mFallOriginX[Index] = X;
+                Agents.mFallOriginY[Index] = Y;
+                Agents.mFallOriginZ[Index] = Z;
                 // 넉백으로 밀려 나간 사람은 위로 살짝 튀었다가 떨어집니다. 수평 속도는 지난 프레임 속도(넉백 포함)를 그대로 이어 갑니다.
                 Agents.mVelZ[Index] = Agents.mKnockTime[Index] > 0.0f ? std::max(Context.mSettings.mFallPopSpeed, 0.0f) : 0.0f;
                 Agents.mKnockTime[Index] = 0.0f;
@@ -432,9 +440,9 @@ namespace Engine {
                 if (Info.mExit) {
                     Agents.mRemove[Index] = Engine::ECrowdRemoveReason::Arrived;
 
-                    // 인간 구를 켰으면 도착한 사람을 구로 넘깁니다. 군중에서는 그대로 지우고 도착 수도 그대로 셉니다.
+                    // 인간 구나 승천을 켰으면 도착한 사람을 그쪽으로 넘깁니다. 군중에서는 그대로 지우고 도착 수도 그대로 셉니다.
                     // 표식이 붙은 사람(VIP)은 액터가 따로 그리므로 넘기지 않습니다.
-                    if (Context.mSettings.mOrbitEnabled && Agents.mTag[Index] == 0) {
+                    if ((Context.mSettings.mOrbitEnabled || Context.mSettings.mAscendEnabled) && Agents.mTag[Index] == 0) {
                         Context.mStats.mArrivals.push_back({FVector{X, Y, Z}, FVector{Cell.mCenterX, Cell.mCenterY, Cell.mCenterZ}, Agents.mYaw[Index], Agents.mAnimTime[Index], Agents.mVariant[Index]});
                     }
 
@@ -727,6 +735,7 @@ namespace Engine {
         }
 
         const float AvoidRange{std::max(Settings.mPlayerAvoidDistance, 0.0f)};
+        const float ShoveScale{std::max(Settings.mPlayerShoveScale, 0.0f)}; // 밀침 전체 세기 배율(밀어 싣기·넉백·상한)
 
         for (const Engine::FCrowdObstacle& Obstacle : *Context.mObstacles) {
             const float Contact{Obstacle.mRadius + Settings.mAgentRadius};
@@ -779,8 +788,8 @@ namespace Engine {
 
                     if (Shove) {
                         // 밀침: 플레이어가 이 사람 쪽으로 다가오는 속도를 실어 줍니다(멀어질 때는 끌고 가지 않습니다).
-                        PushX += AwayX * Approach * Settings.mPlayerCarryRatio;
-                        PushY += AwayY * Approach * Settings.mPlayerCarryRatio;
+                        PushX += AwayX * Approach * Settings.mPlayerCarryRatio * ShoveScale;
+                        PushY += AwayY * Approach * Settings.mPlayerCarryRatio * ShoveScale;
                     } else {
                         // 서 있는 플레이어: 뒤로 미는 성분을 빼서 옆으로만 밉니다. 걷던 속도를 잃지 않고 미끄러지듯 지나갑니다.
                         const float Backward{PushX * ForwardX + PushY * ForwardY};
@@ -797,7 +806,8 @@ namespace Engine {
                 }
 
                 const float PushLength{std::sqrt(PushX * PushX + PushY * PushY)};
-                const float MaxPush{std::max(Settings.mPlayerMaxPushSpeed, 0.0f)};
+                // 밀침일 때는 상한에도 mPlayerShoveScale을 곱해 넉백까지 함께 약해집니다.
+                const float MaxPush{std::max(Settings.mPlayerMaxPushSpeed, 0.0f) * (Shove ? ShoveScale : 1.0f)};
 
                 if (PushLength > MaxPush && PushLength > 0.0f) {
                     PushX *= MaxPush / PushLength;
@@ -811,7 +821,7 @@ namespace Engine {
                 // 밀쳐진 사람은 넉백도 받습니다. 플레이어와 떨어진 뒤에도 넉백 시간 동안 줄어들며 계속 밀려갑니다.
                 if (Shove && Distance < Contact) {
                     Agents.mPlayerPushed[Index] = 1;
-                    ApplyKnock(Agents, Index, AwayX, AwayY, std::min(Approach * std::max(Settings.mKnockbackRatio, 0.0f), MaxPush), Settings.mKnockbackDuration);
+                    ApplyKnock(Agents, Index, AwayX, AwayY, std::min(Approach * std::max(Settings.mKnockbackRatio, 0.0f) * ShoveScale, MaxPush), Settings.mKnockbackDuration);
                 }
 
                 return true;
@@ -885,6 +895,7 @@ namespace Engine {
 
                 if (Agents.mPosZ[Index] < RemoveHeight) {
                     Agents.mRemove[Index] = Engine::ECrowdRemoveReason::Fell;
+                    Context.mStats.mFallDeaths.push_back(FVector{Agents.mFallOriginX[Index], Agents.mFallOriginY[Index], Agents.mFallOriginZ[Index]});
                 }
 
                 continue;
@@ -921,7 +932,9 @@ namespace Engine {
                     } else {
                         // 내려앉을 바닥이 없으면 그대로 떨어집니다.
                         Agents.mState[Index] = Engine::ECrowdAgentState::Fall;
-                        Context.mStats.mFallStarts.push_back(FVector{Agents.mPosX[Index], Agents.mPosY[Index], Agents.mPosZ[Index]});
+                        Agents.mFallOriginX[Index] = Agents.mPosX[Index];
+                        Agents.mFallOriginY[Index] = Agents.mPosY[Index];
+                        Agents.mFallOriginZ[Index] = Agents.mPosZ[Index];
                     }
                 }
 

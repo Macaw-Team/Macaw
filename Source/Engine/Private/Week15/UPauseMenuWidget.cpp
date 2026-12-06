@@ -193,6 +193,7 @@ namespace Engine {
 		mRootCanvas->AddChild(std::move(Dim));
 
 		AddMenuButton("계속하기")->GetOnClicked().AddDynamic(this, &UPauseMenuWidget::HandleResumeClicked);
+		AddMenuButton("재시작")->GetOnClicked().AddDynamic(this, &UPauseMenuWidget::HandleRestartClicked);
 		mLevelsButton = AddMenuButton("스테이지");
 		mLevelsButton->GetOnClicked().AddDynamic(this, &UPauseMenuWidget::HandleLevelsClicked);
 		AddMenuButton("도움말")->GetOnClicked().AddDynamic(this, &UPauseMenuWidget::HandleHowToClicked);
@@ -486,6 +487,43 @@ namespace Engine {
 
 	void UPauseMenuWidget::HandleResumeClicked() {
 		BeginClose();
+	}
+
+	void UPauseMenuWidget::HandleRestartClicked() {
+		if (mState != EState::Open || mOverlayOpen) {
+			return;
+		}
+
+		Engine::UWorld* World{GetOwningWorld()};
+		const Int32 LevelIndex{Engine::Week15::FindCurrentLevelIndex(World)};
+		const Core::TArray<Engine::Week15::FLevelInfo>& Levels{Engine::Week15::GetLevels()};
+
+		if (World == nullptr || LevelIndex < 0 || LevelIndex >= static_cast<Int32>(Levels.size())) {
+			MACAW_LOG(LogPauseMenu, Warning, "[PauseMenu] Cannot restart: current level is not in the level list");
+			return;
+		}
+
+		Engine::UGameInstance* GameInstance{World->GetGameInstance()};
+		Engine::UScreenTransitionSubsystem* ScreenTransition{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UScreenTransitionSubsystem>() : nullptr};
+
+		if (ScreenTransition == nullptr) {
+			MACAW_LOG(LogPauseMenu, Warning, "[PauseMenu] Cannot restart: no screen transition subsystem");
+			return;
+		}
+
+		const Engine::UWorldSettings* WorldSettings{World->GetWorldSettings()};
+
+		// 스테이지 선택 오버레이와 같은 전환 방식으로 현재 장면을 다시 불러온다
+		Engine::FLevelTransitionRequest Request{};
+		Request.mMode = WorldSettings != nullptr ? WorldSettings->GetDefaultTransitionMode() : Engine::ELevelTransitionMode::Direct;
+		Request.mTargetScenePath = Levels[static_cast<size_t>(LevelIndex)].mScenePath;
+
+		if (!ScreenTransition->StartWipeTransition(Request)) {
+			MACAW_LOG(LogPauseMenu, Warning, "[PauseMenu] Could not start the restart transition to '{}'", Request.mTargetScenePath);
+			return;
+		}
+
+		LeaveIfTransitionStarted();
 	}
 
 	void UPauseMenuWidget::HandleLevelsClicked() {

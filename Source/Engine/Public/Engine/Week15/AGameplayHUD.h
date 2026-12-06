@@ -3,11 +3,14 @@
 #include "Core/ReflectionMacros.h"
 #include "CoreUObject/TObjectRef.h"
 #include "Engine/AGameHUD.h"
+#include "Engine/EPlayerInputMode.h"
+#include "Engine/Week15/FStageOrbitCamera.h"
 #include "Engine/UI/ESlateVisibility.h"
 
 #include "AGameplayHUD.generated.h"
 
 namespace Engine {
+	class AActor;
 	class AEscapeCommandPickup;
 	class UCommandSelectorWidget;
 	class UCrowdCounterWidget;
@@ -53,6 +56,15 @@ namespace Engine {
 		bool IsCutsceneMode() const;
 
 	private:
+		// 스테이지 시작 연출: 월드를 멈추고 스테이지 전체를 공전하며 비추다 좌클릭을 받으면 플레이어 카메라로 돌아가 게임을 시작한다
+		// 컷씬 디렉터가 있는 맵과 메인 메뉴는 건너뛴다. 연출 중이면 true
+		bool UpdateIntroTour(float DeltaTime);
+		// 연출을 시작할 수 있으면 공전 카메라로 바꾸고 월드를 멈춘다. 건너뛰어야 하면 false
+		bool BeginIntroTour(Engine::UWorld& World);
+		// 시작 연출이 진행 중인지 여부(공전 중이거나 돌아오는 중)
+		bool IsIntroTourActive() const;
+		// 카메라와 입력, 월드 정지를 원래대로 돌리고 게임을 시작한다
+		void FinishIntroTour(Engine::UWorld& World);
 		// 도움말 액터에서 이 레벨에서 숨길 항목을 모으고, 시작부터 조작법을 켜는 액터가 있으면 켜며, 아니면 띠를 내린 채 시작한다
 		void InitializeControlsHelp();
 		// 루트 아이템의 줍기 범위에 들어오면 켜져 있던 도움말을 끄고 줍기 안내를 올리며, 벗어나거나 주우면 내린다
@@ -105,6 +117,22 @@ namespace Engine {
 			CoreUObject::TObjectRef<Engine::UUserWidget> mWidget{};
 			Engine::ESlateVisibility mVisibility{};
 		};
+
+		enum class EIntroPhase : Uint8 {
+			// 첫 Tick에 시작 여부를 정한다
+			Pending,
+			// 공전하며 좌클릭을 기다린다
+			Orbiting,
+			// 플레이어 카메라로 블렌드해 돌아가는 중
+			Returning,
+			Done
+		};
+
+		EIntroPhase mIntroPhase{EIntroPhase::Pending};
+		Engine::FStageOrbitCamera mIntroOrbit{};
+		// 연출 전의 뷰 타깃(레벨이 소유)과 입력 모드
+		CoreUObject::TObjectRef<Engine::AActor> mIntroReturnTarget{};
+		Engine::EPlayerInputMode mIntroInputMode{};
 
 		bool mCutsceneMode{};
 		Core::TArray<FHiddenWidget> mCutsceneHidden{};

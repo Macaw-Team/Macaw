@@ -30,6 +30,8 @@ namespace Engine {
 		constexpr float EscapeSprintSpeed{13.0f};
 		constexpr float EscapeCrouchSpeed{3.0f};
 		constexpr float JumpZVelocity{ 6.0f };
+		// 용암에 타 죽을 때 Fall 클립 재생 속도. 빠르게 돌려 버둥거리게 보임
+		constexpr float LavaDeathPlayRate{1.6f};
 
 		// 플레이어 강아지 에셋. SourceArt/Pup/SK_Pup.fbx 를 Content/Characters/Pup 에 임포트한 결과(임포터가 SK_Pup 하위 폴더를 만듦)
 		constexpr const char* PupMeshPath{"Characters/Pup/SK_Pup/SK_Pup.masset"};
@@ -108,6 +110,11 @@ namespace Engine {
 	}
 
 	void AEscapeCharacter::Input(const Core::FInput& Input, float DeltaTime) {
+		// 타 죽는 동안에는 아무 입력도 받지 않음
+		if (mLavaDying) {
+			return;
+		}
+
 		// 휠 줌은 화살표 미리보기 중에도 받음
 		HandleZoomInput(Input);
 
@@ -478,6 +485,11 @@ namespace Engine {
 			return;
 		}
 
+		// 타 죽는 동안에는 흐름에 밀리지도, 클립을 바꾸지도 않음(Fall 클립 유지)
+		if (mLavaDying) {
+			return;
+		}
+
 		// 땅에 닿으면 점프 횟수 초기화
 		if (const Engine::UCharacterMovementComponent* Movement{GetCharacterMovement()}; Movement != nullptr && Movement->IsMovingOnGround()) {
 			mJumpCount = 0;
@@ -486,6 +498,31 @@ namespace Engine {
 		ApplyGroundFlow(DeltaTime);
 		UpdateCameraZoom(DeltaTime);
 		UpdatePupAnimation(DeltaTime);
+	}
+
+	void AEscapeCharacter::BeginLavaDeath() {
+		if (mLavaDying) {
+			return;
+		}
+
+		mLavaDying = true;
+		CancelArrowPlacement();
+
+		// 중력·바닥 판정 없이 서브시스템이 위치를 옮기며 가라앉힘
+		if (Engine::UCharacterMovementComponent* Movement{GetCharacterMovement()}) {
+			Movement->StopMovementImmediately();
+			Movement->SetMovementMode(Engine::EMovementMode::None);
+		}
+
+		PlayPupClip(EPupClip::Fall);
+
+		if (Engine::USkeletalMeshComponent* Mesh{GetMesh()}) {
+			Mesh->SetPlayRate(LavaDeathPlayRate);
+		}
+	}
+
+	bool AEscapeCharacter::IsLavaDying() const {
+		return mLavaDying;
 	}
 
 	void AEscapeCharacter::ApplyPupAssets() {

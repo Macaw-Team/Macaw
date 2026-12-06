@@ -26,6 +26,7 @@
 #include "Engine/UWorld.h"
 #include "Engine/Week15/AStageTimer.h"
 #include "Engine/Week15/UStageClearSubsystem.h"
+#include "Engine/Week15/UStageFailSubsystem.h"
 #include "Engine/Week15/UWaveGridComponent.h"
 
 #include <algorithm>
@@ -394,14 +395,13 @@ namespace Engine {
 			mOriginalRespawnZ = Controller->GetRespawnZ();
 		}
 
-		// 클리어한 뒤에는 용암에 잠겨도 부활하지 않는다. 맵 밖 낙하 판정은 원래 높이로 남긴다
-		const Engine::UStageClearSubsystem* StageClear{World->GetSubsystem<Engine::UStageClearSubsystem>()};
-		const bool Cleared{StageClear != nullptr && StageClear->IsStageClearActive()};
+		// 용암에 닿으면 부활하지 않고 타 죽어 스테이지 실패다(UStageFailSubsystem이 발 높이로 판정한다)
+		// 그래서 Respawn Z를 용암 높이로 올리지 않고, 맵 밖 낙하 판정만 원래 높이로 남긴다
+		// 실패해 타 죽는 중에는 몸이 바닥 아래로 가라앉으므로 부활 판정을 아예 끈다(부활하면 연출이 끊긴다)
+		const Engine::UStageFailSubsystem* StageFail{World->GetSubsystem<Engine::UStageFailSubsystem>()};
+		const bool Failed{StageFail != nullptr && StageFail->IsStageFailed()};
 
-		// Respawn Z는 폰 위치(캡슐 중심)와 비교되므로, 군중처럼 발이 닿으면 죽도록 발까지의 거리를 더한다
-		const float LavaDeathZ{GetSurfaceZ() + GetFootOffset(Controller->GetPawn())};
-
-		Controller->SetRespawnZ(Cleared ? mOriginalRespawnZ : std::max(mOriginalRespawnZ, LavaDeathZ));
+		Controller->SetRespawnZ(Failed ? std::numeric_limits<float>::lowest() : mOriginalRespawnZ);
 	}
 
 	void ALava::UpdateCrowdKillHeight() {

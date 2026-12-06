@@ -88,12 +88,12 @@ namespace Engine {
         Uint32 GetFellCount() const;
 
         /**
-         * @brief 마지막 군중 Tick에 떨어지기 시작한 사람들의 위치입니다(발 위치, 월드 좌표).
+         * @brief 마지막 군중 Tick에 떨어져 죽은 사람들이 떨어지기 시작한 위치입니다(발 위치, 월드 좌표). 아래층에 착지한 사람은 들어가지 않습니다.
          * @details 다음 Tick에 비워지므로, 같은 목록을 두 번 읽지 않으려면 GetFallEventSerial()이 바뀌었을 때만 읽습니다.
          */
         const Core::TArray<FVector>& GetRecentFallLocations() const;
 
-        /** @brief 떨어지기 시작한 사람이 있었던 군중 Tick마다 1씩 늘어나는 번호입니다. 처음은 0입니다. */
+        /** @brief 떨어져 죽은 사람이 있었던 군중 Tick마다 1씩 늘어나는 번호입니다. 처음은 0입니다. */
         Uint32 GetFallEventSerial() const;
 
         /**
@@ -117,6 +117,12 @@ namespace Engine {
         float MeasureWalkingLoudness(const FVector& Location, float Radius) const;
 
         /**
+         * @brief 마지막 군중 Tick에 용암에 빠져 타기 시작한 사람들의 위치입니다(용암 표면, 월드 좌표).
+         * @details 다음 Tick에 비워지므로, 같은 목록을 두 번 읽지 않으려면 GetBurnEventSerial()이 바뀌었을 때만 읽습니다.
+         */
+        const Core::TArray<FVector>& GetRecentBurnLocations() const;
+
+        /**
          * @brief 용암 표면 높이를 넘깁니다. 발이 이보다 낮은 사람은 용암에 빠진 것으로 지웁니다. ALava가 매 프레임 부릅니다.
          * @param[in] Height 용암 표면의 월드 Z입니다. 용암이 사라지면 -무한대를 넘겨 끕니다.
          */
@@ -134,6 +140,42 @@ namespace Engine {
 
         /** @brief 인원과 단계별 시간을 한 줄로 돌려줍니다. */
         Core::FString DescribeStatus() const;
+
+        /**
+         * @brief 걷는 군중 없이 인간 로고·구만 보여 주는 연출을 시작합니다(천국 맵). 격자 액터가 없어도 됩니다.
+         * @details 모양과 자세는 GetSettings()의 "Crowd Orbit" 값을 씁니다. 부르는 쪽이 먼저 설정을 맞춥니다.
+         * @param[in] Anchor 모양의 기준점입니다. 로고는 맨 아래 줄 가운데가 이보다 mOrbitLift 위에 놓입니다.
+         * @return 플레이 중인 월드가 아니면 false입니다.
+         */
+        bool StartShowcase(const FVector& Anchor);
+
+        /**
+         * @brief 연출 중에 Count명을 Duration초 동안 고르게 내보내 로고·구 자리로 날아가게 합니다.
+         * @param[in] From 사람들이 나타나는 원의 가운데(월드)입니다.
+         * @param[in] Radius 그 원의 반경(m)입니다.
+         */
+        void QueueShowcaseFlyers(Uint32 Count, const FVector& From, float Radius, float Duration);
+
+        /** @brief 아직 내보내지 않은 연출 인원입니다. */
+        Uint32 GetPendingShowcaseFlyers() const;
+
+        /** @brief 로고·구에 들어 있는 인원입니다. */
+        Uint32 GetOrbitCount() const;
+
+        /** @brief 로고·구 자리에 박힌 누적 인원입니다. 늘어난 만큼 "자리에 박힘" 소리를 냅니다. */
+        Uint32 GetOrbitSeatedCount() const;
+
+        /** @brief 출구에 도착해 하늘로 솟은 누적 인원입니다. */
+        Uint32 GetAscendTotal() const;
+
+        /** @brief 아직 생기지 않은 인원(스포너 요청의 남은 수)입니다. */
+        Uint32 GetPendingSpawnCount() const;
+
+        /**
+         * @brief 한 프레임에 군중을 나눠 돌리는 최대 횟수입니다. 1이면 예전처럼 한 번(최대 0.05초)만 돌립니다.
+         * @details 천국 전환(UHeavenTransitionSubsystem)이 흰 화면 뒤에서 남은 게임을 배속으로 끝낼 때 올립니다.
+         */
+        void SetSubstepLimit(Uint32 Limit);
          
     private:
         /**

@@ -336,7 +336,7 @@ namespace Engine {
 
 		// 격자를 디버그 선으로 표시(에디터와 플레이 모두)
 		UPROPERTY(Edit, Serialize, Category = "Debug", Getter = IsDebugGridVisible, Setter = SetDebugGridVisible)
-		bool mShowDebugGrid{true};
+		bool mShowDebugGrid{false};
 
 		Core::TArray<Engine::FEscapeGridCell> mCells{};
 		Int32 mCommandCount{};

@@ -10,6 +10,7 @@
 #include "Core/Math/FTransform.h"
 #include "Core/Math/FVector.h"
 #include "Crowd/FCrowdAgents.h"
+#include "Crowd/FCrowdAscend.h"
 #include "Crowd/FCrowdOrbit.h"
 #include "Engine/Bat/UBatRenderSubsystem.h"
 #include "Engine/Crowd/FCrowdSettings.h"
@@ -93,7 +94,7 @@ namespace Engine {
         }
     }
 
-    void FCrowdBatRenderer::Sync(Engine::UWorld& World, Engine::FCrowdAgents& Agents, const Engine::FCrowdOrbit& Orbit, const Engine::FCrowdSettings& Settings, float DeltaTime) {
+    void FCrowdBatRenderer::Sync(Engine::UWorld& World, Engine::FCrowdAgents& Agents, const Engine::FCrowdOrbit& Orbit, const Engine::FCrowdAscend& Ascend, const Engine::FCrowdSettings& Settings, float DeltaTime) {
         auto* Subsystem{World.GetSubsystem<Engine::UBatRenderSubsystem>()};
 
         if (Subsystem == nullptr) {
@@ -148,7 +149,7 @@ namespace Engine {
         Core::TArray<Core::TArray<Engine::FBatInstance>> Instances(VariantCount);
 
         for (auto& List : Instances) {
-            List.reserve((Agents.Num() + Orbit.Num()) / VariantCount + 1);
+            List.reserve((Agents.Num() + Orbit.Num() + Ascend.Num()) / VariantCount + 1);
         }
 
         const FVector UpAxis{0.0f, 0.0f, 1.0f};
@@ -343,6 +344,8 @@ namespace Engine {
             float LogoNormalX{};
             float LogoNormalY{};
             Engine::FCrowdOrbit::LogoNormal(Settings, LogoNormalX, LogoNormalY);
+            const float FlightGlow{std::clamp(Settings.mOrbitFlightGlow, 0.0f, 1.0f)};
+            const float GlowDistance{std::max(Settings.mOrbitGlowDistance, 0.01f)};
 
             for (Uint32 Index{}; Index < Orbit.Num(); ++Index) {
                 const Uint32 Variant{std::min<Uint32>(Orbit.mVariant[Index], VariantCount - 1)};
@@ -404,8 +407,32 @@ namespace Engine {
                 Engine::FBatInstance Instance{};
 
                 if (Subsystem->MakeInstance(Batch.mBatch, World4, Batch.mFall, static_cast<float>(mTime) + Orbit.mAnimTime[Index], Instance)) {
+                    // 날아가는 동안 흰빛: 셰이더는 음수 탄 정도를 빛 세기로 읽습니다. 자리에 가까워질수록 원래 색으로 돌아옵니다.
+                    if (FlightGlow > 0.0f) {
+                        Instance.mBurn = -FlightGlow * std::clamp(Orbit.mRemain[Index] / GlowDistance, 0.0f, 1.0f);
+                    }
+
                     Instances[Variant].push_back(Instance);
                 }
+            }
+        }
+
+        // 승천: 출구 자리에서 웅크렸다가 곧게 솟습니다. 몸은 똑바로 선 채 Fall 클립으로 그리고, 도착한 뒤 흰빛으로 밝아집니다.
+        for (Uint32 Index{}; Index < Ascend.Num(); ++Index) {
+            const Uint32 Variant{std::min<Uint32>(Ascend.mVariant[Index], VariantCount - 1)};
+            const FVariantBatch& Batch{mVariants[Variant]};
+
+            if (Batch.mBatch == InvalidIndex || Batch.mFall < 0) {
+                continue;
+            }
+
+            const FVector Location{Ascend.mX[Index], Ascend.mY[Index], Ascend.DrawZ(Index, Settings)};
+            const FMatrix World4{FTransform{Location, FQuat{UpAxis, Ascend.mYaw[Index] + YawOffset}, FVector{1.0f, 1.0f, 1.0f}}.ToMatrix()};
+            Engine::FBatInstance Instance{};
+
+            if (Subsystem->MakeInstance(Batch.mBatch, World4, Batch.mFall, static_cast<float>(mTime) + Ascend.mAnimTime[Index], Instance)) {
+                Instance.mBurn = -Ascend.Glow(Index, Settings);
+                Instances[Variant].push_back(Instance);
             }
         }
 

@@ -19,7 +19,7 @@ namespace Engine {
 	// 스테이지 클리어 연출을 진행하는 월드 서브시스템
 	// 플레이어가 골(AEscapeGoalVolume)에 들어가면 시작한다. 제한 시간이 남아 있으면 용암이 다 차오를 때까지
 	// 월드를 빠르게 돌리고(UFastForwardSubsystem), 그동안은 계속 진행 입력을 받지 않는다
-	// 맵에 AStageTimer가 있으면 제한 시간이 끝날 때도 시작한다
+	// 맵에 AStageTimer가 있으면 골에 들어갈 때만 시작한다. 골에 못 들어간 채 제한 시간이 끝나면 실패(UStageFailSubsystem)이고 클리어 연출은 하지 않는다
 	// 타이머가 없는 맵은 군중(UCrowdSubsystem)이 한 명이라도 골에 도착하면 시작한다
 	// 카메라가 맵 전체를 비추는 궤도로 블렌드한 뒤 맵 중심을 보며 공전하고(AStageClearCameraArea가 있는 맵은 그 영역 안에서 돈다),
 	// 좌클릭·스페이스·엔터를 누르면 스테이지 선택 오버레이를 띄운다.
@@ -65,7 +65,7 @@ namespace Engine {
 			Leaving
 		};
 
-		// 클리어 조건: 타이머가 있으면 제한 시간 종료, 없으면 군중 도착
+		// 골 진입 말고 클리어로 치는 조건: 타이머가 없는 맵에서 군중 도착. 타이머가 있는 맵은 없음(제한 시간 종료는 실패)
 		bool IsClearConditionMet() const;
 		// 골에 도착한 군중이 한 명이라도 있는지 여부
 		bool HasCrowdArrived() const;

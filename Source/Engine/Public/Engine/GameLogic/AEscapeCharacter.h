@@ -53,6 +53,11 @@ namespace Engine {
 		float GetMaxArrowPlaceDistance() const;
 		bool SetMaxArrowPlaceDistance(float Distance);
 
+		// 스테이지 실패(UStageFailSubsystem)로 용암에 타 죽기 시작한다. 이동을 멈추고(MovementMode None) 입력을 무시하며,
+		// 강아지 Fall 클립을 빠르게 반복해 버둥거린다. 색·가라앉기·파티클은 서브시스템이 맡는다. 되돌리지 않는다(다시 하기는 맵을 새로 연다)
+		void BeginLavaDeath();
+		bool IsLavaDying() const;
+
 	protected:
 		float ResolveMaxWalkSpeed(bool Crouching, bool SprintPressed) const override;
 
@@ -142,6 +147,9 @@ namespace Engine {
 		// 지난 틱의 공중 여부와 수직 속도. 이륙·착지·2단 점프 순간을 알아내는 데 씀
 		bool mPupWasInAir{false};
 		float mPupLastVerticalSpeed{0.0f};
+
+		// 용암에 타 죽는 중(런타임 전용). 켜지면 입력·이동·애니메이션 고르기를 멈춤
+		bool mLavaDying{false};
 
 		CoreUObject::TObjectRef<Engine::AEscapeGrid> mGrid{};
 		Engine::EEscapeCommand mSelectedCommand{Engine::EEscapeCommand::Turn};

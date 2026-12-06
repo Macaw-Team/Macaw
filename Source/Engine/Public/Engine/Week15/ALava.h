@@ -27,8 +27,8 @@ namespace Engine {
 	// 맵에 AStageTimer가 없으면 움직이지 않는다
 	// 표면 머티리얼은 플레이 중에 Content/Lava의 텍스처로 만든다. 에디터에서는 Surface의 Material 설정이 보인다
 	// 플레이 중에는 표면 전체에서 불똥 파티클이 솟아오른다
-	// 플레이어의 발이 표면 아래로 내려가면 부활하도록 AEscapeController의 Respawn Z를 올린다
-	// 스테이지를 클리어한 뒤(UStageClearSubsystem)에는 원래 Respawn Z로 되돌려 플레이어의 용암 판정을 끈다
+	// 플레이어의 발이 표면 아래로 내려가면 부활하지 않고 타 죽어 스테이지 실패다(UStageFailSubsystem). 클리어 연출 중에는 판정하지 않는다
+	// AEscapeController의 Respawn Z는 올리지 않고 맵 밖 낙하용 원래 값을 둔다(실패 연출 중에는 부활을 끈다)
 	// 군중은 발이 표면 아래로 내려가면 용암에 빠져 사라진다(UCrowdSubsystem::SetKillHeight)
 	UCLASS()
 	class ALava final : public Engine::AActor {
@@ -72,7 +72,7 @@ namespace Engine {
 		// 표면 크기나 노브가 바뀌었으면 불똥 파티클 시스템을 다시 만들어 붙인다
 		void UpdateEmbers();
 		std::unique_ptr<Engine::UParticleSystem> BuildEmberSystem() const;
-		// 컨트롤러의 원래 Respawn Z와, 발이 용암 표면에 닿는 폰 높이 중 높은 쪽을 부활 높이로 넣는다. 클리어한 뒤에는 원래 값을 넣는다
+		// 컨트롤러의 Respawn Z를 원래 값(맵 밖 낙하)으로 둔다. 실패 연출 중에는 부활을 끈다
 		void UpdatePlayerRespawnZ();
 		// 군중에 용암 표면 높이를 넘긴다. 발이 표면 아래로 내려간 사람은 용암에 빠져 사라진다
 		void UpdateCrowdKillHeight();

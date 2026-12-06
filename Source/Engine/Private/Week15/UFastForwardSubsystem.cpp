@@ -3,12 +3,14 @@
 #include "Core/Input.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "Engine/APlayerController.h"
+#include "Engine/Crowd/UCrowdSubsystem.h"
 #include "Engine/Subsystem/UScreenTransitionSubsystem.h"
 #include "Engine/UGameInstance.h"
 #include "Engine/UWorld.h"
 #include "Engine/UWorldSettings.h"
 #include "Engine/Week15/AGameplayHUD.h"
 #include "Engine/Week15/AMainMenuGameMode.h"
+#include "Engine/Week15/UHeavenTransitionSubsystem.h"
 #include "Engine/Week15/UStageClearSubsystem.h"
 
 namespace Engine {
@@ -68,10 +70,25 @@ namespace Engine {
 			return 1.0f;
 		}
 
+		// 마지막 스테이지의 천국 전환 중에는 그쪽이 배율을 정한다(보여 주는 동안 1배, 흰 화면 뒤에서 남은 게임을 끝낼 때 큰 배속)
+		if (const Engine::UHeavenTransitionSubsystem* Heaven{World->GetSubsystem<Engine::UHeavenTransitionSubsystem>()}) {
+			float HeavenScale{1.0f};
+
+			if (Heaven->GetTimeScaleOverride(HeavenScale)) {
+				return HeavenScale;
+			}
+		}
+
 		const Engine::UStageClearSubsystem* StageClear{World->GetSubsystem<Engine::UStageClearSubsystem>()};
 
 		if (StageClear != nullptr && StageClear->IsStageClearActive()) {
-			return StageClear->IsAwaitingLava() ? LavaRushScale : 1.0f;
+			if (!StageClear->IsAwaitingLava()) {
+				return 1.0f;
+			}
+
+			const Engine::UCrowdSubsystem* Crowd{World->GetSubsystem<Engine::UCrowdSubsystem>()};
+
+			return Crowd != nullptr && Crowd->GetAgentCount() == 0 ? LavaRushEmptyScale : LavaRushScale;
 		}
 
 		// 컷씬 중에는 배속하지 않는다
