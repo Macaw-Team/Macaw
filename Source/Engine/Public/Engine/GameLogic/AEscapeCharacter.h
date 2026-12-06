@@ -81,8 +81,14 @@ namespace Engine {
 		float GetCameraYaw() const;
 
 		void ApplyEscapeMovementSettings();
+		// SettingsAsset 이 있으면 그 에셋의 이동·점프 값을 이동 컴포넌트와 이 캐릭터에 덮어씀(모든 레벨에서 같은 값을 쓰기 위함)
+		void ApplySettingsAsset();
 		// 공중에서 Space: 남은 점프 횟수가 있으면 위로 다시 튀어 오름(2단 점프). 땅에 닿으면 횟수 초기화
 		void HandleAirJump(bool WasGroundedBeforeInput);
+		// Space 를 떼면 상승 속도를 줄여 낮게 뜀(JumpCutMultiplier). 점프 직후 한 번만 적용
+		void ApplyJumpCut();
+		// 땅 점프(Jump) 속도로 위로 튀어 오름. 코요테 점프와 선입력 점프가 같이 씀
+		void LaunchGroundJump();
 		// 땅에 서 있을 때 발밑 칸의 흐름(컨베이어)만큼 밀림. 막히면 벽을 따라 미끄러짐
 		void ApplyGroundFlow(float DeltaTime);
 		void ApplyEscapeCameraSettings();
@@ -116,6 +122,36 @@ namespace Engine {
 
 		// 이번 공중 체공 동안 쓴 점프 횟수(런타임 전용). 걸어서 떨어지면 첫 점프를 쓴 것으로 침
 		Uint32 mJumpCount{0};
+
+		// 이동·점프 값을 담은 Escape Character Settings 에셋. 지정하면 시작할 때 아래 값과 이동 컴포넌트 값을 이 에셋 값으로 덮어씀
+		UPROPERTY(Edit, Serialize, Category = "Escape Jump", Meta = (AssetType = "EscapeSettings", EmptyLabel = "None (use this character's values)"))
+		Core::FString mSettingsAssetPath{};
+
+		// 발판을 걸어서 벗어난 뒤에도 이 시간(초) 안에 Space 를 누르면 땅 점프(첫 점프)로 침. 0 이면 끔
+		UPROPERTY(Edit, Serialize, Category = "Escape Jump")
+		float mCoyoteTime{0.1f};
+
+		// 점프할 수 없을 때(공중 점프를 다 씀 등) 누른 Space 를 이 시간(초) 동안 기억했다가 착지하면 바로 점프. 0 이면 끔
+		UPROPERTY(Edit, Serialize, Category = "Escape Jump")
+		float mJumpBufferTime{0.12f};
+
+		// 상승 중에 Space 를 떼면 위 속도에 곱함. 1 이면 끔(항상 같은 높이), 0.5 면 짧게 누를 때 낮게 뜀
+		UPROPERTY(Edit, Serialize, Category = "Escape Jump")
+		float mJumpCutMultiplier{1.0f};
+
+		// 공중 점프(2단 점프)의 위 방향 속도(m/s). 0 이하면 땅 점프 속도(JumpZVelocity)와 같음
+		UPROPERTY(Edit, Serialize, Category = "Escape Jump")
+		float mAirJumpZVelocity{0.0f};
+
+		// 공중 점프 순간 수평 속도에 곱함. 1 이면 그대로, 0 이면 수평으로 멈추고 수직으로만 뜀
+		UPROPERTY(Edit, Serialize, Category = "Escape Jump")
+		float mAirJumpHorizontalScale{1.0f};
+
+		// 런타임 상태: 땅을 떠난 뒤 코요테 남은 시간, 선입력 남은 시간, 점프 컷 적용 가능 여부, 코요테 점프 애니메이션 표시용
+		float mCoyoteTimer{0.0f};
+		float mJumpBufferTimer{0.0f};
+		bool mJumpCutArmed{false};
+		bool mPupGroundJumpPending{false};
 
 		// 시작할 때 카메라 거리(m). 맵 전체 흐름이 보이도록 멀리 둔다
 		UPROPERTY(Edit, Serialize, Category = "Escape Camera")

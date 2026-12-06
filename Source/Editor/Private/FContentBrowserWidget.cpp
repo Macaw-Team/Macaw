@@ -23,6 +23,7 @@
 #include "Engine/UWorld.h"
 #include "Engine/Particles/ParticleAssets.h"
 #include "Engine/UI/WidgetAssets.h"
+#include "Engine/GameLogic/EscapeCharacterSettingsAssets.h"
 #include "Serialization/JsonArchive.h"
 #include "Asset/MaterialGraph/FMaterialGraph.h"
 #include "Asset/UMaterial.h"
@@ -1200,6 +1201,10 @@ void FContentBrowserWidget::DrawContentContextMenu(const std::filesystem::path& 
 		CreateWidgetAsset();
 	}
 
+	if (ImGui::MenuItem("New Escape Character Settings", nullptr, false, CanEdit)) {
+		CreateEscapeSettingsAsset();
+	}
+
     if (ImGui::MenuItem("New Lua Script", nullptr, false, CanEdit)) {
         CreateLuaScript();
     }
@@ -2236,6 +2241,21 @@ void FContentBrowserWidget::CreateWidgetAsset() {
 	mRefreshContent = true;
 	mSelectedContentPath = Path;
 	mAssetEditors.OpenContentAsset(Path, Asset::EAssetType::Widget);
+}
+
+void FContentBrowserWidget::CreateEscapeSettingsAsset() {
+	Core::FString Error{};
+	std::filesystem::path Path{};
+
+	if (Engine::CreateEscapeCharacterSettings(*mContext->GetProject()->GetAssets(), mContentDirectory, "EscapeSettings", Path, Error) == nullptr) {
+		mContext->AddLog(Error.empty() ? "Cannot create the escape settings asset" : Error);
+
+		return;
+	}
+
+	mRefreshContent = true;
+	mSelectedContentPath = Path;
+	mAssetEditors.OpenContentAsset(Path, Asset::EAssetType::EscapeSettings);
 }
 
 void FContentBrowserWidget::CreateLuaScript() {

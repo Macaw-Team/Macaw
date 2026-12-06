@@ -51,6 +51,12 @@ namespace Engine {
 		float GetAirControl() const;
 		bool SetAirControl(float Control);
 
+		float GetAirSpeedScale() const;
+		bool SetAirSpeedScale(float Scale);
+
+		float GetFallGravityMultiplier() const;
+		bool SetFallGravityMultiplier(float Multiplier);
+
 		float GetWalkableFloorZ() const;
 		bool SetWalkableFloorZ(float FloorZ);
 
@@ -87,6 +93,14 @@ namespace Engine {
 
 		UPROPERTY(Edit, Serialize, Category = "Character Movement", Getter = GetAirControl, Setter = SetAirControl)
 		float mAirControl{0.35f};
+
+		// 공중에서 낼 수 있는 최대 수평 속도 = MaxWalkSpeed * 이 값. 1 이면 지상 최대 속도와 같음. 낮추면 점프 거리가 줄어듦
+		UPROPERTY(Edit, Serialize, Category = "Character Movement", Getter = GetAirSpeedScale, Setter = SetAirSpeedScale)
+		float mAirSpeedScale{1.0f};
+
+		// 내려가는 중(위로 오르는 중이 아닐 때)에만 중력에 곱함. 1 이면 상승/하강 대칭. 키우면 하강이 빨라져 점프가 묵직해짐
+		UPROPERTY(Edit, Serialize, Category = "Character Movement", Getter = GetFallGravityMultiplier, Setter = SetFallGravityMultiplier)
+		float mFallGravityMultiplier{1.0f};
 
 		UPROPERTY(Edit, Serialize, Category = "Character Movement", Getter = GetWalkableFloorZ, Setter = SetWalkableFloorZ)
 		float mWalkableFloorZ{0.71f};

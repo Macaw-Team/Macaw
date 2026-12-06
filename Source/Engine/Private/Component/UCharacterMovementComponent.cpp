@@ -211,6 +211,34 @@ namespace Engine {
 		return true;
 	}
 
+	float UCharacterMovementComponent::GetAirSpeedScale() const {
+		return mAirSpeedScale;
+	}
+
+	bool UCharacterMovementComponent::SetAirSpeedScale(float Scale) {
+		if (!std::isfinite(Scale)) {
+			return false;
+		}
+
+		mAirSpeedScale = std::clamp(Scale, 0.0f, 10.0f);
+
+		return true;
+	}
+
+	float UCharacterMovementComponent::GetFallGravityMultiplier() const {
+		return mFallGravityMultiplier;
+	}
+
+	bool UCharacterMovementComponent::SetFallGravityMultiplier(float Multiplier) {
+		if (!std::isfinite(Multiplier)) {
+			return false;
+		}
+
+		mFallGravityMultiplier = std::clamp(Multiplier, 0.1f, 10.0f);
+
+		return true;
+	}
+
 	float UCharacterMovementComponent::GetWalkableFloorZ() const {
 		return mWalkableFloorZ;
 	}
@@ -367,18 +395,32 @@ namespace Engine {
 		FVector Velocity{GetVelocity()};
 		FVector HorizontalVelocity{Velocity.x, Velocity.y, 0.0f};
 
+		const float MaxAirSpeed{mMaxWalkSpeed * mAirSpeedScale};
+		const float PreviousSpeed{HorizontalVelocity.Length()};
+
 		if (HorizontalInput.LengthSquared() > 0.0001f && mAirControl > 0.0f) {
-			const FVector DesiredVelocity{HorizontalInput * mMaxWalkSpeed};
+			const FVector DesiredVelocity{HorizontalInput * MaxAirSpeed};
 			const FVector VelocityDelta{DesiredVelocity - HorizontalVelocity};
 			const float MaxChange{mMaxAcceleration * mAirControl * DeltaTime};
 			HorizontalVelocity += VelocityDelta.ClampedLength(MaxChange);
-			HorizontalVelocity = HorizontalVelocity.ClampedLength(mMaxWalkSpeed);
+			// 공중 속도 제한을 낮춘 경우 이미 빠른 속도는 한 번에 깎지 않고 아래 감속으로 서서히 줄임
+			HorizontalVelocity = HorizontalVelocity.ClampedLength(mAirSpeedScale < 1.0f ? std::max(MaxAirSpeed, PreviousSpeed) : MaxAirSpeed);
+		}
+
+		// 입력이 없어도 공중 속도 제한을 넘으면 MaxAcceleration 만큼씩 줄여 제한까지 낮춤(제한이 1 미만일 때만)
+		if (mAirSpeedScale < 1.0f) {
+			const float Speed{HorizontalVelocity.Length()};
+
+			if (Speed > MaxAirSpeed) {
+				HorizontalVelocity = HorizontalVelocity.ClampedLength(std::max(MaxAirSpeed, Speed - mMaxAcceleration * DeltaTime));
+			}
 		}
 
 		const float WorldGravityZ{GetWorld() != nullptr ? GetWorld()->GetGravityZ() : -StandardGravityZ};
 		Velocity.x = HorizontalVelocity.x;
 		Velocity.y = HorizontalVelocity.y;
-		Velocity.z += WorldGravityZ * mGravityScale * DeltaTime;
+		const float GravityMultiplier{Velocity.z < 0.0f ? mFallGravityMultiplier : 1.0f};
+		Velocity.z += WorldGravityZ * mGravityScale * GravityMultiplier * DeltaTime;
 
 		const FQuat NextRotation{ComputeNextRotation(Updated->GetTransform().mRotation, HorizontalVelocity, DeltaTime)};
 		const FVector MoveDelta{Velocity * DeltaTime};
