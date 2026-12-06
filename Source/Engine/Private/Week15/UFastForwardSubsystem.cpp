@@ -3,6 +3,7 @@
 #include "Core/Input.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "Engine/APlayerController.h"
+#include "Engine/Crowd/UCrowdSubsystem.h"
 #include "Engine/Subsystem/UScreenTransitionSubsystem.h"
 #include "Engine/UGameInstance.h"
 #include "Engine/UWorld.h"
@@ -71,7 +72,13 @@ namespace Engine {
 		const Engine::UStageClearSubsystem* StageClear{World->GetSubsystem<Engine::UStageClearSubsystem>()};
 
 		if (StageClear != nullptr && StageClear->IsStageClearActive()) {
-			return StageClear->IsAwaitingLava() ? LavaRushScale : 1.0f;
+			if (!StageClear->IsAwaitingLava()) {
+				return 1.0f;
+			}
+
+			const Engine::UCrowdSubsystem* Crowd{World->GetSubsystem<Engine::UCrowdSubsystem>()};
+
+			return Crowd != nullptr && Crowd->GetAgentCount() == 0 ? LavaRushEmptyScale : LavaRushScale;
 		}
 
 		// 컷씬 중에는 배속하지 않는다
