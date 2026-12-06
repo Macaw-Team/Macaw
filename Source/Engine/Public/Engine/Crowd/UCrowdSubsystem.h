@@ -113,6 +113,13 @@ namespace Engine {
 
         /** @brief 조정 변수입니다. 돌고 있는 중에도 바꿀 수 있습니다. */
         Engine::FCrowdSettings& GetSettings();
+        const Engine::FCrowdSettings& GetSettings() const;
+
+        /**
+         * @brief 클리어 카메라가 볼 인간 구·로고의 가운데(월드)와 너비·높이(m)입니다. UStageClearSubsystem이 매 프레임 묻습니다.
+         * @return 군중 설정에서 OrbitEnabled와 ShowcaseEnabled가 켜져 있고 구·로고에 한 명이라도 있으면 true입니다. 아니면 클리어 카메라는 원래대로 맵을 봅니다.
+         */
+        bool GetOrbitFocus(FVector& OutCenter, float& OutWidth, float& OutHeight, bool& OutLogo) const;
 
         /** @brief 인원과 단계별 시간을 한 줄로 돌려줍니다. */
         Core::FString DescribeStatus() const;

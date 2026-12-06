@@ -132,6 +132,7 @@ namespace Engine {
         mBoxes.Forget();
         mBat.Forget();
         mBurnEffects.Forget();
+        mOrbit.Clear();
         mAgents.Clear();
         mGround.reset();
         mSpawnRequests.clear();
@@ -146,6 +147,7 @@ namespace Engine {
         // 떨어지기·타기 시작한 위치는 이번 Tick 것만 남깁니다.
         mStats.mFallStarts.clear();
         mStats.mBurnStarts.clear();
+        mStats.mArrivals.clear();
 
         // 격자 액터가 아직 칸을 만들지 않았거나 사라졌으면 기다립니다.
         if (!IsRunning() || !mGround->IsReady()) {
@@ -197,6 +199,13 @@ namespace Engine {
             mProcessorMilliseconds[Index] = mProcessorMilliseconds[Index] * 0.9 + Milliseconds * 0.1;
         }
 
+        // 인간 구: 이번 Tick에 도착한 사람을 구에 넣고 구를 돌립니다. 걷기 군중과 따로라 처리 단계를 거치지 않습니다.
+        for (const Engine::FCrowdStats::FArrival& Arrival : mStats.mArrivals) {
+            mOrbit.Add(Arrival, mSettings);
+        }
+
+        mOrbit.Update(mSettings, StepTime);
+
         const double TotalMilliseconds{std::chrono::duration<double, std::milli>(FClock::now() - FrameStart).count()};
         mTotalMilliseconds = mTotalMilliseconds * 0.9 + TotalMilliseconds * 0.1;
         Engine::EngineStats::CrowdSimulation.Add(TotalMilliseconds);
@@ -214,13 +223,28 @@ namespace Engine {
 
         if (Mode != Engine::ECrowdRenderMode::Boxes) {
             const Core::FScopedStatTimer StatTimer{Engine::EngineStats::BatSync};
-            mBat.Sync(World, mAgents, mSettings, DeltaTime);
+            mBat.Sync(World, mAgents, mOrbit, mSettings, DeltaTime);
         } else {
             mBat.Clear(World);
         }
 
         // 용암에 빠진 자리에 불꽃·불씨·연기를 칸·시간 단위로 묶어 터뜨립니다.
         mBurnEffects.Sync(World, mStats.mBurnStarts, mSettings, DeltaTime);
+
+    }
+
+    bool FCrowdSimulation::GetOrbitFocus(FVector& OutCenter, float& OutWidth, float& OutHeight, bool& OutLogo) const {
+        // 구·로고를 켠 맵에서만 답합니다. 다른 맵에서는 클리어 카메라가 원래대로 맵 전체를 봅니다.
+        if (!mSettings.mOrbitEnabled || !mSettings.mShowcaseEnabled) {
+            return false;
+        }
+
+        if (!mOrbit.GetFocus(mSettings, OutCenter.x, OutCenter.y, OutCenter.z, OutWidth, OutHeight)) {
+            return false;
+        }
+
+        OutLogo = mOrbit.IsLogo(mSettings);
+        return true;
     }
 
     bool FCrowdSimulation::IsRunning() const {
@@ -323,7 +347,7 @@ namespace Engine {
         char Buffer[96]{};
         std::snprintf(Buffer, sizeof(Buffer), "%.3f ms", mTotalMilliseconds);
 
-        Core::FString Text{"crowd: " + std::to_string(mAgents.Num()) + " agents (" + std::to_string(GetPendingSpawn()) + " pending), arrived " + std::to_string(mStats.mArrived) + ", fell " + std::to_string(mStats.mFell) + ", burned " + std::to_string(mStats.mBurned) + ", boxes " + std::to_string(mBoxes.Num()) + ", bat " + std::to_string(mBat.Num()) + ", update " + Buffer + " ["};
+        Core::FString Text{"crowd: " + std::to_string(mAgents.Num()) + " agents (" + std::to_string(GetPendingSpawn()) + " pending), arrived " + std::to_string(mStats.mArrived) + ", fell " + std::to_string(mStats.mFell) + ", burned " + std::to_string(mStats.mBurned) + ", orbit " + std::to_string(mOrbit.Num()) + ", boxes " + std::to_string(mBoxes.Num()) + ", bat " + std::to_string(mBat.Num()) + ", update " + Buffer + " ["};
 
 
         for (std::size_t Index{}; Index < mProcessors.size(); ++Index) {

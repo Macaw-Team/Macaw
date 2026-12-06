@@ -11,6 +11,7 @@
 namespace Engine {
 
 	class ACameraActor;
+	struct FCrowdSettings;
 	class AStageClearCameraArea;
 	class ULevelSelectOverlayWidget;
 	class UStageClearBannerWidget;
@@ -78,6 +79,12 @@ namespace Engine {
 		bool ComputeMapBounds(FVector& OutCenter, float& OutRadius) const;
 		// 현재 공전 각도로 궤도 카메라를 옮긴다
 		void UpdateOrbitCamera();
+		// 군중의 인간 구·로고가 켜져 있으면 그 가운데·크기와 군중 설정을 돌려준다. 없으면 false이고 원래대로 맵을 본다
+		bool GetCrowdFocus(FVector& OutCenter, float& OutWidth, float& OutHeight, bool& OutLogo, const Engine::FCrowdSettings*& OutSettings) const;
+		// 인간 구·로고를 보는 자리로 궤도 카메라를 옮긴다. 구·로고가 없으면 false
+		bool UpdateCrowdCamera();
+		// 휠 입력으로 클리어 카메라 거리 비율을 바꾼다. 모든 맵(구·로고, 카메라 영역, 맵 전체 공전)에 같이 쓴다
+		void UpdateCrowdZoom(float DeltaTime);
 		// 이번 프레임에 계속 진행 입력이 들어왔는지 여부
 		bool WasContinuePressed() const;
 		// "STAGE COMPLETED" 배너를 HUD에 띄운다. HUD가 없으면 배너 없이 연출만 진행한다
@@ -111,6 +118,11 @@ namespace Engine {
 		float mFitDistance{};
 		// 현재 공전 방위각(도)
 		float mOrbitYawDegrees{};
+		// 궤도 카메라 시야각(도). 인간 구·로고가 화면에 꽉 차는 거리를 구할 때 쓴다
+		float mFieldOfViewDegrees{60.0f};
+		// 클리어 카메라 거리 비율(원래 거리 = 1)과 휠로 정한 목표 비율. 모든 맵에서 쓴다
+		float mCrowdZoom{1.0f};
+		float mCrowdZoomTarget{1.0f};
 	};
 
 }

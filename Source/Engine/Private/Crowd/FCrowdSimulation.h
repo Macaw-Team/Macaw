@@ -12,6 +12,7 @@
 #include "Crowd/FCrowdDebugBoxes.h"
 #include "Crowd/FCrowdEscapeGround.h"
 #include "Crowd/FCrowdNeighborGrid.h"
+#include "Crowd/FCrowdOrbit.h"
 #include "Crowd/FCrowdProcessors.h"
 #include "Engine/Crowd/FCrowdSettings.h"
 
@@ -111,6 +112,12 @@ namespace Engine {
         /** @brief 통계입니다. */
         const Engine::FCrowdStats& GetStats() const;
 
+        /**
+         * @brief 클리어 카메라가 볼 인간 구·로고의 가운데(월드)와 너비·높이(m)입니다.
+         * @return 구·로고(mOrbitEnabled)와 클리어 카메라 연동(mShowcaseEnabled)이 켜져 있고 한 명이라도 들어 있으면 true입니다.
+         */
+        bool GetOrbitFocus(FVector& OutCenter, float& OutWidth, float& OutHeight, bool& OutLogo) const;
+
         /** @brief 조정 변수입니다. 돌고 있는 중에도 바꿀 수 있습니다. */
         Engine::FCrowdSettings& GetSettings();
 
@@ -144,6 +151,7 @@ namespace Engine {
         Engine::FCrowdDebugBoxes mBoxes{};                                     ///< 박스 테스트용 그리기 연결
     Engine::FCrowdBatRenderer mBat{};                                      ///< BAT 인스턴싱 그리기 연결
         Engine::FCrowdBurnEffects mBurnEffects{};                              ///< 용암에 빠진 자리의 불꽃·연기 이펙트
+        Engine::FCrowdOrbit mOrbit{};                                          ///< 출구에 도착한 사람들로 이루어진 인간 구 (mOrbitEnabled일 때만 참)
         std::unique_ptr<Engine::FCrowdEscapeGround> mGround{};                 ///< 칸 쪽 질문 창구(격자 액터). 돌고 있는 동안만 있습니다
         Core::TArray<std::unique_ptr<Engine::FCrowdProcessor>> mProcessors{};  ///< 처리 단계 (고정 순서)
         Core::TArray<double> mProcessorMilliseconds{};                         ///< 단계별 걸린 시간(평균)

@@ -17,6 +17,7 @@
 #include "Engine/EPlayerInputMode.h"
 #include "Engine/EViewTargetBlendFunction.h"
 #include "Engine/FWorldContext.h"
+#include "Engine/Crowd/FCrowdSettings.h"
 #include "Engine/GameLogic/AEscapeGoalVolume.h"
 #include "Engine/Crowd/UCrowdSubsystem.h"
 #include "Engine/UGameInstance.h"
@@ -134,7 +135,26 @@ namespace Engine {
 			case EPhase::WaitingForInput:
 			case EPhase::SelectingStage: {
 				// 오버레이 뒤에서도 공전을 계속해 흐린 배경이 천천히 움직이게 한다
-				mOrbitYawDegrees = std::fmod(mOrbitYawDegrees + OrbitDegreesPerSecond * Step, 360.0f);
+				// 인간 구·로고가 있으면 그것을 본다: 구는 군중 설정의 속도로 둘레를 돌고, 로고는 정면에 멈춰 있다
+				{
+					FVector CrowdCenter{};
+					float CrowdWidth{};
+					float CrowdHeight{};
+					bool CrowdLogo{};
+					const Engine::FCrowdSettings* CrowdSettings{};
+
+					if (GetCrowdFocus(CrowdCenter, CrowdWidth, CrowdHeight, CrowdLogo, CrowdSettings)) {
+						mOrbitYawDegrees = CrowdLogo ? CrowdSettings->mLogoYawDegrees : std::fmod(mOrbitYawDegrees + CrowdSettings->mShowcaseSpinDegrees * Step, 360.0f);
+					} else {
+						mOrbitYawDegrees = std::fmod(mOrbitYawDegrees + OrbitDegreesPerSecond * Step, 360.0f);
+					}
+
+					// 모든 맵에서 휠로 줌인·줌아웃한다. 스테이지 선택 오버레이가 떠 있을 때는 휠을 오버레이에 양보한다
+					if (mPhase != EPhase::SelectingStage) {
+						UpdateCrowdZoom(Step);
+					}
+				}
+
 				UpdateOrbitCamera();
 
 				if (mPhase == EPhase::Blending) {
@@ -312,10 +332,27 @@ namespace Engine {
 		// 바운딩 구가 수직 시야각 안에 들어오는 거리. 가로 시야각은 보통 더 넓으므로 세로 기준으로 맞춘다
 		const float HalfFieldOfView{std::clamp(FieldOfViewDegrees, 1.0f, 179.0f) * 0.5f * RadiansPerDegree};
 		mFitDistance = std::max(Radius, MinimumRadius) / std::sin(HalfFieldOfView);
+		mFieldOfViewDegrees = FieldOfViewDegrees;
+		mCrowdZoom = 1.0f;
+		mCrowdZoomTarget = 1.0f;
 
 		// 플레이어가 보던 방향의 뒤쪽에서 공전을 시작해 블렌드가 자연스럽게 이어지게 한다
 		const FRotator ViewRotation{CameraManager->GetCameraRotation()};
 		mOrbitYawDegrees = std::fmod(ViewRotation.yaw + 180.0f, 360.0f);
+
+		// 인간 구·로고가 있으면 로고는 정면에서 시작한다(구는 위처럼 플레이어가 보던 쪽에서)
+		{
+			FVector CrowdCenter{};
+			float CrowdWidth{};
+			float CrowdHeight{};
+			bool CrowdLogo{};
+			const Engine::FCrowdSettings* CrowdSettings{};
+
+			if (GetCrowdFocus(CrowdCenter, CrowdWidth, CrowdHeight, CrowdLogo, CrowdSettings) && CrowdLogo) {
+				mOrbitYawDegrees = CrowdSettings->mLogoYawDegrees;
+			}
+		}
+
 		UpdateOrbitCamera();
 
 		// 블렌드 시간은 월드 시간으로 흐르므로, 배속할 때는 그만큼 늘려 원래 속도로 보이게 한다
@@ -401,10 +438,108 @@ namespace Engine {
 		return true;
 	}
 
+	bool UStageClearSubsystem::GetCrowdFocus(FVector& OutCenter, float& OutWidth, float& OutHeight, bool& OutLogo, const Engine::FCrowdSettings*& OutSettings) const {
+		const Engine::UWorld* World{GetWorld()};
+		const Engine::UCrowdSubsystem* Crowd{World != nullptr ? World->GetSubsystem<Engine::UCrowdSubsystem>() : nullptr};
+
+		if (Crowd == nullptr || !Crowd->GetOrbitFocus(OutCenter, OutWidth, OutHeight, OutLogo)) {
+			return false;
+		}
+
+		OutSettings = &Crowd->GetSettings();
+
+		return true;
+	}
+
+	void UStageClearSubsystem::UpdateCrowdZoom(float DeltaTime) {
+		// 휠 한 칸 비율·범위·따라가는 빠르기는 군중 설정("Crowd Showcase")을 쓴다. 군중이 없는 맵은 같은 기본값을 쓴다
+		float StepSetting{0.12f};
+		float MinSetting{0.25f};
+		float MaxSetting{3.0f};
+		float SmoothSetting{6.0f};
+
+		{
+			const Engine::UWorld* World{GetWorld()};
+			const Engine::UCrowdSubsystem* Crowd{World != nullptr ? World->GetSubsystem<Engine::UCrowdSubsystem>() : nullptr};
+
+			if (Crowd != nullptr) {
+				const Engine::FCrowdSettings& Settings{Crowd->GetSettings()};
+				StepSetting = Settings.mShowcaseZoomStep;
+				MinSetting = Settings.mShowcaseMinZoom;
+				MaxSetting = Settings.mShowcaseMaxZoom;
+				SmoothSetting = Settings.mShowcaseZoomSmooth;
+			}
+		}
+
+		// 클리어 중에는 조작을 UI 전용으로 막으므로 게임 경로 휠이 0일 수 있다. 그때는 원본(애플리케이션) 경로 휠을 쓴다
+		const Engine::UWorld* World{GetWorld()};
+		const Core::FInput* Input{World != nullptr ? World->GetFrameInput() : nullptr};
+		float Wheel{};
+
+		if (Input != nullptr) {
+			Wheel = Input->GetMouseWheel(Core::EInputRoute::Game);
+
+			if (Wheel == 0.0f) {
+				Wheel = Input->GetMouseWheel(Core::EInputRoute::Application);
+			}
+		}
+
+		// 위로 굴리면 다가가고(줌인) 아래로 굴리면 멀어진다. 비율로 바꿔 가까울 때도 멀 때도 같은 느낌이다
+		if (Wheel != 0.0f && std::isfinite(Wheel)) {
+			const float StepRatio{std::clamp(StepSetting, 0.01f, 0.9f)};
+			const float MinZoom{std::max(std::min(MinSetting, MaxSetting), 0.05f)};
+			const float MaxZoom{std::max(MinSetting, MaxSetting)};
+			mCrowdZoomTarget = std::clamp(mCrowdZoomTarget * std::pow(1.0f - StepRatio, Wheel), MinZoom, MaxZoom);
+		}
+
+		const float Follow{1.0f - std::exp(-std::max(SmoothSetting, 0.0f) * DeltaTime)};
+		mCrowdZoom += (mCrowdZoomTarget - mCrowdZoom) * Follow;
+	}
+
+	bool UStageClearSubsystem::UpdateCrowdCamera() {
+		Engine::ACameraActor* Camera{mOrbitCamera.Get()};
+		FVector Center{};
+		float Width{};
+		float Height{};
+		bool Logo{};
+		const Engine::FCrowdSettings* Settings{};
+
+		if (Camera == nullptr || Camera->IsPendingDestroy() || !GetCrowdFocus(Center, Width, Height, Logo, Settings)) {
+			return false;
+		}
+
+		// 구·로고가 화면에 꽉 차는 거리를 1로 두고 휠 비율을 곱한다. 가로 시야각은 16:9로 본다
+		// 구는 사람이 모일수록 커지므로 매 프레임 다시 구해 카메라가 함께 물러난다
+		const float HalfVertical{std::clamp(mFieldOfViewDegrees, 1.0f, 179.0f) * 0.5f * RadiansPerDegree};
+		const float TanVertical{std::tan(HalfVertical)};
+		const float TanHorizontal{TanVertical * 16.0f / 9.0f};
+		const float Fit{std::max(Height * 0.5f / TanVertical, Width * 0.5f / TanHorizontal) * 1.15f};
+		const float Distance{Fit * mCrowdZoom};
+		const float Pitch{Settings->mShowcasePitchDegrees};
+		const float Elevation{Pitch * RadiansPerDegree};
+		const float Yaw{mOrbitYawDegrees * RadiansPerDegree};
+
+		FTransform Transform{};
+		Transform.mLocation = {
+			Center.x + Distance * std::cos(Elevation) * std::cos(Yaw),
+			Center.y + Distance * std::cos(Elevation) * std::sin(Yaw),
+			Center.z + Distance * std::sin(Elevation)
+		};
+		Transform.mRotation = FRotator{-Pitch, mOrbitYawDegrees + 180.0f, 0.0f}.Quaternion();
+		Camera->SetActorTransform(Transform);
+
+		return true;
+	}
+
 	void UStageClearSubsystem::UpdateOrbitCamera() {
 		Engine::ACameraActor* Camera{mOrbitCamera.Get()};
 
 		if (Camera == nullptr || Camera->IsPendingDestroy()) {
+			return;
+		}
+
+		// 인간 구·로고를 켠 맵은 맵 전체 대신 그것을 본다
+		if (UpdateCrowdCamera()) {
 			return;
 		}
 
@@ -413,6 +548,18 @@ namespace Engine {
 			FRotator Rotation{};
 
 			if (Area->GetCameraPose(mOrbitYawDegrees, Location, Rotation)) {
+				// 휠 줌: 카메라가 바라보는 점(영역 가운데, 내려다보는 각으로 구한 높이)에서 카메라까지의 거리를 줌 비율만큼 늘이고 줄인다
+				if (const Engine::UBoxComponent* Box{Area->GetAreaBox()}) {
+					const FVector BoxCenter{Box->GetTransform().mLocation};
+					const float Horizontal{std::sqrt((Location.x - BoxCenter.x) * (Location.x - BoxCenter.x) + (Location.y - BoxCenter.y) * (Location.y - BoxCenter.y))};
+					const FVector LookAt{BoxCenter.x, BoxCenter.y, Location.z + Horizontal * std::tan(Rotation.pitch * RadiansPerDegree)};
+					Location = {
+						LookAt.x + (Location.x - LookAt.x) * mCrowdZoom,
+						LookAt.y + (Location.y - LookAt.y) * mCrowdZoom,
+						LookAt.z + (Location.z - LookAt.z) * mCrowdZoom
+					};
+				}
+
 				FTransform AreaPose{};
 				AreaPose.mLocation = Location;
 				AreaPose.mRotation = Rotation.Quaternion();
@@ -422,7 +569,7 @@ namespace Engine {
 			return;
 		}
 
-		const float Distance{mFitDistance * DistanceScale};
+		const float Distance{mFitDistance * DistanceScale * mCrowdZoom};
 		const float Elevation{ElevationDegrees * RadiansPerDegree};
 		const float Yaw{mOrbitYawDegrees * RadiansPerDegree};
 

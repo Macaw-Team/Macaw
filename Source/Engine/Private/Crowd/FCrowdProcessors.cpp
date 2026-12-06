@@ -431,6 +431,13 @@ namespace Engine {
 
                 if (Info.mExit) {
                     Agents.mRemove[Index] = Engine::ECrowdRemoveReason::Arrived;
+
+                    // 인간 구를 켰으면 도착한 사람을 구로 넘깁니다. 군중에서는 그대로 지우고 도착 수도 그대로 셉니다.
+                    // 표식이 붙은 사람(VIP)은 액터가 따로 그리므로 넘기지 않습니다.
+                    if (Context.mSettings.mOrbitEnabled && Agents.mTag[Index] == 0) {
+                        Context.mStats.mArrivals.push_back({FVector{X, Y, Z}, FVector{Cell.mCenterX, Cell.mCenterY, Cell.mCenterZ}, Agents.mYaw[Index], Agents.mAnimTime[Index], Agents.mVariant[Index]});
+                    }
+
                     continue;
                 }
 

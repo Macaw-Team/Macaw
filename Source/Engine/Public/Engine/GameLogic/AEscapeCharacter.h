@@ -71,6 +71,8 @@ namespace Engine {
 		float GetCameraYaw() const;
 
 		void ApplyEscapeMovementSettings();
+		// 공중에서 Space: 남은 점프 횟수가 있으면 위로 다시 튀어 오름(2단 점프). 땅에 닿으면 횟수 초기화
+		void HandleAirJump(bool WasGroundedBeforeInput);
 		// 땅에 서 있을 때 발밑 칸의 흐름(컨베이어)만큼 밀림. 막히면 벽을 따라 미끄러짐
 		void ApplyGroundFlow(float DeltaTime);
 		void ApplyEscapeCameraSettings();
@@ -88,6 +90,17 @@ namespace Engine {
 		// 칸을 크게 만든 맵은 같은 시간에 지나가도록 칸 크기 비율만큼 올린다
 		UPROPERTY(Edit, Serialize, Category = "Escape Movement")
 		float mRunSpeed{13.0f};
+
+		// 땅을 떠난 뒤까지 합친 최대 점프 횟수. 2면 2단 점프, 1이면 기존 한 번 점프
+		UPROPERTY(Edit, Serialize, Category = "Escape Movement")
+		Int32 mMaxJumpCount{2};
+
+		// 공중 점프(2단째부터) 때 위로 주는 속도(m/s). 떨어지던 속도는 버리고 이 값으로 바꿈
+		UPROPERTY(Edit, Serialize, Category = "Escape Movement")
+		float mAirJumpZVelocity{6.0f};
+
+		// 이번 공중 체공 동안 쓴 점프 횟수(런타임 전용). 걸어서 떨어지면 첫 점프를 쓴 것으로 침
+		Int32 mJumpCount{0};
 
 		// 시작할 때 카메라 거리(m). 맵 전체 흐름이 보이도록 멀리 둔다
 		UPROPERTY(Edit, Serialize, Category = "Escape Camera")

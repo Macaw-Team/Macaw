@@ -277,6 +277,14 @@ namespace Engine {
         return mSimulation->GetSettings();
     }
 
+    const Engine::FCrowdSettings& UCrowdSubsystem::GetSettings() const {
+        return mSimulation->GetSettings();
+    }
+
+    bool UCrowdSubsystem::GetOrbitFocus(FVector& OutCenter, float& OutWidth, float& OutHeight, bool& OutLogo) const {
+        return mSimulation->IsRunning() && mSimulation->GetOrbitFocus(OutCenter, OutWidth, OutHeight, OutLogo);
+    }
+
     Core::FString UCrowdSubsystem::DescribeStatus() const {
         return mSimulation->DescribeStatus();
     }

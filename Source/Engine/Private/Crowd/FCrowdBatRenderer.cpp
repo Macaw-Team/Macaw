@@ -10,6 +10,7 @@
 #include "Core/Math/FTransform.h"
 #include "Core/Math/FVector.h"
 #include "Crowd/FCrowdAgents.h"
+#include "Crowd/FCrowdOrbit.h"
 #include "Engine/Bat/UBatRenderSubsystem.h"
 #include "Engine/Crowd/FCrowdSettings.h"
 #include "Engine/EngineStats.h"
@@ -56,9 +57,43 @@ namespace Engine {
 
         constexpr Uint32 VariantTableSize{static_cast<Uint32>(std::size(Variants))};
         constexpr float DegreesToRadians{3.14159265358979f / 180.0f};
+        // 로고에서 몸 가운데를 칸 자리에 맞출 때 쓰는 사람 키의 절반(m). BAT 메시 원점은 발입니다
+        constexpr float LogoPersonHalfHeight{0.9f};
+
+        /**
+         * @brief 세 축(앞, 옆, 위)으로 회전을 만듭니다. 메시의 +X를 Forward로, +Z를 Up으로 돌리는 회전입니다.
+         * @details 세 축은 서로 수직인 단위 벡터여야 합니다. 행렬 → 사원수 표준 공식입니다.
+         */
+        FQuat QuatFromAxes(const FVector& Forward, const FVector& Side, const FVector& Up) {
+            const float M00{Forward.x}, M01{Side.x}, M02{Up.x};
+            const float M10{Forward.y}, M11{Side.y}, M12{Up.y};
+            const float M20{Forward.z}, M21{Side.z}, M22{Up.z};
+            const float Trace{M00 + M11 + M22};
+
+            if (Trace > 0.0f) {
+                const float S{std::sqrt(Trace + 1.0f) * 2.0f};
+                return FQuat{(M21 - M12) / S, (M02 - M20) / S, (M10 - M01) / S, 0.25f * S};
+            }
+            if (M00 > M11 && M00 > M22) {
+                const float S{std::sqrt(1.0f + M00 - M11 - M22) * 2.0f};
+                return FQuat{0.25f * S, (M01 + M10) / S, (M02 + M20) / S, (M21 - M12) / S};
+            }
+            if (M11 > M22) {
+                const float S{std::sqrt(1.0f + M11 - M00 - M22) * 2.0f};
+                return FQuat{(M01 + M10) / S, 0.25f * S, (M12 + M21) / S, (M02 - M20) / S};
+            }
+            const float S{std::sqrt(1.0f + M22 - M00 - M11) * 2.0f};
+            return FQuat{(M02 + M20) / S, (M12 + M21) / S, 0.25f * S, (M10 - M01) / S};
+        }
+
+        /** @brief 벡터 길이를 1로 맞춥니다. 너무 짧으면 Fallback을 돌려줍니다. */
+        FVector NormalOr(float X, float Y, float Z, const FVector& Fallback) {
+            const float Length{std::sqrt(X * X + Y * Y + Z * Z)};
+            return Length > 1.0e-4f ? FVector{X / Length, Y / Length, Z / Length} : Fallback;
+        }
     }
 
-    void FCrowdBatRenderer::Sync(Engine::UWorld& World, Engine::FCrowdAgents& Agents, const Engine::FCrowdSettings& Settings, float DeltaTime) {
+    void FCrowdBatRenderer::Sync(Engine::UWorld& World, Engine::FCrowdAgents& Agents, const Engine::FCrowdOrbit& Orbit, const Engine::FCrowdSettings& Settings, float DeltaTime) {
         auto* Subsystem{World.GetSubsystem<Engine::UBatRenderSubsystem>()};
 
         if (Subsystem == nullptr) {
@@ -113,7 +148,7 @@ namespace Engine {
         Core::TArray<Core::TArray<Engine::FBatInstance>> Instances(VariantCount);
 
         for (auto& List : Instances) {
-            List.reserve(Agents.Num() / VariantCount + 1);
+            List.reserve((Agents.Num() + Orbit.Num()) / VariantCount + 1);
         }
 
         const FVector UpAxis{0.0f, 0.0f, 1.0f};
@@ -290,6 +325,89 @@ namespace Engine {
         }
 
         Engine::EngineStats::BatBlending.Set(static_cast<double>(Blending));
+
+        // 인간 구·로고: 발은 자리에, 머리는 구 바깥쪽(무작위 자세면 사람마다 다른 방향, 로고면 보는 쪽)을 향하고,
+        // 그 축으로 돌린 각은 사람마다 무작위(mFacing)입니다. 동작은 모두 Fall 클립입니다.
+        // 도착 직후에는 서 있던 자세(위 = +Z, 앞 = 걷던 방향)에서 mOrbitTurnTime 동안 구 자세로 바뀝니다.
+        if (Orbit.Num() != 0) {
+            const float Cos{std::cos(Orbit.mSpin)};
+            const float Sin{std::sin(Orbit.mSpin)};
+            const float CenterZ{Orbit.CenterZ(Settings)};
+            const float TurnTime{std::max(Settings.mOrbitTurnTime, 0.01f)};
+            const float OffsetCos{std::cos(YawOffset)};
+            const float OffsetSin{std::sin(YawOffset)};
+            const bool Logo{Orbit.IsLogo(Settings)};
+            const bool RandomPose{Settings.mOrbitRandomPose};
+            // 로고는 사람을 줄여 그려 글자 획이 뭉개지지 않게 합니다. 구는 원래 크기입니다
+            const float TargetScale{Logo ? std::clamp(Settings.mLogoPersonScale, 0.05f, 1.0f) : 1.0f};
+            float LogoNormalX{};
+            float LogoNormalY{};
+            Engine::FCrowdOrbit::LogoNormal(Settings, LogoNormalX, LogoNormalY);
+
+            for (Uint32 Index{}; Index < Orbit.Num(); ++Index) {
+                const Uint32 Variant{std::min<Uint32>(Orbit.mVariant[Index], VariantCount - 1)};
+                const FVariantBatch& Batch{mVariants[Variant]};
+
+                if (Batch.mBatch == InvalidIndex || Batch.mFall < 0) {
+                    continue;
+                }
+
+                // 회전 전 구 좌표에 구 전체 회전각을 곱해 월드로 옮깁니다.
+                const float LX{Orbit.mLocalX[Index]};
+                const float LY{Orbit.mLocalY[Index]};
+                const float LZ{Orbit.mLocalZ[Index]};
+                const float WX{LX * Cos - LY * Sin};
+                const float WY{LX * Sin + LY * Cos};
+                const FVector SlotLocation{Orbit.mCenterX + WX, Orbit.mCenterY + WY, CenterZ + LZ};
+
+                // 머리가 향할 방향: 무작위 자세면 사람마다 정한 방향(구와 함께 돕니다), 아니면 로고는 보는 쪽(평면 앞), 구는 바깥쪽입니다.
+                FVector Outward{};
+
+                if (RandomPose) {
+                    const float UX{Orbit.mUpX[Index]};
+                    const float UY{Orbit.mUpY[Index]};
+                    Outward = NormalOr(UX * Cos - UY * Sin, UX * Sin + UY * Cos, Orbit.mUpZ[Index], UpAxis);
+                } else if (Logo) {
+                    Outward = FVector{LogoNormalX, LogoNormalY, 0.0f};
+                } else {
+                    Outward = NormalOr(WX, WY, LZ, UpAxis);
+                }
+
+                // 위 = 그 방향과 +Z 사이를 들어온 시간만큼 섞습니다. 거의 반대 방향이라 섞은 값이 0에 가까우면 목표 방향을 씁니다.
+                const float Blend{std::clamp(Orbit.mAge[Index] / TurnTime, 0.0f, 1.0f)};
+                const FVector Up{NormalOr(UpAxis.x + (Outward.x - UpAxis.x) * Blend, UpAxis.y + (Outward.y - UpAxis.y) * Blend, UpAxis.z + (Outward.z - UpAxis.z) * Blend, Outward)};
+
+                // 앞 = 구가 도는 방향(세로축 × 바깥쪽)과 걷던 방향을 섞은 뒤, 위와 수직이 되게 깎습니다.
+                const FVector StartForward{std::cos(Orbit.mStartYaw[Index]), std::sin(Orbit.mStartYaw[Index]), 0.0f};
+                const FVector SpinDirection{NormalOr(-Outward.y, Outward.x, 0.0f, StartForward)};
+                // 구가 도는 방향을 바깥쪽 축으로 mFacing만큼 돌려 사람마다 다른 쪽을 보게 합니다. 옆 = 바깥쪽 × 도는 방향입니다.
+                const FVector SpinSide{Outward.y * SpinDirection.z - Outward.z * SpinDirection.y, Outward.z * SpinDirection.x - Outward.x * SpinDirection.z, Outward.x * SpinDirection.y - Outward.y * SpinDirection.x};
+                const float FacingCos{std::cos(Orbit.mFacing[Index])};
+                const float FacingSin{std::sin(Orbit.mFacing[Index])};
+                const FVector SpinForward{SpinDirection.x * FacingCos + SpinSide.x * FacingSin, SpinDirection.y * FacingCos + SpinSide.y * FacingSin, SpinDirection.z * FacingCos + SpinSide.z * FacingSin};
+                const float FX{StartForward.x + (SpinForward.x - StartForward.x) * Blend};
+                const float FY{StartForward.y + (SpinForward.y - StartForward.y) * Blend};
+                const float FZ{StartForward.z + (SpinForward.z - StartForward.z) * Blend};
+                const float Along{FX * Up.x + FY * Up.y + FZ * Up.z};
+                const FVector Forward{NormalOr(FX - Up.x * Along, FY - Up.y * Along, FZ - Up.z * Along, FVector{1.0f, 0.0f, 0.0f})};
+                // 옆 = 위 × 앞. 걷는 군중의 FQuat{UpAxis, Yaw}와 같은 손잡이입니다(위 = +Z, 앞 = +X면 옆 = +Y).
+                const FVector Side{Up.y * Forward.z - Up.z * Forward.y, Up.z * Forward.x - Up.x * Forward.z, Up.x * Forward.y - Up.y * Forward.x};
+
+                // 메시 앞쪽 보정(mBatYawOffsetDegrees)은 걷는 군중과 같게 위 축으로 돌려 넣습니다.
+                const FVector MeshX{Forward.x * OffsetCos + Side.x * OffsetSin, Forward.y * OffsetCos + Side.y * OffsetSin, Forward.z * OffsetCos + Side.z * OffsetSin};
+                const FVector MeshY{Side.x * OffsetCos - Forward.x * OffsetSin, Side.y * OffsetCos - Forward.y * OffsetSin, Side.z * OffsetCos - Forward.z * OffsetSin};
+                // 크기는 들어온 시간만큼 원래 크기에서 줄입니다. 메시 원점이 발이라, 로고에선 몸 가운데가 자리에 오도록 위 방향 반대로 반 키만큼 내립니다
+                const float Scale{1.0f + (TargetScale - 1.0f) * Blend};
+                const float CenterShift{Logo ? LogoPersonHalfHeight * Scale * Blend : 0.0f};
+                const FVector Location{SlotLocation.x - Up.x * CenterShift, SlotLocation.y - Up.y * CenterShift, SlotLocation.z - Up.z * CenterShift};
+                const FMatrix World4{FTransform{Location, QuatFromAxes(MeshX, MeshY, Up), FVector{Scale, Scale, Scale}}.ToMatrix()};
+                Engine::FBatInstance Instance{};
+
+                if (Subsystem->MakeInstance(Batch.mBatch, World4, Batch.mFall, static_cast<float>(mTime) + Orbit.mAnimTime[Index], Instance)) {
+                    Instances[Variant].push_back(Instance);
+                }
+            }
+        }
 
         Uint32 Total{};
         Uint32 UsedBatches{};

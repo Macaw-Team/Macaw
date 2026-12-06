@@ -34,6 +34,17 @@ namespace Engine {
         Core::TArray<FTagOutcome> mTagOutcomes{}; ///< 표식이 붙은 사람(VIP)이 사라진 결과. 누적이며 군중을 지울 때만 비웁니다
         Uint32 mBurned{};   ///< 용암에 빠져 다 타고 사라진 누적 인원
         Core::TArray<FVector> mBurnStarts{}; ///< 이번 Tick에 용암에 빠져 타기 시작한 사람의 위치(용암 표면). 매 Tick 처음에 비웁니다 (불꽃·연기 이펙트용)
+
+        /** @brief 출구에 도착한 사람 하나입니다. 인간 구(FCrowdOrbit)가 받아 갑니다. */
+        struct FArrival {
+            FVector mPosition{};    ///< 도착한 발 위치
+            FVector mExitCenter{};  ///< 들어선 출구 칸 중심(바닥 높이)
+            float mYaw{};           ///< 바라보던 방향(라디안)
+            float mAnimTime{};      ///< 애니메이션 시작 시점
+            Uint8 mVariant{};       ///< 캐릭터 종류 번호
+        };
+
+        Core::TArray<FArrival> mArrivals{}; ///< 이번 Tick에 출구에 도착한 사람(mOrbitEnabled이고 표식 없는 사람만). 매 Tick 처음에 비웁니다
     };
 
     /**

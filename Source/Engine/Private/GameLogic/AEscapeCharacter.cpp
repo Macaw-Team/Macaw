@@ -105,7 +105,50 @@ namespace Engine {
 				}
 			}
 		} else {
+			// 땅 점프는 부모가 처리하므로, 같은 프레임에 공중 점프가 겹치지 않게 입력 전 상태를 기억
+			const Engine::UCharacterMovementComponent* Movement{GetCharacterMovement()};
+			const bool WasGrounded{Movement != nullptr && Movement->IsMovingOnGround()};
+
 			Engine::ATestCharacter::Input(Input, DeltaTime);
+
+			if (Input.WasPressed(Core::EKey::Space, Core::EInputRoute::Game)) {
+				HandleAirJump(WasGrounded);
+			}
+		}
+	}
+
+	void AEscapeCharacter::HandleAirJump(bool WasGroundedBeforeInput) {
+		Engine::UCharacterMovementComponent* Movement{GetCharacterMovement()};
+
+		if (Movement == nullptr) {
+			return;
+		}
+
+		if (WasGroundedBeforeInput) {
+			// 이번 Space 는 부모의 땅 점프로 쓰임
+			if (Movement->IsFalling()) {
+				mJumpCount = 1;
+			}
+
+			return;
+		}
+
+		if (!Movement->IsFalling()) {
+			return;
+		}
+
+		// 점프 없이 떨어지는 중이면 땅 점프 한 번을 이미 쓴 것으로 침
+		mJumpCount = std::max(mJumpCount, 1);
+
+		if (mJumpCount >= mMaxJumpCount) {
+			return;
+		}
+
+		FVector Velocity{Movement->GetVelocity()};
+		Velocity.z = mAirJumpZVelocity;
+
+		if (Movement->SetVelocity(Velocity)) {
+			++mJumpCount;
 		}
 	}
 
@@ -343,6 +386,11 @@ namespace Engine {
 
 		if (!HasBegunPlay()) {
 			return;
+		}
+
+		// 땅에 닿으면 점프 횟수 초기화
+		if (const Engine::UCharacterMovementComponent* Movement{GetCharacterMovement()}; Movement != nullptr && Movement->IsMovingOnGround()) {
+			mJumpCount = 0;
 		}
 
 		ApplyGroundFlow(DeltaTime);
