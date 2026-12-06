@@ -8,6 +8,7 @@
 
 #include "Core/ReflectionMacros.h"
 #include "Core/Types.h"
+#include "CoreUObject/TObjectRef.h"
 #include "Engine/AActor.h"
 #include "Engine/Crowd/FCrowdSettings.h"
 #include "ACrowdSpawner.generated.h"
@@ -15,6 +16,7 @@
 namespace Engine {
 
     class UArrowComponent;
+    class UStaticMeshComponent;
 
     /**
      * @brief 군중 서브시스템에 사람을 더하는 배치용 액터입니다. UE Mass의 AMassSpawner 자리입니다.
@@ -37,6 +39,7 @@ namespace Engine {
     public:
         bool InitializeDefaultComponents() override;
         void BeginPlay() override;
+        void Tick(float DeltaTime) override;
 
         /**
          * @brief 이 스포너 자리에서 사람 Count명을 군중에 더합니다. 게임 로직 이벤트(스위치, 체크포인트, 스테이지 시작 등)에서 부릅니다.
@@ -44,6 +47,9 @@ namespace Engine {
          * @return 요청을 받았으면 true입니다. 플레이 중이 아니거나 격자·바닥 칸이 없으면 false이고 로그에 원인을 남깁니다.
          */
         bool SpawnCrowd();
+
+        /** @brief 스위치를 기다리는 대기 무리를 미리 보여 주는 중이면(ShowWaitingCrowd) true입니다. */
+        bool IsHoldingCrowd() const { return mHoldGroup != 0; }
 
         /**
          * @brief 바닥 스위치가 눌렸을 때 스위치가 부릅니다. 태그가 WaitSwitchTag와 같고 아직 내보내지 않았으면 SpawnCrowd()를 부릅니다.
@@ -87,8 +93,63 @@ namespace Engine {
         UPROPERTY(Edit, Serialize, ShowOnlyInnerProperties, Category = "Crowd")
         Engine::FCrowdSettings mSettings{};
 
+        // WaitSwitchTag가 있을 때: 플레이 시작부터 사람을 만들어 제자리에 세워 두고(갇힌 모습), 스위치가 눌리면 풀어 줍니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Release")
+        bool mShowWaitingCrowd{false};
+
+        // ShowWaitingCrowd일 때 미리 세워 둘 인원. 우리 안이 북적일 만큼만 두고, 나머지(Count - WaitingCount)는 풀릴 때 만듭니다. 0이면 Count 전원
+        UPROPERTY(Edit, Serialize, Category = "Crowd Release")
+        Int32 mWaitingCount{0};
+
+        // 스위치로 풀려날 때 하늘에서 빛기둥이 이 스포너 자리에 떨어집니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Release")
+        bool mReleaseBeam{true};
+
+        // 빛기둥 높이(m)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Release")
+        float mBeamHeight{40.0f};
+
+        // 빛기둥 굵기(m)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Release")
+        float mBeamWidth{1.0f};
+
+        // 빛기둥·땅 섬광 머티리얼(발광)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Release", Meta = (AssetType = "Material", EmptyLabel = "Default"))
+        Core::FString mBeamMaterialPath{"Materials/BloomTest/M_Emissive_8_0.masset"};
+
+        // 풀려날 때 이름이 CageGate_<WaitSwitchTag>_ 로 시작하는 액터(철창 문)가 이만큼(m) 바닥으로 내려간 뒤 숨고 충돌이 꺼집니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Release")
+        float mGateSinkDepth{4.0f};
+
+        // 철창 문이 내려가는 시간(초)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Release")
+        float mGateSinkDuration{0.6f};
+
+        /** @brief 스위치가 눌린 뒤 연출(빛기둥, 철창 문)을 시작합니다. */
+        void BeginRelease();
+        /** @brief Count명을 만듭니다. HoldGroup이 0이 아니면 풀릴 때까지 제자리에 서 있습니다. */
+        bool SpawnAmount(Uint32 Count, Uint32 HoldGroup);
+        /** @brief 실제로 사람을 내보냅니다(대기 무리면 풀고, 아니면 만듭니다). */
+        void ReleaseCrowdNow();
+        /** @brief 연출 한 프레임입니다. */
+        void TickRelease(float DeltaTime);
+        Engine::UStaticMeshComponent* CreateFxCube(const char* Name);
+
+        struct FCageGate {
+            CoreUObject::TObjectRef<Engine::AActor> mActor{};
+            FVector mStart{};
+        };
+
         // 스위치로 이미 내보냈는지. 같은 태그 스위치가 여럿이어도 한 번만 내보냅니다
         bool mReleasedBySwitch{};
+        Uint32 mHoldGroup{};                ///< 대기 무리 번호. 0이면 미리 만든 사람 없음
+        Uint32 mWaitingSpawned{};           ///< 미리 세워 둔 인원
+        bool mReleasing{};                  ///< 풀림 연출 중
+        bool mCrowdReleased{};              ///< 이번 연출에서 사람을 이미 내보냈는지
+        float mReleaseTime{};               ///< 연출 시작 뒤 흐른 시간(초)
+        Engine::UStaticMeshComponent* mBeam{};   ///< 빛기둥(실행 중에만 만든 컴포넌트)
+        Engine::UStaticMeshComponent* mFlash{};  ///< 땅에 닿을 때 퍼지는 섬광 판
+        Core::TArray<FCageGate> mGates{};   ///< 내려갈 철창 문
     };
 
 }
