@@ -18,9 +18,10 @@ namespace Engine {
 	class UPauseMenuWidget;
 	class UPickupHelpOverlayWidget;
 	class UStageClearSubsystem;
-	class UStageTimerWidget;
+	class ULavaGaugeWidget;
 	class UUserWidget;
-	class AStageTimer;
+	class ALava;
+	class AEscapeGoalVolume;
 	enum class EControlsPromptSet : Uint8;
 	enum class EEscapeCommand : Uint8;
 
@@ -36,6 +37,7 @@ namespace Engine {
 
 	public:
 		void BeginPlay() override;
+		void EndPlay() override;
 		void Tick(float DeltaTime) override;
 
 		// 조작법 띠에 필요한 항목(ControlsKey 비트)만 띄운다. H를 누를 때까지 남으며, 이어서 부르면 항목이 더해진다
@@ -87,10 +89,15 @@ namespace Engine {
 		// KeyMask는 조작법 묶음에서 보일 항목이며 다른 묶음에는 영향이 없다
 		bool ShowControlsBar(Engine::EControlsPromptSet Set, Uint32 KeyMask);
 		const Engine::UStageClearSubsystem* GetStageClear() const;
-		// 레벨에 AStageTimer가 있으면 남은 시간을 띄운다. 타이머가 없거나 스테이지 클리어 중이면 숨긴다
-		void UpdateStageTimer();
+		// 레벨에 ALava와 골이 있으면 용암 바를 띄운다. 둘 중 하나가 없거나 스테이지 클리어 중이면 숨긴다
+		void UpdateLavaGauge();
 		// 배속(UFastForwardSubsystem) 중이면 빨리감기 아이콘을 띄운다
 		void UpdateFastForwardIndicator();
+		// 출구 도착 폭죽은 스테이지에서 처음 도착할 때 한 번만 낸다
+		// 추락·용암은 끊기지 않는 치익 반복음으로, 빠지는 사람이 생기면 커졌다가 없으면 천천히 잦아든다. 스테이지 클리어 중에는 내지 않는다
+		void UpdateCrowdSounds(float DeltaTime);
+		// 플레이어 둘레에서 걷는 사람이 가깝고 많을수록 군중 발소리 반복음을 크게 튼다. 일시정지 중에는 줄여 끈다
+		void UpdateCrowdWalkSound(float DeltaTime);
 
 	private:
 		// 컷씬 동안 숨긴 위젯과 숨기기 전의 표시 상태
@@ -101,6 +108,20 @@ namespace Engine {
 
 		bool mCutsceneMode{};
 		Core::TArray<FHiddenWidget> mCutsceneHidden{};
+		// 처음 Tick에 군중의 현재 누적 값을 받아 두었는지. 받기 전에는 소리를 내지 않는다
+		bool mCrowdSoundsSynced{};
+		// 이 스테이지에서 처음 출구에 도착한 폭죽 소리를 냈는지(이미 도착한 사람이 있었으면 내지 않은 채로 true)
+		bool mFirstRescueHandled{};
+		// 추락·용암 치익 반복음: 마지막으로 본 추락+용암 번호, 반복음 번호(0이면 아직 틀지 않음),
+		// 남은 크기(사람이 빠지면 1이 되고 시간이 지나며 0으로 줄어듦), 지금 볼륨
+		Uint32 mLastSizzleSerial{};
+		Uint32 mSizzleLoop{};
+		float mSizzleLevel{};
+		float mSizzleVolume{};
+		// 군중 발소리 반복음 번호(UAudioSubsystem). 0이면 아직 틀지 않음
+		Uint32 mCrowdWalkLoop{};
+		// 지금 반복음 볼륨. 목표 볼륨을 향해 부드럽게 따라간다
+		float mCrowdWalkVolume{};
 		// 조작법 띠(HUD가 소유)
 		CoreUObject::TObjectRef<Engine::UControlsBarWidget> mControlsBar{};
 		// 화면 위 명령 목록(HUD가 소유)
@@ -140,11 +161,12 @@ namespace Engine {
 		bool mHiddenForLevelSelect{};
 		// 일시정지 메뉴(HUD가 소유)
 		CoreUObject::TObjectRef<Engine::UPauseMenuWidget> mPauseMenu{};
-		// 우측 상단 남은 시간(HUD가 소유)
-		CoreUObject::TObjectRef<Engine::UStageTimerWidget> mStageTimerWidget{};
-		// 첫 Tick에 찾은 스테이지 타이머(레벨이 소유)
-		CoreUObject::TObjectRef<Engine::AStageTimer> mStageTimer{};
-		bool mStageTimerSearched{};
+		// 화면 오른쪽 용암 바(HUD가 소유)
+		CoreUObject::TObjectRef<Engine::ULavaGaugeWidget> mLavaGauge{};
+		// 첫 Tick에 찾은 용암과 골(레벨이 소유)
+		CoreUObject::TObjectRef<Engine::ALava> mLava{};
+		CoreUObject::TObjectRef<Engine::AEscapeGoalVolume> mGoal{};
+		bool mLavaGaugeSearched{};
 		// 조작법 띠 위 빨리감기 아이콘(HUD가 소유)
 		CoreUObject::TObjectRef<Engine::UFastForwardIndicatorWidget> mFastForwardIndicator{};
 	};

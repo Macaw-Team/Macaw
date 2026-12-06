@@ -5,6 +5,8 @@
 #include "Core/Log/Log.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "CoreUObject/Reflection/NewObject.h"
+#include "Engine/ACharacter.h"
+#include "Engine/Component/UCapsuleComponent.h"
 #include "Engine/Component/UParticleSystemComponent.h"
 #include "Engine/Crowd/UCrowdSubsystem.h"
 #include "Engine/Curves/FFloatCurveKey.h"
@@ -23,6 +25,7 @@
 #include "Engine/Particles/UParticleSystem.h"
 #include "Engine/UWorld.h"
 #include "Engine/Week15/AStageTimer.h"
+#include "Engine/Week15/UStageClearSubsystem.h"
 #include "Engine/Week15/UWaveGridComponent.h"
 
 #include <algorithm>
@@ -391,7 +394,14 @@ namespace Engine {
 			mOriginalRespawnZ = Controller->GetRespawnZ();
 		}
 
-		Controller->SetRespawnZ(std::max(mOriginalRespawnZ, GetSurfaceZ()));
+		// 클리어한 뒤에는 용암에 잠겨도 부활하지 않는다. 맵 밖 낙하 판정은 원래 높이로 남긴다
+		const Engine::UStageClearSubsystem* StageClear{World->GetSubsystem<Engine::UStageClearSubsystem>()};
+		const bool Cleared{StageClear != nullptr && StageClear->IsStageClearActive()};
+
+		// Respawn Z는 폰 위치(캡슐 중심)와 비교되므로, 군중처럼 발이 닿으면 죽도록 발까지의 거리를 더한다
+		const float LavaDeathZ{GetSurfaceZ() + GetFootOffset(Controller->GetPawn())};
+
+		Controller->SetRespawnZ(Cleared ? mOriginalRespawnZ : std::max(mOriginalRespawnZ, LavaDeathZ));
 	}
 
 	void ALava::UpdateCrowdKillHeight() {
@@ -424,6 +434,13 @@ namespace Engine {
 		SetActorLocation(Location);
 	}
 
+	float ALava::GetFootOffset(const Engine::APawn* Pawn) {
+		const Engine::ACharacter* Character{CoreUObject::Cast<Engine::ACharacter>(Pawn)};
+		const Engine::UCapsuleComponent* Capsule{Character != nullptr ? Character->GetCapsuleComponent() : nullptr};
+
+		return Capsule != nullptr ? Capsule->GetScaledCapsuleHalfHeight().GetBase() : 0.0f;
+	}
+
 	float ALava::GetRiseHeight() const {
 		return mRiseHeight;
 	}
@@ -450,6 +467,10 @@ namespace Engine {
 		mStartDelaySeconds = Seconds;
 
 		return true;
+	}
+
+	float ALava::GetStartZ() const {
+		return mStartZ;
 	}
 
 	float ALava::GetSurfaceZ() const {

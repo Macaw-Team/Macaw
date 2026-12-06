@@ -4,6 +4,7 @@
 #include "CoreUObject/TObjectRef.h"
 #include "Engine/ATestCharacter.h"
 #include "Engine/GameLogic/EEscapeCommand.h"
+#include "Engine/GameLogic/EEscapeDirection.h"
 #include "AEscapeCharacter.generated.h"
 
 namespace Engine {
@@ -60,10 +61,14 @@ namespace Engine {
 		Engine::UEscapeCommandSubsystem* GetCommandSubsystem() const;
 		// F: 범위 안의 루트 아이템을 주움
 		void HandlePickupPress();
-		// 좌클릭 누름: 미리보기 시작(명령이 있는 칸이면 해제). 떼면 Input 에서 확정
-		void HandleArrowPress();
+		// 좌클릭 누름: 미리보기 시작(명령이 있는 칸이면 해제). 처음 방향은 누르고 있는 WASD 방향(카메라 기준). 떼면 Input 에서 확정
+		void HandleArrowPress(const Core::FInput& Input);
 		// 미리보기 중 WASD 로 방향 변경(카메라 기준)
 		void HandleArrowDirectionInput(const Core::FInput& Input);
+		// 카메라 전방을 W 로 본 입력(앞 +1/뒤 -1, 오른쪽 +1/왼쪽 -1)을 동서남북으로 맞춤. 입력이 없으면 None
+		Engine::EEscapeDirection ResolveCameraRelativeDirection(float ForwardInput, float RightInput) const;
+		// 지금 누르고 있는 WASD 의 카메라 기준 방향. 아무것도 누르지 않았으면 None
+		Engine::EEscapeDirection ResolveHeldDirection(const Core::FInput& Input) const;
 		// 미리보기 중 이동 대신 시점 회전만 처리
 		void HandleLookInput(const Core::FInput& Input);
 		Engine::AEscapeGrid* ResolveGrid();
@@ -71,6 +76,8 @@ namespace Engine {
 		float GetCameraYaw() const;
 
 		void ApplyEscapeMovementSettings();
+		// 공중에서 Space: 남은 점프 횟수가 있으면 위로 다시 튀어 오름(2단 점프). 땅에 닿으면 횟수 초기화
+		void HandleAirJump(bool WasGroundedBeforeInput);
 		// 땅에 서 있을 때 발밑 칸의 흐름(컨베이어)만큼 밀림. 막히면 벽을 따라 미끄러짐
 		void ApplyGroundFlow(float DeltaTime);
 		void ApplyEscapeCameraSettings();
@@ -78,6 +85,15 @@ namespace Engine {
 		void HandleZoomInput(const Core::FInput& Input);
 		// 카메라 거리를 목표 거리로 부드럽게 옮김
 		void UpdateCameraZoom(float DeltaTime);
+		// 맵에 저장된 캐릭터 에셋 대신 강아지 메시를 쓰고, 애니메이션 그래프 없이 시퀀스 하나씩 재생하도록 바꿈
+		void ApplyPupAssets();
+		// 이동 상태(서기·달리기·점프·2단 점프·낙하·착지·화살표 배치)에 맞는 강아지 시퀀스를 고름
+		void UpdatePupAnimation(float DeltaTime);
+
+		// SK_Pup.fbx 에 든 강아지 클립. 값은 경로 표의 순서
+		enum class EPupClip : Uint8 { Idle, Run, Jump, DoubleJump, Fall, Land, Point };
+		// 클립을 처음부터 재생. 한 번만 재생하는 클립은 길이(초)만큼 다른 반복 클립으로 넘어가지 않음
+		void PlayPupClip(EPupClip Clip);
 
 	private:
 		// 화살표를 놓을 칸을 찾을 때 발에서 칸 중심까지 허용하는 최대 수평 거리(m)
@@ -88,6 +104,13 @@ namespace Engine {
 		// 칸을 크게 만든 맵은 같은 시간에 지나가도록 칸 크기 비율만큼 올린다
 		UPROPERTY(Edit, Serialize, Category = "Escape Movement")
 		float mRunSpeed{13.0f};
+
+		// 땅을 떠난 뒤까지 합친 최대 점프 횟수. 2면 2단 점프, 1이면 기존 한 번 점프
+		UPROPERTY(Edit, Serialize, Category = "Escape Movement")
+		Uint32 mMaxJumpCount{2};
+
+		// 이번 공중 체공 동안 쓴 점프 횟수(런타임 전용). 걸어서 떨어지면 첫 점프를 쓴 것으로 침
+		Uint32 mJumpCount{0};
 
 		// 시작할 때 카메라 거리(m). 맵 전체 흐름이 보이도록 멀리 둔다
 		UPROPERTY(Edit, Serialize, Category = "Escape Camera")
@@ -111,6 +134,14 @@ namespace Engine {
 
 		// 휠로 정한 목표 카메라 거리(m). BeginPlay 에서 처음 거리로 맞춤
 		float mZoomTargetDistance{14.0f};
+
+		// 강아지 애니메이션 상태(런타임 전용). 클립이 바뀔 때만 시퀀스를 갈아 끼움
+		EPupClip mPupClip{EPupClip::Idle};
+		// 남은 한 번 재생 클립(Jump·DoubleJump·Land) 시간(초). 0 이하면 반복 클립을 고름
+		float mPupOneShotTimeLeft{0.0f};
+		// 지난 틱의 공중 여부와 수직 속도. 이륙·착지·2단 점프 순간을 알아내는 데 씀
+		bool mPupWasInAir{false};
+		float mPupLastVerticalSpeed{0.0f};
 
 		CoreUObject::TObjectRef<Engine::AEscapeGrid> mGrid{};
 		Engine::EEscapeCommand mSelectedCommand{Engine::EEscapeCommand::Turn};

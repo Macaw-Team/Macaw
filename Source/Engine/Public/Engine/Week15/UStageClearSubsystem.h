@@ -11,12 +11,15 @@
 namespace Engine {
 
 	class ACameraActor;
+	struct FCrowdSettings;
 	class AStageClearCameraArea;
 	class ULevelSelectOverlayWidget;
 	class UStageClearBannerWidget;
 
 	// 스테이지 클리어 연출을 진행하는 월드 서브시스템
-	// 맵에 AStageTimer가 있으면 제한 시간이 끝날 때 시작한다
+	// 플레이어가 골(AEscapeGoalVolume)에 들어가면 시작한다. 제한 시간이 남아 있으면 용암이 다 차오를 때까지
+	// 월드를 빠르게 돌리고(UFastForwardSubsystem), 그동안은 계속 진행 입력을 받지 않는다
+	// 맵에 AStageTimer가 있으면 제한 시간이 끝날 때도 시작한다
 	// 타이머가 없는 맵은 군중(UCrowdSubsystem)이 한 명이라도 골에 도착하면 시작한다
 	// 카메라가 맵 전체를 비추는 궤도로 블렌드한 뒤 맵 중심을 보며 공전하고(AStageClearCameraArea가 있는 맵은 그 영역 안에서 돈다),
 	// 좌클릭·스페이스·엔터를 누르면 스테이지 선택 오버레이를 띄운다.
@@ -33,6 +36,9 @@ namespace Engine {
 	public:
 		void Deinitialize() override;
 		void Tick(float DeltaTime) override;
+
+		// 제한 시간이 남은 채 클리어해 용암이 다 차오르기를 기다리는 중인지 여부
+		bool IsAwaitingLava() const;
 
 		// 클리어 연출을 시작한다. 실제 시작은 다음 서브시스템 Tick에서 이뤄지므로 콜백에서 불러도 된다
 		// 이미 연출 중이거나 실행 중인 게임 월드가 아니면 false
@@ -63,12 +69,22 @@ namespace Engine {
 		bool IsClearConditionMet() const;
 		// 골에 도착한 군중이 한 명이라도 있는지 여부
 		bool HasCrowdArrived() const;
+		// 플레이어 폰의 위치가 켜져 있는 골 볼륨 안에 있는지 여부
+		bool IsPlayerInGoal() const;
+		// 클리어한 이번 판의 VIP 결과를 스테이지 선택 메뉴가 볼 기록에 남긴다
+		void CommitVipRecord() const;
 		// 조작을 막고 궤도 카메라를 만들어 블렌드를 시작한다
 		bool BeginOrbit();
 		// 스태틱 메시 바운드를 합쳐 공전 중심과 반지름을 구한다
 		bool ComputeMapBounds(FVector& OutCenter, float& OutRadius) const;
 		// 현재 공전 각도로 궤도 카메라를 옮긴다
 		void UpdateOrbitCamera();
+		// 군중의 인간 구·로고가 켜져 있으면 그 가운데·크기와 군중 설정을 돌려준다. 없으면 false이고 원래대로 맵을 본다
+		bool GetCrowdFocus(FVector& OutCenter, float& OutWidth, float& OutHeight, bool& OutLogo, const Engine::FCrowdSettings*& OutSettings) const;
+		// 인간 구·로고를 보는 자리로 궤도 카메라를 옮긴다. 구·로고가 없으면 false
+		bool UpdateCrowdCamera();
+		// 휠 입력으로 클리어 카메라 거리 비율을 바꾼다. 모든 맵(구·로고, 카메라 영역, 맵 전체 공전)에 같이 쓴다
+		void UpdateCrowdZoom(float DeltaTime);
 		// 이번 프레임에 계속 진행 입력이 들어왔는지 여부
 		bool WasContinuePressed() const;
 		// "STAGE COMPLETED" 배너를 HUD에 띄운다. HUD가 없으면 배너 없이 연출만 진행한다
@@ -86,6 +102,10 @@ namespace Engine {
 		EPhase mPhase{EPhase::Idle};
 		// 클리어 조건으로 클리어를 이미 요청했다. 조건은 되돌아가지 않으므로 연출 시작에 실패해도 다시 요청하지 않는다
 		bool mClearConditionHandled{};
+		// 골 진입으로 클리어를 이미 요청했다. 연출 시작에 실패해도 매 Tick 다시 요청하지 않는다
+		bool mGoalHandled{};
+		// 제한 시간이 끝나기를 기다리는 중. VIP 기록은 끝난 뒤에 남긴다
+		bool mAwaitingLava{};
 		CoreUObject::TObjectRef<Engine::ACameraActor> mOrbitCamera{};
 		// HUD가 소유하는 스테이지 선택 오버레이
 		CoreUObject::TObjectRef<Engine::ULevelSelectOverlayWidget> mStageSelect{};
@@ -98,6 +118,11 @@ namespace Engine {
 		float mFitDistance{};
 		// 현재 공전 방위각(도)
 		float mOrbitYawDegrees{};
+		// 궤도 카메라 시야각(도). 인간 구·로고가 화면에 꽉 차는 거리를 구할 때 쓴다
+		float mFieldOfViewDegrees{60.0f};
+		// 클리어 카메라 거리 비율(원래 거리 = 1)과 휠로 정한 목표 비율. 모든 맵에서 쓴다
+		float mCrowdZoom{1.0f};
+		float mCrowdZoomTarget{1.0f};
 	};
 
 }

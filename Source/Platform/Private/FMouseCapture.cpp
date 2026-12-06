@@ -44,6 +44,17 @@ bool FMouseCapture::Capture(HWND Window, const RECT& Bounds, bool KeepCursorVisi
         return false;
     }
 
+    // 다른 코드(ImGui 등)가 풀어 버린 Win32 캡처만 다시 가져옴. 커서 숨김·제한·원시 입력은 그대로라 커서가 움직이지 않음
+    if (mCaptured && mWin32CaptureLost) {
+        SetCapture(Window);
+        mWin32CaptureLost = false;
+
+        if (GetCapture() != Window) {
+            Release();
+            return false;
+        }
+    }
+
     if (!mCaptured) {
         mWindow = Window;
         GetCursorPos(&mRestorePosition);
@@ -82,16 +93,18 @@ bool FMouseCapture::Capture(HWND Window, const RECT& Bounds, bool KeepCursorVisi
     return true;
 }
 
-void FMouseCapture::Release() {
+bool FMouseCapture::Release() {
+    mWin32CaptureLost = false;
+
     if (!mCaptured) {
-        return;
+        return false;
     }
 
     if (mShowCursor) {
         mCaptured = false;
         mShowCursor = false;
         mWindow = nullptr;
-        return;
+        return false;
     }
 
     const bool Restore{GetForegroundWindow() == mWindow && IsWindowVisible(mWindow) && !IsIconic(mWindow)};
@@ -120,10 +133,25 @@ void FMouseCapture::Release() {
     }
 
     mWindow = nullptr;
+    return true;
 }
 
 bool FMouseCapture::IsCaptured() const {
-    return mCaptured && (mShowCursor || GetCapture() == mWindow);
+    return mCaptured && (mShowCursor || mWin32CaptureLost || GetCapture() == mWindow);
+}
+
+bool FMouseCapture::KeepAfterExternalRelease(HWND NewOwner) {
+    // 다른 창이 캡처를 가져갔거나(메뉴·다른 프로그램 등) 커서를 보이는 모드면 원래대로 모두 풂
+    if (!mCaptured || mShowCursor || NewOwner != nullptr || GetForegroundWindow() != mWindow) {
+        return false;
+    }
+
+    mWin32CaptureLost = true;
+    return true;
+}
+
+bool FMouseCapture::IsHolding() const {
+    return mCaptured;
 }
 
 void FMouseCapture::ReadInput(LPARAM Handle, Core::FInput& Input) {

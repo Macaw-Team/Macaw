@@ -16,13 +16,16 @@ namespace Engine {
 
 		void PlayOwnerSound(const Engine::UUserWidget& Owner, const char* Path) {
 			const Engine::AHUD* Hud{Owner.GetOwningHUD()};
-			const Engine::UWorld* World{Hud != nullptr ? Hud->GetWorld() : nullptr};
-			const Engine::UGameInstance* GameInstance{World != nullptr ? World->GetGameInstance() : nullptr};
-			Engine::UAudioSubsystem* Audio{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UAudioSubsystem>() : nullptr};
+			PlayWeek15Sound(Hud != nullptr ? Hud->GetWorld() : nullptr, Path);
+		}
+	}
 
-			if (Audio != nullptr) {
-				Audio->PlaySound2D(Path);
-			}
+	void PlayWeek15Sound(const Engine::UWorld* World, const char* Path, float Volume) {
+		const Engine::UGameInstance* GameInstance{World != nullptr ? World->GetGameInstance() : nullptr};
+		Engine::UAudioSubsystem* Audio{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UAudioSubsystem>() : nullptr};
+
+		if (Audio != nullptr && Path != nullptr) {
+			Audio->PlaySound2D(Path, Volume);
 		}
 	}
 

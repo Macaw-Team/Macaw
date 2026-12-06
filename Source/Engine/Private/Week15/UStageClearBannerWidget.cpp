@@ -8,6 +8,8 @@
 #include "Engine/UI/UImage.h"
 #include "Engine/UI/UTextBlock.h"
 #include "Engine/UWorld.h"
+#include "Engine/Week15/UFastForwardSubsystem.h"
+#include "Engine/Week15/UStageClearSubsystem.h"
 #include "Engine/Week15/UVipRecordSubsystem.h"
 
 #include <algorithm>
@@ -172,8 +174,8 @@ namespace Engine {
 			BuildWidgetTree();
 		}
 
-		if (!mResultsBuilt) {
-			mResultsBuilt = BuildResults();
+		if (!mResultsFinal) {
+			RefreshResults();
 		}
 
 		ApplyLayout();
@@ -182,11 +184,16 @@ namespace Engine {
 	void UStageClearBannerWidget::NativeTick(float DeltaTime) {
 		Engine::UUserWidget::NativeTick(DeltaTime);
 
-		const float Step{std::isfinite(DeltaTime) ? std::clamp(DeltaTime, 0.0f, MaxStepSeconds) : 0.0f};
+		// 배속 중에도 배너 연출은 원래 속도로 재생한다
+		const Engine::AHUD* Hud{GetOwningHUD()};
+		const Engine::UWorld* World{Hud != nullptr ? Hud->GetWorld() : nullptr};
+		const Engine::UFastForwardSubsystem* FastForward{World != nullptr ? World->GetSubsystem<Engine::UFastForwardSubsystem>() : nullptr};
+		const float TimeScale{FastForward != nullptr ? FastForward->GetScale() : 1.0f};
+		const float Step{std::isfinite(DeltaTime) ? std::clamp(DeltaTime / TimeScale, 0.0f, MaxStepSeconds) : 0.0f};
 
-		// HUD에 붙기 전이라 NativeConstruct에서 못 만들었으면 여기서 만든다
-		if (!mResultsBuilt && mState == EState::Showing) {
-			mResultsBuilt = BuildResults();
+		// 최종 결과가 나올 때까지 갱신한다. HUD에 붙기 전이라 NativeConstruct에서 못 만든 경우도 여기서 만든다
+		if (!mResultsFinal && mState == EState::Showing) {
+			RefreshResults();
 		}
 
 		switch (mState) {
@@ -260,15 +267,18 @@ namespace Engine {
 		}
 	}
 
-	bool UStageClearBannerWidget::BuildResults() {
+	void UStageClearBannerWidget::RefreshResults() {
 		const Engine::AHUD* Hud{GetOwningHUD()};
 		const Engine::UWorld* World{Hud != nullptr ? Hud->GetWorld() : nullptr};
 
 		if (mRootCanvas == nullptr || World == nullptr) {
-			return false;
+			return;
 		}
 
-		// 띄우는 순간의 값으로 고정한다. 추락은 HUD 카운터처럼 용암에 빠진 인원도 더한다
+		const Engine::UStageClearSubsystem* StageClear{World->GetSubsystem<Engine::UStageClearSubsystem>()};
+		mResultsFinal = StageClear == nullptr || !StageClear->IsAwaitingLava();
+
+		// 추락은 HUD 카운터처럼 용암에 빠진 인원도 더한다
 		const Engine::UCrowdSubsystem* Crowd{World->GetSubsystem<Engine::UCrowdSubsystem>()};
 		const Uint32 Saved{Crowd != nullptr ? Crowd->GetArrivedCount() : 0u};
 		const Uint32 Fell{Crowd != nullptr ? Crowd->GetFellCount() + Crowd->GetBurnedCount() : 0u};
@@ -293,6 +303,26 @@ namespace Engine {
 				Vips.push_back({Run[Slot].mName.empty() ? Core::FString{"VIP " + std::to_string(Slot + 1)} : Run[Slot].mName, Run[Slot].mStatus});
 			}
 		}
+
+		Core::TArray<Engine::EVipStatus> VipStatuses{};
+
+		for (const FVipResult& Vip : Vips) {
+			VipStatuses.push_back(Vip.mStatus);
+		}
+
+		// VIP 상태가 그대로면 인원 숫자만 바꾼다
+		if (mResults != nullptr && VipStatuses == mShownVipStatuses) {
+			mSavedCount->SetText(Core::FString{std::to_string(Saved)});
+			mFellCount->SetText(Core::FString{std::to_string(Fell)});
+			return;
+		}
+
+		if (mResults != nullptr) {
+			mRootCanvas->RemoveChild(mResults);
+			mResults = nullptr;
+		}
+
+		mShownVipStatuses = std::move(VipStatuses);
 
 		const float VipCount{static_cast<float>(Vips.size())};
 		const float VipRowWidth{Vips.empty() ? 0.0f : VipCount * VipItemWidth + (VipCount - 1.0f) * VipItemGap};
@@ -326,6 +356,7 @@ namespace Engine {
 			Engine::UTextBlock* Count{AddText(Results, IsSaved ? "StageClearSavedCount" : "StageClearFellCount", Core::FString{std::to_string(IsSaved ? Saved : Fell)}, CountFontSize, IsSaved ? SavedCountColor : FellCountColor, Engine::EWidgetHorizontalAlignment::Right)};
 			const float CountLeft{GroupLeft + CountLabelLeft + CountLabelWidth};
 			PlaceAt(*Count, CountLeft, 0.0f, GroupLeft + CountGroupWidth - CountLeft, CountRowHeight);
+			(IsSaved ? mSavedCount : mFellCount) = Count;
 		}
 
 		Engine::UImage* Divider{AddPart<Engine::UImage>(Results, "StageClearResultsDivider")};
@@ -333,7 +364,7 @@ namespace Engine {
 		PlaceCenteredAt(*Divider, MidX, RowCenterY, 2.0f, CountRowHeight * 0.8f);
 
 		if (Vips.empty()) {
-			return true;
+			return;
 		}
 
 		// VIP 줄: 금색 "VIP" 머리글 아래에 VIP마다 아이콘, 이름, 생존 여부
@@ -357,8 +388,6 @@ namespace Engine {
 			Engine::UTextBlock* Status{AddText(Results, "StageClearVipStatus", Core::FString{StatusText(Vip.mStatus)}, VipStatusFontSize, StatusColor(Vip.mStatus), Engine::EWidgetHorizontalAlignment::Center)};
 			PlaceAt(*Status, ItemLeft - VipItemGap * 0.5f, TextTop + VipNameHeight, VipItemWidth + VipItemGap, VipStatusHeight);
 		}
-
-		return true;
 	}
 
 	void UStageClearBannerWidget::AddPersonIcon(Engine::UCanvasPanel& Panel, float CenterX, float CenterY, float Size, Engine::EVipStatus Status) const {

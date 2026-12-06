@@ -25,6 +25,15 @@ namespace Engine {
     };
 
     /**
+     * @brief 출구에 도착한 사람들이 허공에 만드는 모양입니다.
+     */
+    UENUM()
+    enum class ECrowdOrbitShape : Uint8 {
+        Sphere, ///< 도는 구. 인원이 늘수록 커집니다
+        Logo    ///< 로고 비트맵 모양의 세로 평면. 자리보다 많으면 뒤로 한 겹씩 더 쌓습니다
+    };
+
+    /**
      * @brief 군중 움직임의 조정 변수입니다. 값은 코드에 박지 않고 여기서 바꿉니다.
      * @details 리플렉션 구조체라 ACrowdSpawner의 디테일 패널에서 바로 고치고 맵에 저장할 수 있습니다.
      *          스포너가 플레이를 시작할 때 이 값을 군중 서브시스템에 넘깁니다.
@@ -302,6 +311,98 @@ namespace Engine {
         // 캐릭터가 바라보는 방향을 진행 방향에 맞추는 보정 각도(도). 메시의 앞쪽 축이 +X가 아니면 맞춥니다
         UPROPERTY(Edit, Serialize, Category = "Crowd Render")
         float mBatYawOffsetDegrees{0.0f};
+
+        // 켜면 출구에 도착한 사람이 사라지지 않고 출구 위 허공의 구 표면에 모여 돕니다(인간 구). 도착 수는 그대로 셉니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Orbit")
+        bool mOrbitEnabled{false};
+
+        // 구에 모을 최대 인원. 넘으면 예전처럼 그냥 사라집니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Orbit")
+        Uint32 mOrbitMaxMembers{5000};
+
+        // 구 표면에서 사람 사이 간격(m). 반지름 = 간격 × √(인원 ÷ 4π)라 인원이 늘수록 구가 커집니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Orbit")
+        float mOrbitSpacing{0.6f};
+
+        // 구의 최소 반지름(m). 처음 몇 명일 때 너무 작게 뭉치지 않게 합니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Orbit")
+        float mOrbitMinRadius{1.0f};
+
+        // 구 바닥이 출구 바닥보다 떠 있는 높이(m). 구가 커지면 중심이 올라가 바닥은 이 높이에 머뭅니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Orbit")
+        float mOrbitLift{2.5f};
+
+        // 구 전체가 세로축으로 도는 속도(도/초)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Orbit")
+        float mOrbitSpinDegrees{30.0f};
+
+        // 사람이 자기 자리로 따라가는 빠르기(1/초). 클수록 빨리 붙습니다. 날아오르는 속도도 이것으로 정해집니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Orbit")
+        float mOrbitFollowSpeed{2.0f};
+
+        // 도착 뒤 몸을 똑바로 선 자세에서 구 바깥쪽을 향하는 자세로 바꾸는 시간(초)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Orbit")
+        float mOrbitTurnTime{1.0f};
+
+        // 도착한 사람들이 만드는 모양. 구 또는 로고
+        UPROPERTY(Edit, Serialize, Category = "Crowd Orbit")
+        Engine::ECrowdOrbitShape mOrbitShape{Engine::ECrowdOrbitShape::Sphere};
+
+        // 켜면 구·로고 위 사람마다 머리 방향과 바라보는 방향이 무작위입니다. 끄면 머리가 구 바깥쪽(로고는 보는 쪽)을 향합니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Orbit")
+        bool mOrbitRandomPose{true};
+
+        // 로고 가로 칸 수(해상도). 세로 칸 수는 비트맵 비율로 정해집니다. 이름 글씨는 160칸에 맞춰 그렸습니다(160칸이면 64줄, 1942자리)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Orbit")
+        Uint32 mLogoColumns{160};
+
+        // 로고를 이루는 사람 사이 간격(m). 로고 크기도 이것으로 바뀝니다. 너비 = 가로 칸 수 × 간격(160칸 × 0.5 = 80 m, 높이 32 m)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Orbit")
+        float mLogoSpacing{0.5f};
+
+        // 로고가 향하는 방향(도). 0이면 +X 쪽에서 똑바로 읽히고, 90이면 +Y 쪽에서 읽힙니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Orbit")
+        float mLogoYawDegrees{0.0f};
+
+        // 자리보다 사람이 많을 때 뒤로 쌓는 겹 사이 거리(m)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Orbit")
+        float mLogoLayerDepth{0.6f};
+
+        // 로고 칸 하나에서 원본 픽셀이 이 비율 이상 칠해져 있으면 자리로 씁니다. 낮추면 글씨가 굵어집니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Orbit")
+        float mLogoFillThreshold{0.4f};
+
+        // 로고에 들어간 사람을 그리는 크기 비율(1 = 원래 크기). 사람 키(약 1.8 m)가 칸 간격보다 크면 이웃과 겹쳐 글자가 뭉개집니다. 0.35면 키가 약 0.6 m로 간격 0.5와 비슷해집니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Orbit")
+        float mLogoPersonScale{0.35f};
+
+        // 클리어 카메라 연동. 구·로고(OrbitEnabled)를 켠 맵에서만 동작합니다. 스테이지 클리어(UStageClearSubsystem) 카메라가 구·로고 정면을 잡고 휠로 줌인·줌아웃합니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Showcase")
+        bool mShowcaseEnabled{true};
+
+        // 구를 볼 때 카메라가 구 둘레를 도는 속도(도/초). 로고는 돌지 않고 정면에서 봅니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Showcase")
+        float mShowcaseSpinDegrees{8.0f};
+
+        // 카메라가 내려다보는 각(도). 0이면 수평입니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Showcase")
+        float mShowcasePitchDegrees{10.0f};
+
+        // 휠 한 칸에 바뀌는 거리 비율. 0.12면 한 칸에 12%씩 다가가거나 멀어집니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Showcase")
+        float mShowcaseZoomStep{0.12f};
+
+        // 가장 가까이 줌인했을 때 거리 비율(모양이 화면에 꽉 차는 거리 = 1)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Showcase")
+        float mShowcaseMinZoom{0.25f};
+
+        // 가장 멀리 줌아웃했을 때 거리 비율
+        UPROPERTY(Edit, Serialize, Category = "Crowd Showcase")
+        float mShowcaseMaxZoom{3.0f};
+
+        // 휠로 정한 거리로 따라가는 빠르기(1/초)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Showcase")
+        float mShowcaseZoomSmooth{6.0f};
     };
 
 }

@@ -2,10 +2,14 @@
 
 #include "Core/Input.h"
 #include "CoreUObject/Reflection/Cast.h"
+#include "Engine/APawn.h"
 #include "Engine/APlayerController.h"
+#include "Engine/Audio/UAudioSubsystem.h"
+#include "Engine/Crowd/UCrowdSubsystem.h"
 #include "Engine/FWorldContext.h"
 #include "Engine/GameLogic/AEscapeCharacter.h"
 #include "Engine/GameLogic/AEscapeCommandPickup.h"
+#include "Engine/GameLogic/AEscapeGoalVolume.h"
 #include "Engine/Subsystem/UScreenTransitionSubsystem.h"
 #include "Engine/UGameInstance.h"
 #include "Engine/ULevel.h"
@@ -17,12 +21,15 @@
 #include "Engine/Week15/UFastForwardIndicatorWidget.h"
 #include "Engine/Week15/UFastForwardSubsystem.h"
 #include "Engine/Week15/UFallDirectionWidget.h"
+#include "Engine/Week15/MenuButtonSounds.h"
 #include "Engine/Week15/UPauseMenuWidget.h"
 #include "Engine/Week15/UPickupHelpOverlayWidget.h"
 #include "Engine/Week15/UStageClearSubsystem.h"
-#include "Engine/Week15/AStageTimer.h"
-#include "Engine/Week15/UStageTimerWidget.h"
+#include "Engine/Week15/ALava.h"
+#include "Engine/Week15/ULavaGaugeWidget.h"
 #include "Engine/Week15/UVipStatusWidget.h"
+
+#include <algorithm>
 
 namespace Engine {
 	namespace {
@@ -39,6 +46,26 @@ namespace Engine {
 		constexpr float CommandListIntroDelaySeconds{0.3f};
 		// 명령 목록이 출발한 뒤 조작법 띠가 출발하기까지의 간격(초)
 		constexpr float ControlsBarIntroGapSeconds{0.25f};
+
+		// 활성 레벨에서 처음 만나는 T 액터. 없으면 nullptr
+		template <typename T>
+		T* FindFirstActor(const Engine::UWorld& World) {
+			for (const Engine::ULevel* Level : World.GetActiveLevels()) {
+				if (Level == nullptr) {
+					continue;
+				}
+
+				for (const auto& Actor : Level->GetActors()) {
+					T* Found{CoreUObject::Cast<T>(Actor.get())};
+
+					if (Found != nullptr && !Found->IsPendingDestroy()) {
+						return Found;
+					}
+				}
+			}
+
+			return nullptr;
+		}
 	}
 
 	AGameplayHUD::AGameplayHUD() {
@@ -73,10 +100,10 @@ namespace Engine {
 			mVipStatus = CoreUObject::MakeObjectRef(VipStatus);
 		}
 
-		// 처음에는 숨겨 두고 레벨에 타이머가 있으면 띄운다
-		if (Engine::UStageTimerWidget* StageTimer{CreateAndAddWidget<Engine::UStageTimerWidget>()}) {
-			StageTimer->SetVisibility(Engine::ESlateVisibility::Collapsed);
-			mStageTimerWidget = CoreUObject::MakeObjectRef(StageTimer);
+		// 처음에는 숨겨 두고 레벨에 용암과 골이 있으면 띄운다
+		if (Engine::ULavaGaugeWidget* LavaGauge{CreateAndAddWidget<Engine::ULavaGaugeWidget>()}) {
+			LavaGauge->SetVisibility(Engine::ESlateVisibility::Collapsed);
+			mLavaGauge = CoreUObject::MakeObjectRef(LavaGauge);
 		}
 
 		if (Engine::UFastForwardIndicatorWidget* FastForward{CreateAndAddWidget<Engine::UFastForwardIndicatorWidget>()}) {
@@ -97,6 +124,10 @@ namespace Engine {
 	void AGameplayHUD::Tick(float DeltaTime) {
 		Engine::AGameHUD::Tick(DeltaTime);
 
+		// 군중 효과음은 컷씬 중에도 낸다(누적 값을 계속 따라가야 컷씬이 끝날 때 한꺼번에 울리지 않는다)
+		UpdateCrowdSounds(DeltaTime);
+		UpdateCrowdWalkSound(DeltaTime);
+
 		// 컷씬 중에는 일시정지만 받는다
 		if (mCutsceneMode) {
 			HandlePauseInput();
@@ -114,9 +145,25 @@ namespace Engine {
 		UpdateHelpHint();
 		UpdateCommandList();
 		UpdateCrowdCounter();
-		UpdateStageTimer();
+		UpdateLavaGauge();
 		UpdateFastForwardIndicator();
 		HandlePauseInput();
+	}
+
+	void AGameplayHUD::EndPlay() {
+		// 반복음은 게임 인스턴스의 오디오가 들고 있어 월드가 바뀌어도 남으므로 여기서 멈춘다
+		const Engine::UWorld* World{GetWorld()};
+		const Engine::UGameInstance* GameInstance{World != nullptr ? World->GetGameInstance() : nullptr};
+
+		if (Engine::UAudioSubsystem* Audio{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UAudioSubsystem>() : nullptr}) {
+			Audio->StopLoop(mCrowdWalkLoop);
+			Audio->StopLoop(mSizzleLoop);
+		}
+
+		mCrowdWalkLoop = 0;
+		mSizzleLoop = 0;
+
+		Engine::AGameHUD::EndPlay();
 	}
 
 	bool AGameplayHUD::OpenCommandPlacementHelp() {
@@ -179,28 +226,47 @@ namespace Engine {
 		Widget->SetActive(FastForward != nullptr && FastForward->IsFastForwarding());
 	}
 
-	void AGameplayHUD::UpdateStageTimer() {
-		Engine::UStageTimerWidget* Widget{mStageTimerWidget.Get()};
+	void AGameplayHUD::UpdateLavaGauge() {
+		Engine::ULavaGaugeWidget* Widget{mLavaGauge.Get()};
+		const Engine::UWorld* World{GetWorld()};
 
-		if (Widget == nullptr) {
+		if (Widget == nullptr || World == nullptr) {
 			return;
 		}
 
 		// 레벨의 액터가 모두 준비된 첫 Tick에 한 번만 찾는다
-		if (!mStageTimerSearched) {
-			mStageTimerSearched = true;
+		if (!mLavaGaugeSearched) {
+			mLavaGaugeSearched = true;
 
-			if (Engine::AStageTimer* Timer{Engine::AStageTimer::FindInWorld(GetWorld())}) {
-				mStageTimer = CoreUObject::MakeObjectRef(Timer);
+			if (Engine::ALava* Lava{FindFirstActor<Engine::ALava>(*World)}) {
+				mLava = CoreUObject::MakeObjectRef(Lava);
+			}
+
+			if (Engine::AEscapeGoalVolume* Goal{FindFirstActor<Engine::AEscapeGoalVolume>(*World)}) {
+				mGoal = CoreUObject::MakeObjectRef(Goal);
 			}
 		}
 
-		const Engine::AStageTimer* Timer{mStageTimer.Get()};
+		const Engine::ALava* Lava{mLava.Get()};
+		const Engine::AEscapeGoalVolume* Goal{mGoal.Get()};
 		const Engine::UStageClearSubsystem* StageClear{GetStageClear()};
-		const bool Visible{Timer != nullptr && (StageClear == nullptr || !StageClear->IsStageClearActive())};
+		const bool Visible{Lava != nullptr && Goal != nullptr && (StageClear == nullptr || !StageClear->IsStageClearActive())};
 
 		if (Visible) {
-			Widget->SetRemainingSeconds(Timer->GetRemainingSeconds());
+			// 골이 가장 높은 곳이 아닐 수 있으므로 용암이 멈추는 높이와 골 중 높은 쪽이 바의 위 끝이다
+			const float GoalZ{Goal->GetActorLocation().z};
+			const float TopZ{std::max(Lava->GetStartZ() + Lava->GetRiseHeight(), GoalZ)};
+			Widget->SetHeights(Lava->GetStartZ(), TopZ, GoalZ, Lava->GetSurfaceZ());
+
+			const Engine::APlayerController* Controller{World->GetFirstPlayerController()};
+			const Engine::APawn* Pawn{Controller != nullptr ? Controller->GetPawn() : nullptr};
+
+			// 용암은 플레이어의 발이 표면보다 낮아지면 부활시킨다
+			if (Pawn != nullptr) {
+				Widget->SetPlayerDeathZ(Pawn->GetActorTransform().mLocation.z - Engine::ALava::GetFootOffset(Pawn));
+			} else {
+				Widget->ClearPlayer();
+			}
 		}
 
 		const Engine::ESlateVisibility Visibility{Visible ? Engine::ESlateVisibility::HitTestInvisible : Engine::ESlateVisibility::Collapsed};
@@ -483,6 +549,92 @@ namespace Engine {
 		if (Engine::UVipStatusWidget* VipStatus{mVipStatus.Get()}) {
 			VipStatus->SetShouldShow(ShouldShow);
 		}
+	}
+
+	void AGameplayHUD::UpdateCrowdSounds(float DeltaTime) {
+		const Engine::UWorld* World{GetWorld()};
+		const Engine::UCrowdSubsystem* Crowd{World != nullptr ? World->GetSubsystem<Engine::UCrowdSubsystem>() : nullptr};
+
+		if (Crowd == nullptr) {
+			return;
+		}
+
+		const Engine::UStageClearSubsystem* StageClear{GetStageClear()};
+		const bool Muted{StageClear != nullptr && StageClear->IsStageClearActive()};
+
+		// 출구 도착 폭죽은 스테이지에서 처음 도착할 때 한 번만 낸다
+		if (!mFirstRescueHandled && Crowd->GetArrivedCount() > 0) {
+			mFirstRescueHandled = true;
+
+			if (mCrowdSoundsSynced && !Muted) {
+				Engine::PlayWeek15Sound(World, Engine::Week15Sound::CrowdRescue, 0.7f);
+			}
+		}
+
+		// 추락·용암 치익: 새로 빠진 사람이 있으면 크기를 가득 채우고, 없으면 SizzleFadeSeconds 동안 줄인다
+		// 계속 빠지는 동안은 크기가 다시 채워져 소리가 끊기지 않고 이어진다
+		constexpr float SizzleFadeSeconds{0.9f};
+		constexpr float SizzleMaxVolume{0.3f};
+		// 볼륨이 크기를 따라가는 빠르기(1/초). 갑자기 켜질 때 딸깍 소리가 나지 않을 만큼만 부드럽게
+		constexpr float SizzleFollowRate{25.0f};
+		const Uint32 SizzleSerial{Crowd->GetFallEventSerial() + Crowd->GetBurnEventSerial()};
+
+		if (mCrowdSoundsSynced && !Muted && SizzleSerial > mLastSizzleSerial) {
+			mSizzleLevel = 1.0f;
+		}
+
+		mLastSizzleSerial = SizzleSerial;
+		mSizzleLevel = std::max(0.0f, mSizzleLevel - std::max(0.0f, DeltaTime) / SizzleFadeSeconds);
+		mSizzleVolume += (SizzleMaxVolume * mSizzleLevel - mSizzleVolume) * std::min(1.0f, std::max(0.0f, DeltaTime) * SizzleFollowRate);
+
+		const Engine::UGameInstance* GameInstance{World->GetGameInstance()};
+
+		if (Engine::UAudioSubsystem* Audio{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UAudioSubsystem>() : nullptr}) {
+			// 처음 들려야 할 때 0 볼륨으로 틀어 두고 이후로는 볼륨만 바꾼다
+			if (mSizzleLoop == 0 && mSizzleLevel > 0.0f) {
+				mSizzleLoop = Audio->PlayLoop2D(Engine::Week15Sound::CrowdSizzleLoop, 0.0f);
+			}
+
+			Audio->SetLoopVolume(mSizzleLoop, mSizzleVolume);
+		}
+
+		mCrowdSoundsSynced = true;
+	}
+
+	void AGameplayHUD::UpdateCrowdWalkSound(float DeltaTime) {
+		// 발소리가 들리는 거리(m), 최대 볼륨이 되는 발소리 크기(UCrowdSubsystem::MeasureWalkingLoudness), 최대 볼륨
+		constexpr float HearRadius{30.0f};
+		constexpr float FullLoudness{6.0f};
+		constexpr float MaxVolume{0.5f};
+		// 목표 볼륨을 따라가는 빠르기(1/초)
+		constexpr float FollowRate{4.0f};
+
+		const Engine::UWorld* World{GetWorld()};
+		const Engine::UGameInstance* GameInstance{World != nullptr ? World->GetGameInstance() : nullptr};
+		Engine::UAudioSubsystem* Audio{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UAudioSubsystem>() : nullptr};
+
+		if (Audio == nullptr) {
+			return;
+		}
+
+		float Target{};
+		const Engine::UCrowdSubsystem* Crowd{World->GetSubsystem<Engine::UCrowdSubsystem>()};
+		const Engine::APlayerController* Controller{World->GetFirstPlayerController()};
+		const Engine::APawn* Pawn{Controller != nullptr ? Controller->GetPawn() : nullptr};
+
+		if (Crowd != nullptr && Pawn != nullptr && World->GetPlayState() == Engine::EWorldPlayState::Playing) {
+			const float Loudness{Crowd->MeasureWalkingLoudness(Pawn->GetActorLocation(), HearRadius)};
+			Target = MaxVolume * std::min(1.0f, Loudness / FullLoudness);
+		}
+
+		mCrowdWalkVolume += (Target - mCrowdWalkVolume) * std::min(1.0f, std::max(0.0f, DeltaTime) * FollowRate);
+
+		// 처음 들릴 만해질 때 0 볼륨으로 틀어 두고 이후로는 볼륨만 바꾼다
+		if (mCrowdWalkLoop == 0 && Target > 0.0f) {
+			mCrowdWalkLoop = Audio->PlayLoop2D(Engine::Week15Sound::CrowdWalkLoop, 0.0f);
+		}
+
+		Audio->SetLoopVolume(mCrowdWalkLoop, mCrowdWalkVolume);
 	}
 
 	void AGameplayHUD::UpdateLevelSelectPrompt() {

@@ -33,6 +33,12 @@ namespace Engine {
 		// 크기가 0 이면 파티클 행렬의 역행렬이 없어 그려지지 않으므로 등장 연출은 아주 작은 크기에서 시작
 		constexpr float MinArrowScale{0.01f};
 
+		// 명령을 지울 때 가라앉으며 작아지는 연출 시간(초)
+		constexpr float ArrowRemoveDuration{0.25f};
+
+		// 기울기가 목표 각도를 따라가는 빠르기(1/초). 클수록 빨리 따라감
+		constexpr float ArrowTiltSharpness{18.0f};
+
 		// 지형 높이와 층 경계를 비교할 때의 여유(m)
 		constexpr float LayerTolerance{0.1f};
 
@@ -196,12 +202,52 @@ namespace Engine {
 		Engine::AActor::Tick(DeltaTime);
 
 		for (Engine::FEscapeArrowSlot& Slot : mArrowSlots) {
-			if (!Slot.mInUse || Slot.mAppearElapsed >= mArrowAppearDuration) {
+			if (Slot.mRemoving) {
+				Slot.mRemoveElapsed += DeltaTime;
+
+				if (Slot.mRemoveElapsed >= ArrowRemoveDuration) {
+					Slot.mRemoving = false;
+
+					if (Engine::UParticleSystemComponent* Component{Slot.mComponent.Get()}) {
+						Component->DeactivateSystem();
+						Component->ResetParticles();
+						Component->SetHiddenInGame(true);
+					}
+				} else {
+					ApplyArrowSlotTransform(Slot);
+				}
+
 				continue;
 			}
 
-			Slot.mAppearElapsed = std::min(Slot.mAppearElapsed + DeltaTime, mArrowAppearDuration);
-			ApplyArrowSlotTransform(Slot);
+			if (!Slot.mInUse) {
+				continue;
+			}
+
+			bool Changed{};
+
+			if (Slot.mAppearElapsed < mArrowAppearDuration) {
+				Slot.mAppearElapsed = std::min(Slot.mAppearElapsed + DeltaTime, mArrowAppearDuration);
+				Changed = true;
+			}
+
+			// 목표 기울기로 지수적으로 다가가고, 충분히 가까우면 딱 맞춤
+			const float TargetTilt{GetArrowSlotTargetTilt(Slot)};
+
+			if (Slot.mTilt != TargetTilt) {
+				const float Blend{1.0f - std::exp(-ArrowTiltSharpness * DeltaTime)};
+				Slot.mTilt += (TargetTilt - Slot.mTilt) * Blend;
+
+				if (std::fabs(TargetTilt - Slot.mTilt) < 0.05f) {
+					Slot.mTilt = TargetTilt;
+				}
+
+				Changed = true;
+			}
+
+			if (Changed) {
+				ApplyArrowSlotTransform(Slot);
+			}
 		}
 	}
 
@@ -592,7 +638,7 @@ namespace Engine {
 		Cell.mCommand = Engine::EEscapeCommand::None;
 		Cell.mDirection = Engine::EEscapeDirection::None;
 		--mCommandCount;
-		ReleaseArrowSlot(Cell.mArrowSlot);
+		ReleaseArrowSlot(Cell.mArrowSlot, true);
 		Cell.mArrowSlot = -1;
 
 		NotifyCellInfoChanged(Index);
@@ -655,15 +701,23 @@ namespace Engine {
 	bool AEscapeGrid::BeginPreview(const Engine::FEscapeCellIndex& Cell, Engine::EEscapeCommand Command, Engine::EEscapeDirection Direction) {
 		CancelPreview();
 
-		// 점프 계열 미리보기도 방향을 들고 있어, 미리보기 중 Turn 으로 바꾸면 그 방향을 그대로 씀
-		if (Command == Engine::EEscapeCommand::None || Direction == Engine::EEscapeDirection::None || !CanPlaceCommand(Cell)) {
+		// 방향은 None 이어도 됨. 방향 전환이면 방향을 고를 때까지 사방 선택 파티클을 띄움
+		if (Command == Engine::EEscapeCommand::None || !CanPlaceCommand(Cell)) {
 			return false;
 		}
 
 		mPreviewSlot = AcquireArrowSlot(Cell, Command, Direction);
 		mPreviewCell = Cell;
 
-		return mPreviewSlot >= 0;
+		if (mPreviewSlot < 0) {
+			return false;
+		}
+
+		Engine::FEscapeArrowSlot& Slot{mArrowSlots[static_cast<Index_t>(mPreviewSlot)]};
+		Slot.mPreview = true;
+		RefreshArrowSlotTemplate(Slot);
+
+		return true;
 	}
 
 	bool AEscapeGrid::HasPreview() const {
@@ -723,6 +777,13 @@ namespace Engine {
 		}
 
 		Cell.mArrowSlot = Slot;
+
+		// 미리보기에서 벗어나면 기울어 있던 사방 선택 파티클 대신 평평한 화살표 파티클을 띄움
+		Engine::FEscapeArrowSlot& Placed{mArrowSlots[static_cast<Index_t>(Slot)]};
+		Placed.mPreview = false;
+		Placed.mTilt = 0.0f;
+		RefreshArrowSlotTemplate(Placed);
+		ApplyArrowSlotTransform(Placed);
 
 		if (Cell.mCommand != OldCommand || Cell.mDirection != OldDirection) {
 			NotifyCellInfoChanged(mPreviewCell);
@@ -896,6 +957,34 @@ namespace Engine {
 		}
 
 		mHighJumpTemplatePath = Path;
+
+		return true;
+	}
+
+	const Core::FString& AEscapeGrid::GetTurnSelectTemplatePath() const {
+		return mTurnSelectTemplatePath;
+	}
+
+	bool AEscapeGrid::SetTurnSelectTemplatePath(const Core::FString& Path) {
+		if (Path.find('\0') != Core::FString::npos) {
+			return false;
+		}
+
+		mTurnSelectTemplatePath = Path;
+
+		return true;
+	}
+
+	float AEscapeGrid::GetPreviewTiltAngle() const {
+		return mPreviewTiltAngle;
+	}
+
+	bool AEscapeGrid::SetPreviewTiltAngle(float Angle) {
+		if (!std::isfinite(Angle) || Angle < -89.0f || Angle > 89.0f) {
+			return false;
+		}
+
+		mPreviewTiltAngle = Angle;
 
 		return true;
 	}
@@ -1086,7 +1175,7 @@ namespace Engine {
 		for (Index_t Candidate{}; Candidate < mArrowSlots.size(); ++Candidate) {
 			const Engine::FEscapeArrowSlot& Slot{mArrowSlots[Candidate]};
 
-			if (!Slot.mInUse && Slot.mComponent.IsValid()) {
+			if (!Slot.mInUse && !Slot.mRemoving && Slot.mComponent.IsValid()) {
 				Index = static_cast<Int32>(Candidate);
 				break;
 			}
@@ -1114,10 +1203,12 @@ namespace Engine {
 		Slot.mCommand = Command;
 		Slot.mDirection = Direction;
 		Slot.mAppearElapsed = 0.0f;
+		Slot.mPreview = false;
+		Slot.mTilt = 0.0f;
 		ApplyArrowSlotTransform(Slot);
 
 		if (Engine::UParticleSystemComponent* Component{Slot.mComponent.Get()}) {
-			const Core::FString& TemplatePath{GetCommandTemplatePath(Command)};
+			const Core::FString& TemplatePath{GetSlotTemplatePath(Slot)};
 
 			if (Component->GetTemplatePath() != TemplatePath) {
 				Component->SetTemplatePath(TemplatePath);
@@ -1130,7 +1221,7 @@ namespace Engine {
 		return Index;
 	}
 
-	void AEscapeGrid::ReleaseArrowSlot(Int32 Index) {
+	void AEscapeGrid::ReleaseArrowSlot(Int32 Index, bool Animate) {
 		if (!IsValidArrowSlot(Index)) {
 			return;
 		}
@@ -1138,7 +1229,23 @@ namespace Engine {
 		Engine::FEscapeArrowSlot& Slot{mArrowSlots[static_cast<Index_t>(Index)]};
 		Slot.mInUse = false;
 		Slot.mCommand = Engine::EEscapeCommand::None;
+
+		// 방향은 가라앉는 동안 그대로 보이도록 연출일 때는 남겨 둠
+		if (Animate && Slot.mComponent.IsValid()) {
+			// 등장이 다 끝나기 전에 지워도 지금 모습에서 이어서 작아지게 시작 진행도를 잡음
+			const float Linear{mArrowAppearDuration > 0.0f ? std::clamp(Slot.mAppearElapsed / mArrowAppearDuration, 0.0f, 1.0f) : 1.0f};
+			const float Inverse{1.0f - Linear};
+
+			Slot.mRemoving = true;
+			Slot.mRemoveElapsed = 0.0f;
+			Slot.mRemoveStartProgress = 1.0f - Inverse * Inverse * Inverse;
+
+			return;
+		}
+
 		Slot.mDirection = Engine::EEscapeDirection::None;
+		Slot.mPreview = false;
+		Slot.mTilt = 0.0f;
 
 		if (Engine::UParticleSystemComponent* Component{Slot.mComponent.Get()}) {
 			Component->DeactivateSystem();
@@ -1154,6 +1261,8 @@ namespace Engine {
 
 		Engine::FEscapeArrowSlot& Slot{mArrowSlots[static_cast<Index_t>(Index)]};
 		Slot.mDirection = Direction;
+		// 놓인 명령의 방향을 바꿀 때 방향이 없던 슬롯이면 화살표로 바뀜
+		RefreshArrowSlotTemplate(Slot);
 		ApplyArrowSlotTransform(Slot);
 	}
 
@@ -1169,22 +1278,41 @@ namespace Engine {
 		}
 
 		Slot.mCommand = Command;
+		RefreshArrowSlotTemplate(Slot);
+		ApplyArrowSlotTransform(Slot);
+	}
 
-		if (Engine::UParticleSystemComponent* Component{Slot.mComponent.Get()}) {
-			Component->SetTemplatePath(GetCommandTemplatePath(Command));
+	void AEscapeGrid::RefreshArrowSlotTemplate(const Engine::FEscapeArrowSlot& Slot) const {
+		Engine::UParticleSystemComponent* Component{Slot.mComponent.Get()};
+
+		if (Component == nullptr) {
+			return;
+		}
+
+		const Core::FString& TemplatePath{GetSlotTemplatePath(Slot)};
+
+		if (Component->GetTemplatePath() != TemplatePath) {
+			Component->SetTemplatePath(TemplatePath);
 			Component->ActivateSystem(true);
 		}
 	}
 
-	const Core::FString& AEscapeGrid::GetCommandTemplatePath(Engine::EEscapeCommand Command) const {
-		switch (Command) {
+	const Core::FString& AEscapeGrid::GetSlotTemplatePath(const Engine::FEscapeArrowSlot& Slot) const {
+		switch (Slot.mCommand) {
 			case Engine::EEscapeCommand::Jump:
 				return mJumpTemplatePath;
 			case Engine::EEscapeCommand::HighJump:
 				return mHighJumpTemplatePath;
 			default:
-				return mArrowTemplatePath;
+				return Slot.mPreview || Slot.mDirection == Engine::EEscapeDirection::None ? mTurnSelectTemplatePath : mArrowTemplatePath;
 		}
+	}
+
+	float AEscapeGrid::GetArrowSlotTargetTilt(const Engine::FEscapeArrowSlot& Slot) const {
+		// 방향을 고른 방향 전환 미리보기(사방 선택 파티클)만 기울어짐. 확정되었거나 점프 계열이면 평평
+		const bool Tilted{Slot.mPreview && Engine::EscapeCommand::UsesDirection(Slot.mCommand) && Slot.mDirection != Engine::EEscapeDirection::None};
+
+		return Tilted ? mPreviewTiltAngle : 0.0f;
 	}
 
 	bool AEscapeGrid::IsValidCommand(Engine::EEscapeCommand Command, Engine::EEscapeDirection Direction) {
@@ -1202,14 +1330,23 @@ namespace Engine {
 			return;
 		}
 
-		// 등장 진행도. 빠르게 올라오다 끝에서 부드럽게 멈추도록 ease-out 적용
-		const float Linear{mArrowAppearDuration > 0.0f ? std::clamp(Slot.mAppearElapsed / mArrowAppearDuration, 0.0f, 1.0f) : 1.0f};
-		const float Inverse{1.0f - Linear};
-		const float Progress{1.0f - Inverse * Inverse * Inverse};
+		float Progress{};
+
+		if (Slot.mRemoving) {
+			// 사라지는 진행도. 등장(ease-out)을 거꾸로 돌린 ease-in 으로 처음엔 천천히 가라앉다 빠르게 작아짐
+			const float Linear{std::clamp(Slot.mRemoveElapsed / ArrowRemoveDuration, 0.0f, 1.0f)};
+			Progress = Slot.mRemoveStartProgress * (1.0f - Linear * Linear * Linear);
+		} else {
+			// 등장 진행도. 빠르게 올라오다 끝에서 부드럽게 멈추도록 ease-out 적용
+			const float Linear{mArrowAppearDuration > 0.0f ? std::clamp(Slot.mAppearElapsed / mArrowAppearDuration, 0.0f, 1.0f) : 1.0f};
+			const float Inverse{1.0f - Linear};
+			Progress = 1.0f - Inverse * Inverse * Inverse;
+		}
 
 		const float Scale{std::max(Progress, MinArrowScale)};
 		const FVector Location{Slot.mFloorCenter + FVector{0.0f, 0.0f, mArrowHeightOffset * Progress}};
-		const FRotator Rotation{0.0f, Engine::EscapeDirection::ToYaw(Slot.mDirection), 0.0f};
+		// 메시 앞(+X)이 방향 쪽이므로, Pitch 를 음수로 주면 고른 방향 쪽이 아래로 기울어짐
+		const FRotator Rotation{-Slot.mTilt, Engine::EscapeDirection::ToYaw(Slot.mDirection), 0.0f};
 
 		// 파티클은 로컬 스페이스라 컴포넌트 위치/회전/스케일을 그대로 따라감
 		Component->SetTransform(FTransform{Location, FQuat{Rotation}, FVector{Scale, Scale, Scale}});
