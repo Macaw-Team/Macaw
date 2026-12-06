@@ -667,16 +667,8 @@ namespace Engine {
 		const float HalfFieldOfView{std::clamp(FieldOfViewDegrees, 1.0f, 179.0f) * 0.5f * RadiansPerDegree};
 		mFitDistance = std::max(Radius, MinimumRadius) / std::sin(HalfFieldOfView);
 		mFieldOfViewDegrees = FieldOfViewDegrees;
-		// 클리어 연출은 가장 멀리 물러난 시점에서 시작한다(휠로 다가갈 수 있다). 최대 배율은 UpdateCrowdZoom과 같은 설정을 쓴다
-		float StartZoom{3.0f};
-
-		if (const Engine::UCrowdSubsystem* Crowd{World->GetSubsystem<Engine::UCrowdSubsystem>()}) {
-			const Engine::FCrowdSettings& Settings{Crowd->GetSettings()};
-			StartZoom = std::max(Settings.mShowcaseMinZoom, Settings.mShowcaseMaxZoom);
-		}
-
-		mCrowdZoom = StartZoom;
-		mCrowdZoomTarget = StartZoom;
+		mCrowdZoom = 1.0f;
+		mCrowdZoomTarget = 1.0f;
 		mManualYawDegrees = 0.0f;
 		mManualElevationDegrees = 0.0f;
 		mManualIdleSeconds = 1.0e9f;
