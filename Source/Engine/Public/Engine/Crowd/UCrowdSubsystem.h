@@ -204,8 +204,8 @@ namespace Engine {
         CoreUObject::FDelegateHandle mCellInfoChangedHandle{};          ///< 그 구독의 핸들
         Uint32 mFallEventSerial{};                                      ///< GetFallEventSerial()이 돌려주는 번호
         Uint32 mBurnEventSerial{};                                      ///< GetBurnEventSerial()이 돌려주는 번호
-        Uint32 mNextAgentTag{1};
-        Uint32 mNextHoldGroup{1};                                       ///< AllocateHoldGroup()이 다음에 줄 번호                                        ///< AllocateAgentTag()가 다음에 줄 번호
+        Uint32 mNextAgentTag{1};                                        ///< AllocateAgentTag()가 다음에 줄 번호
+        Uint32 mNextHoldGroup{1};                                       ///< AllocateHoldGroup()이 다음에 줄 번호
     };
 
 }
