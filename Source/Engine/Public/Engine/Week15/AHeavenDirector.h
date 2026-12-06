@@ -47,6 +47,8 @@ namespace Engine {
 
 		// 이 월드에서 스테이지 위 천국(Start On Stage Clear)을 찾는다. 없으면 nullptr
 		static AHeavenDirector* FindStageDirector(const Engine::UWorld* World);
+		// 디버그용: 이 월드의 스테이지 위 천국에 정한 구출 인원 덮어쓰기 값. 없거나 꺼져 있으면 0. 0이 아니면 구출 0명이어도 실패하지 않고 천국으로 간다
+		static Uint32 GetDebugRescuedOverride(const Engine::UWorld* World);
 		// 숨겨 둔 천국을 드러내고 빛·안개를 천국 값으로 바꾸기 시작한다. 여러 번 불러도 된다
 		void RevealScene();
 		// 구출 인원으로 연출을 시작한다. 지금 카메라에서 천국 카메라로 블렌드한다(흰 화면 없음)
@@ -54,7 +56,10 @@ namespace Engine {
 		// 천국 카메라가 처음 서는 높이(월드 Z). 승천을 따라가는 카메라가 이보다 높이 솟지 않는다
 		float GetStartCameraHeight() const;
 		// 목적지(플레이어에서 가장 가까운 출구)를 비추며 마지막 연출을 시작한다. 플레이어도 그 자리에서 군중처럼 승천한다. 카메라가 없으면 false
+		// 클리어 직후 불러 남은 사람을 기다리는 동안 출구를 비추고, 고개를 들기 전(장면 1 끝)에서 ContinueStageFinale까지 멈춰 있는다
 		bool StartStageFinale();
+		// 출구에서 멈춰 있던 마지막 연출을 이어 고개를 들어 하늘을 본다. 아직 시작하지 않았으면 시작한다. 카메라가 없으면 false
+		bool ContinueStageFinale();
 		// 하늘로 고개를 반쯤 들어 맵이 화면에서 벗어났는지 여부(남은 게임을 배속으로 끝내기 시작)
 		bool IsFinaleLookingUp() const;
 		// 하늘을 다 올려다봤는지 여부(천국 연출로 넘길 때)
@@ -88,7 +93,11 @@ namespace Engine {
 	private:
 		// 디버그 확인용: 구출 인원이 0명이거나 없을 때(에디터에서 천국 맵을 바로 Play 등) 로고를 만들 인원. 0이면 끔. 제출 전 0으로
 		UPROPERTY(Edit, Serialize, Category = "Heaven Debug")
-		Uint32 mDebugEmptyRescuedCount{3000};
+		Uint32 mDebugEmptyRescuedCount{4000};
+
+		// 디버그용: 0이 아니면 실제 구출 수 대신 이 인원으로 로고와 구출 인원 표시를 만든다. 제출 전 0으로
+		UPROPERTY(Edit, Serialize, Category = "Heaven Debug")
+		Uint32 mDebugRescuedOverride{4000};
 
 		// 기준점(액터 위치)에서 로고 맨 아래 줄까지의 높이(m)
 		UPROPERTY(Edit, Serialize, Category = "Heaven")
@@ -314,6 +323,8 @@ namespace Engine {
 		CoreUObject::TObjectRef<Engine::ACameraActor> mFinaleCamera{};
 		CoreUObject::TObjectRef<Engine::ACharacter> mAscender{};
 		bool mFinale{};
+		// 남은 사람을 기다리는 동안 장면 1(출구)에 멈춰 있다
+		bool mFinaleHold{};
 		float mFinaleTime{};
 		FVector mGoal{};
 		FVector mFinaleOut{};

@@ -275,6 +275,11 @@ namespace Engine {
 		return nullptr;
 	}
 
+	Uint32 AHeavenDirector::GetDebugRescuedOverride(const Engine::UWorld* World) {
+		const AHeavenDirector* Director{FindStageDirector(World)};
+		return Director != nullptr ? Director->mDebugRescuedOverride : 0;
+	}
+
 	float AHeavenDirector::GetStartCameraHeight() const {
 		return GetActorTransform().mLocation.z + mStartHeight;
 	}
@@ -534,6 +539,7 @@ namespace Engine {
 		mFinaleCamera = CoreUObject::MakeObjectRef(Camera);
 		mFinaleTime = 0.0f;
 		mFinale = true;
+		mFinaleHold = true;
 
 		CameraComponent->SetFieldOfView(CameraManager->GetFieldOfView());
 		UpdateFinale(0.0f);
@@ -546,12 +552,26 @@ namespace Engine {
 		return true;
 	}
 
+	bool AHeavenDirector::ContinueStageFinale() {
+		if (!mFinale && !StartStageFinale()) {
+			return false;
+		}
+
+		mFinaleHold = false;
+		return true;
+	}
+
 	void AHeavenDirector::UpdateFinale(float DeltaTime) {
 		if (!mFinale) {
 			return;
 		}
 
 		mFinaleTime += DeltaTime;
+
+		// 남은 사람을 기다리는 동안은 장면 1(출구를 내려다봄)에 머문다
+		if (mFinaleHold) {
+			mFinaleTime = std::min(mFinaleTime, mGoalWatchSeconds);
+		}
 		const Engine::UCrowdSubsystem* Crowd{GetWorld()->GetSubsystem<Engine::UCrowdSubsystem>()};
 
 		// 플레이어 승천: 군중 설정 "Crowd Ascend"의 빠르기로 떠올라 같은 높이에서 빛 속으로 사라진다
@@ -701,6 +721,11 @@ namespace Engine {
 		// 디버그 확인용: 아무도 못 살렸거나 인원이 없으면 정한 인원으로 로고를 만든다
 		if (Rescued == 0 && mDebugEmptyRescuedCount > 0) {
 			Rescued = mDebugEmptyRescuedCount;
+		}
+
+		// 디버그용: 실제 구출 수와 상관없이 정한 인원으로 로고를 만든다
+		if (mDebugRescuedOverride > 0) {
+			Rescued = mDebugRescuedOverride;
 		}
 
 		mRescued = Rescued;

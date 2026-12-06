@@ -118,7 +118,8 @@ namespace Engine {
 		if (mPhase == EPhase::Idle) {
 			const Engine::UStageClearSubsystem* StageClear{World->GetSubsystem<Engine::UStageClearSubsystem>()};
 
-			if (StageClear == nullptr || !StageClear->IsStageClearActive() || !IsHeavenStage(World)) {
+			// 다른 맵처럼 클리어 뒤 남은 사람을 다 기다린 다음(용암 대기·배속이 끝나 계속 입력을 받을 때) 시작한다. 구출 0명 실패면 시작하지 않는다
+			if (StageClear == nullptr || !StageClear->IsAwaitingContinue() || !IsHeavenStage(World)) {
 				return;
 			}
 
@@ -160,7 +161,7 @@ namespace Engine {
 
 					// 맵 위 천국: 목적지를 내려다보다 고개를 들어 하늘을 보는 연출. 카메라를 못 세우면 바로 천국을 드러내고 남은 게임을 끝낸다
 					if (Engine::AHeavenDirector* Heaven{mStageHeaven.Get()}) {
-						if (Heaven->StartStageFinale()) {
+						if (Heaven->ContinueStageFinale()) {
 							mPhase = EPhase::Ascending;
 						} else {
 							Heaven->RevealScene();
@@ -369,7 +370,8 @@ namespace Engine {
 		const Uint32 StageRescued{FinishCrowd(TimedOut)};
 
 		// 이 스테이지에서 한 명도 못 구했으면 천국 대신 실패다(구출 0명 실패). 하늘을 보는 카메라 위에 실패 화면이 뜬다
-		if (StageRescued == 0) {
+		// 디버그용 구출 인원(AHeavenDirector)을 정했으면 실패하지 않고 그 인원으로 로고를 만든다
+		if (StageRescued == 0 && Engine::AHeavenDirector::GetDebugRescuedOverride(World) == 0) {
 			if (Engine::UStageClearSubsystem* StageClear{World->GetSubsystem<Engine::UStageClearSubsystem>()}; StageClear != nullptr && StageClear->FailNoRescue()) {
 				mPhase = EPhase::Heaven;
 				return;
@@ -402,7 +404,8 @@ namespace Engine {
 		const Uint32 StageRescued{FinishCrowd(TimedOut)};
 
 		// 이 스테이지에서 한 명도 못 구했으면 천국으로 넘어가지 않고 실패다(구출 0명 실패). 흰 덮개를 걷고 실패 화면을 띄운다
-		if (StageRescued == 0) {
+		// 디버그용 구출 인원(AHeavenDirector)을 정했으면 실패하지 않고 그 인원으로 로고를 만든다
+		if (StageRescued == 0 && Engine::AHeavenDirector::GetDebugRescuedOverride(World) == 0) {
 			if (Engine::UStageClearSubsystem* StageClear{World->GetSubsystem<Engine::UStageClearSubsystem>()}; StageClear != nullptr && StageClear->FailNoRescue()) {
 				SetFadeAmount(0.0f);
 				mPhase = EPhase::Heaven;
