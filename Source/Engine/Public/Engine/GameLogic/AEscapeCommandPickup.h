@@ -15,7 +15,7 @@ namespace Engine {
 	class UParticleSystemComponent;
 	class UPrimitiveComponent;
 
-	// 맵에 놓는 명령 루트 아이템. 플레이어가 트리거 안에서 F 를 누르면 명령(점프, 높은 점프 …)을 얻고 사라짐.
+	// 맵에 놓는 명령 루트 아이템. 플레이어가 트리거에 닿으면 자동으로 명령(점프, 높은 점프 …)을 얻고 사라짐.
 	// Turn 은 처음부터 가진 명령이라 루트 아이템으로 둘 필요가 없음
 	UCLASS()
 	class AEscapeCommandPickup : public Engine::AActor {

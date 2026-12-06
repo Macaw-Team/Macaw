@@ -7,6 +7,8 @@
 #include "Engine/Component/UBoxComponent.h"
 #include "Engine/Component/UParticleSystemComponent.h"
 #include "Engine/GameLogic/AEscapeCharacter.h"
+#include "Engine/UWorld.h"
+#include "Engine/Week15/AGameplayHUD.h"
 #include "Engine/Week15/MenuButtonSounds.h"
 
 #include <cmath>
@@ -86,6 +88,11 @@ namespace Engine {
 
 		mElapsed += DeltaTime;
 		ApplyIconTransform();
+
+		// 닿으면 자동으로 줍는다. 겹침 콜백 안에서 파괴하지 않도록 Tick에서 줍는다
+		if (Engine::AEscapeCharacter* Character{mOverlappingCharacter.Get()}) {
+			Collect(*Character);
+		}
 	}
 
 	void AEscapeCommandPickup::EndPlay() {
@@ -120,6 +127,14 @@ namespace Engine {
 		mCollected = true;
 		Character.UnlockCommand(mCommand);
 		Engine::PlayWeek15Sound(GetWorld(), Engine::Week15Sound::PickupCollect, 0.8f);
+
+		// 설명 창은 HUD가 열 수 있을 때 띄운다
+		const Engine::UWorld* World{GetWorld()};
+
+		if (auto* Hud{CoreUObject::Cast<Engine::AGameplayHUD>(World != nullptr ? World->GetHUD() : nullptr)}) {
+			Hud->NotifyPickupCollected(mCommand);
+		}
+
 		Character.ClearNearbyPickup(this);
 		mOverlappingCharacter = nullptr;
 
@@ -209,8 +224,8 @@ namespace Engine {
 			return;
 		}
 
+		// F 입력 없이 닿으면 Tick에서 줍는다
 		mOverlappingCharacter = Character;
-		Character->SetNearbyPickup(this);
 	}
 
 	void AEscapeCommandPickup::HandleEndOverlap(Engine::UPrimitiveComponent*, Engine::AActor* OtherActor, Engine::UPrimitiveComponent*) {
