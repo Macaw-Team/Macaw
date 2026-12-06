@@ -146,7 +146,7 @@ namespace Engine {
 
         // 플레이어가 달려와 밀칠 때의 전체 세기 배율. 다가오는 속도를 싣는 양(mPlayerCarryRatio), 넉백(mKnockbackRatio), 밀어내는 속도 상한(mPlayerMaxPushSpeed)에 함께 곱합니다. 1이면 예전 세기, 0.5면 절반입니다. 맵마다 저장된 위 값들은 그대로 두고 이것 하나로 줄입니다
         UPROPERTY(Edit, Serialize, Category = "Crowd Player")
-        float mPlayerShoveScale{0.5f};
+        float mPlayerShoveScale{0.05f};
 
         // 넉백이 0으로 줄어드는 시간(초). 길수록 플레이어와 떨어진 뒤에도 멀리 밀려갑니다
         UPROPERTY(Edit, Serialize, Category = "Crowd Player")
