@@ -47,6 +47,14 @@ namespace Engine {
 		const FVector4 PersonColor{0.059f, 0.239f, 0.118f, 1.0f};
 		const FVector4 CountColor{0.427f, 1.0f, 0.573f, 1.0f};
 
+		// 로고가 다 찬 뒤 화면 아래 가운데 안내 글자
+		constexpr float HintFontSize{26.0f};
+		constexpr float HintWidth{600.0f};
+		constexpr float HintHeight{40.0f};
+		constexpr float HintBottom{-90.0f};
+		constexpr float HintFadeSeconds{0.8f};
+		const FVector4 HintColor{1.0f, 0.96f, 0.86f, 1.0f};
+
 		void PlaceAt(Engine::UWidget& Widget, float Left, float Top, float Width, float Height) {
 			Widget.SetAnchors({0.0f, 0.0f}, {0.0f, 0.0f});
 			Widget.SetOffsets(Left, Top, Width, Height);
@@ -111,6 +119,18 @@ namespace Engine {
 		if (mRootCanvas != nullptr) {
 			mRootCanvas->SetRenderOpacity(mShownAmount);
 		}
+
+		// 안내 글자는 나타난 뒤 천천히 숨 쉬듯 진해졌다 옅어진다
+		if (mHintText != nullptr && mHintVisible) {
+			mHintAmount = std::min(mHintAmount + Step / HintFadeSeconds, 1.0f);
+			mHintTime += Step;
+			const float Breath{0.75f + 0.25f * std::cos(mHintTime * 2.5f)};
+			mHintText->SetRenderOpacity(mHintAmount * Breath);
+		}
+	}
+
+	void UHeavenRescuedWidget::ShowReturnHint() {
+		mHintVisible = true;
 	}
 
 	void UHeavenRescuedWidget::SetCount(Uint32 Count) {
@@ -168,5 +188,13 @@ namespace Engine {
 		PlaceAt(*Count, LabelLeft, Top, CountRight - LabelLeft, RowHeight);
 		mCountText = Count.get();
 		mRootCanvas->AddChild(std::move(Count));
+
+		std::unique_ptr<Engine::UTextBlock> Hint{MakeText("HeavenReturnHint", "클릭하여 처음으로", HintFontSize, HintColor, Engine::EWidgetHorizontalAlignment::Center)};
+		Hint->SetAnchors({0.5f, 1.0f}, {0.5f, 1.0f});
+		Hint->SetAlignment({0.5f, 1.0f});
+		Hint->SetOffsets(0.0f, HintBottom, HintWidth, HintHeight);
+		Hint->SetRenderOpacity(0.0f);
+		mHintText = Hint.get();
+		mRootCanvas->AddChild(std::move(Hint));
 	}
 }

@@ -319,7 +319,11 @@ namespace Engine {
 		for (Int32 Index{}; Index < LevelCount; ++Index) {
 			Core::FString Value{};
 
-			if (Index == Current || !GameInstance->TryGetSessionValue(MakeStageFellKey(Index), Value) || Value.empty()) {
+			if (Index >= Current && Current >= 0) {
+				break;
+			}
+
+			if (!GameInstance->TryGetSessionValue(MakeStageFellKey(Index), Value) || Value.empty()) {
 				continue;
 			}
 
@@ -327,6 +331,22 @@ namespace Engine {
 		}
 
 		return static_cast<Uint32>(std::min<Uint64>(Total, std::numeric_limits<Uint32>::max()));
+	}
+
+	bool UStageClearSubsystem::GetStageRecord(const Engine::UWorld* World, Int32 LevelIndex, Uint32& OutRescued, Uint32& OutFell) {
+		const Engine::UGameInstance* GameInstance{World != nullptr ? World->GetGameInstance() : nullptr};
+		Core::FString Rescued{};
+		Core::FString Fell{};
+
+		if (GameInstance == nullptr || LevelIndex < 0 || !GameInstance->TryGetSessionValue(MakeStageRescuedKey(LevelIndex), Rescued) || Rescued.empty()) {
+			return false;
+		}
+
+		GameInstance->TryGetSessionValue(MakeStageFellKey(LevelIndex), Fell);
+		OutRescued = static_cast<Uint32>(std::min<Uint64>(std::strtoull(Rescued.c_str(), nullptr, 10), std::numeric_limits<Uint32>::max()));
+		OutFell = static_cast<Uint32>(std::min<Uint64>(std::strtoull(Fell.c_str(), nullptr, 10), std::numeric_limits<Uint32>::max()));
+
+		return true;
 	}
 
 	void UStageClearSubsystem::ApplyCarriedCrowd() {
@@ -343,15 +363,8 @@ namespace Engine {
 
 		mRecordChecked = true;
 
-		// 메인 메뉴로 돌아오면 새 게임이므로 앞에서 남긴 구출·추락 인원을 모두 지운다
+		// 메인 메뉴는 스테이지가 아니다. 남긴 기록은 스테이지 선택 화면이 보여 주므로 지우지 않는다
 		if (CoreUObject::Cast<Engine::AMainMenuGameMode>(World->GetAuthGameMode()) != nullptr) {
-			const Int32 LevelCount{static_cast<Int32>(Engine::Week15::GetLevels().size())};
-
-			for (Int32 Index{}; Index < LevelCount; ++Index) {
-				GameInstance->RemoveSessionValue(MakeStageRescuedKey(Index));
-				GameInstance->RemoveSessionValue(MakeStageFellKey(Index));
-			}
-
 			return;
 		}
 
@@ -417,14 +430,37 @@ namespace Engine {
 		const Uint32 Fell{Crowd->GetFellCount() + Crowd->GetBurnedCount()};
 
 		// 천국 연출이 군중을 치우면(Stop) 수가 0으로 돌아가므로 처음 쓴 뒤에는 줄어든 값으로 덮지 않는다
+		bool Changed{};
+
 		if (mRecordedRescued == ~0u || Rescued > mRecordedRescued) {
 			mRecordedRescued = Rescued;
-			GameInstance->SetSessionValue(MakeStageRescuedKey(Current), std::to_string(Rescued));
+			const Core::FString Value{std::to_string(Rescued)};
+			Core::FString Old{};
+			Changed |= !GameInstance->TryGetSessionValue(MakeStageRescuedKey(Current), Old) || Old != Value;
+			GameInstance->SetSessionValue(MakeStageRescuedKey(Current), Value);
 		}
 
 		if (mRecordedFell == ~0u || Fell > mRecordedFell) {
 			mRecordedFell = Fell;
-			GameInstance->SetSessionValue(MakeStageFellKey(Current), std::to_string(Fell));
+			const Core::FString Value{std::to_string(Fell)};
+			Core::FString Old{};
+			Changed |= !GameInstance->TryGetSessionValue(MakeStageFellKey(Current), Old) || Old != Value;
+			GameInstance->SetSessionValue(MakeStageFellKey(Current), Value);
+		}
+
+		// 앞 스테이지를 다시 해 기록이 바뀌었으면 뒤 스테이지들의 기록(구출·추락, 다음 판으로 넘길 인원)은 더 이상 맞지 않으므로 지운다
+		if (Changed) {
+			const Int32 LevelCount{static_cast<Int32>(Engine::Week15::GetLevels().size())};
+
+			for (Int32 Index{Current + 1}; Index < LevelCount; ++Index) {
+				GameInstance->RemoveSessionValue(MakeStageRescuedKey(Index));
+				GameInstance->RemoveSessionValue(MakeStageFellKey(Index));
+			}
+
+			// 뒤 스테이지들의 VIP 구출 기록도 함께 지운다
+			if (Engine::UVipRecordSubsystem* Records{GameInstance->GetSubsystem<Engine::UVipRecordSubsystem>()}) {
+				Records->ResetLevelsAfter(Current);
+			}
 		}
 	}
 

@@ -40,6 +40,7 @@
 #include "Engine/Week15/UFastForwardSubsystem.h"
 #include "Engine/Week15/UStageClearSubsystem.h"
 #include "Engine/Week15/UStageFailedWidget.h"
+#include "Engine/Week15/UVipRecordSubsystem.h"
 #include "Engine/Week15/Week15Levels.h"
 
 #include <algorithm>
@@ -602,9 +603,21 @@ namespace Engine {
 			mElapsed = mBurnDuration;
 		}
 
+		MarkVipsDead();
+
 		MACAW_LOG(LogStageFail, Log, "[StageFail] Stage failed: the player fell into the lava or it reached the top before the goal");
 
 		return true;
+	}
+
+	void UStageFailSubsystem::MarkVipsDead() const {
+		const Engine::UWorld* World{GetWorld()};
+		const Engine::UGameInstance* GameInstance{World != nullptr ? World->GetGameInstance() : nullptr};
+
+		// 실패로 스테이지가 끝났으니 구출하지 못한 VIP는 사망이다(HUD가 바로 보인다)
+		if (Engine::UVipRecordSubsystem* Records{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UVipRecordSubsystem>() : nullptr}) {
+			Records->MarkUnrescuedDead(World);
+		}
 	}
 
 	bool UStageFailSubsystem::StartNoRescueFail() {
@@ -632,6 +645,8 @@ namespace Engine {
 
 		ShowFailedScreen();
 		mPhase = EPhase::AwaitingRetry;
+
+		MarkVipsDead();
 
 		MACAW_LOG(LogStageFail, Log, "[StageFail] Stage failed: nobody was rescued");
 
@@ -1020,7 +1035,7 @@ namespace Engine {
 		const Core::TArray<Engine::Week15::FLevelInfo>& Levels{Engine::Week15::GetLevels()};
 
 		if (Index >= 0 && static_cast<std::size_t>(Index) < Levels.size()) {
-			return Levels[static_cast<std::size_t>(Index)].mScenePath;
+			return Levels[static_cast<std::size_t>(Index)].mScenePath; 
 		}
 
 		return {};

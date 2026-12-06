@@ -25,6 +25,7 @@
 #include "Engine/Crowd/ACrowdSpawner.h"
 #include "Engine/Crowd/FCrowdSettings.h"
 #include "Engine/ULevel.h"
+#include "Engine/Subsystem/UScreenTransitionSubsystem.h"
 #include "Engine/Particles/FParticleEmitterInstance.h"
 #include "Engine/Crowd/UCrowdSubsystem.h"
 #include "Engine/EMovementMode.h"
@@ -174,11 +175,32 @@ namespace Engine {
 		}
 
 		// 왼쪽 위 숫자는 로고 자리에 박힌 인원을 따라 오르고, 모두 내보낸 뒤 자리에 다 박히면 최종 인원에서 멈춘다
-		if (Engine::UHeavenRescuedWidget* RescuedWidget{mRescuedWidget.Get()}) {
+		{
 			const Engine::UCrowdSubsystem* Crowd{GetWorld()->GetSubsystem<Engine::UCrowdSubsystem>()};
 			const Uint32 Seated{Crowd != nullptr ? Crowd->GetOrbitSeatedCount() : mRescued};
 			const bool AllOut{Crowd == nullptr || Crowd->GetPendingShowcaseFlyers() == 0};
-			RescuedWidget->SetCount(AllOut && mTime > mFillSeconds + 3.0f ? mRescued : std::min(Seated, mRescued));
+			const bool Done{AllOut && (Seated >= mRescued || mTime > mFillSeconds + 3.0f)};
+			Engine::UHeavenRescuedWidget* RescuedWidget{mRescuedWidget.Get()};
+
+			if (RescuedWidget != nullptr) {
+				RescuedWidget->SetCount(Done ? mRescued : std::min(Seated, mRescued));
+			}
+
+			// 로고가 다 차면 안내를 띄우고, 그 뒤의 클릭만 받아 처음 화면으로 간다
+			if (Done && !mLogoDone) {
+				mLogoDone = true;
+
+				if (RescuedWidget != nullptr) {
+					RescuedWidget->ShowReturnHint();
+				}
+			}
+
+			const Core::FInput* Input{GetWorld()->GetFrameInput()};
+
+			if (mLogoDone && !mReturning && Input != nullptr &&
+				(Input->WasPressed(Core::EKey::MouseLeft, Core::EInputRoute::Game) || Input->WasPressed(Core::EKey::MouseLeft, Core::EInputRoute::Application))) {
+				ReturnToMainMenu();
+			}
 		}
 
 		UpdateZoom(Step);
@@ -593,6 +615,30 @@ namespace Engine {
 		Transform.mLocation = Position;
 		Transform.mRotation = LookAt(Position, Look).Quaternion();
 		Camera->SetActorTransform(Transform);
+	}
+
+	void AHeavenDirector::ReturnToMainMenu() {
+		// 일시정지 메뉴의 "메인 메뉴"와 같은 화면 전환을 쓴다
+		constexpr const char* MainMenuScenePath{"Maps/MainMenu.masset"};
+		const Engine::UGameInstance* GameInstance{GetWorld()->GetGameInstance()};
+		Engine::UScreenTransitionSubsystem* ScreenTransition{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UScreenTransitionSubsystem>() : nullptr};
+
+		if (ScreenTransition == nullptr) {
+			MACAW_LOG(LogHeaven, Warning, "[Heaven] Cannot return to the main menu: no screen transition subsystem");
+			return;
+		}
+
+		Engine::FLevelTransitionRequest Request{};
+		Request.mMode = Engine::ELevelTransitionMode::Direct;
+		Request.mTargetScenePath = MainMenuScenePath;
+
+		if (!ScreenTransition->StartWipeTransition(Request)) {
+			MACAW_LOG(LogHeaven, Warning, "[Heaven] Could not start the transition to '{}'", MainMenuScenePath);
+			return;
+		}
+
+		mReturning = true;
+		MACAW_LOG(LogHeaven, Log, "[Heaven] Returning to the main menu");
 	}
 
 	void AHeavenDirector::SpawnPlayerBeam(const FVector& BodyCenter, const Engine::FCrowdSettings& Settings, float DeltaTime) {

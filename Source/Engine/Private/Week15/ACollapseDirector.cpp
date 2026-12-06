@@ -1198,7 +1198,7 @@ namespace Engine {
 		return 1.0f / (1.0f + Ratio * Ratio);
 	}
 
-	void ACollapseDirector::PlayShake(float Strength, float Duration, float Frequency) const {
+	void ACollapseDirector::PlayShake(float Strength, float Duration, float Frequency) {
 		const float Scaled{Strength * mShakeScale};
 
 		if (!std::isfinite(Scaled) || Scaled < 0.03f) {
@@ -1214,6 +1214,31 @@ namespace Engine {
 		}
 
 		Shake->StartShake(1_s * Duration, 1_Hz * Frequency, ShakeLocation * Scaled, ShakeRotation * Scaled, 0_deg, 1_s * 0.05f, 1_s * (Duration * 0.7f));
+
+		// 지진 소리: 흔들림 세기(배율 적용 전)만큼 크게. 쿨다운 안에서는 방금 것보다 확실히 센 흔들림만 다시 울린다
+		const bool CoolingDown{mElapsed - mLastQuakeTime < mQuakeCooldown};
+
+		if (Strength < mQuakeMinStrength || (CoolingDown && Strength < mLastQuakeStrength * 1.5f)) {
+			return;
+		}
+
+		mLastQuakeTime = mElapsed;
+		mLastQuakeStrength = Strength;
+
+		const float Volume{std::min(Strength, 1.0f) * mQuakeVolume * mVolume};
+
+		if (mQuakeSound.empty() || !std::isfinite(Volume) || Volume < 0.02f) {
+			return;
+		}
+
+		const Engine::UGameInstance* GameInstance{World != nullptr ? World->GetGameInstance() : nullptr};
+		Engine::UAudioSubsystem* Audio{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UAudioSubsystem>() : nullptr};
+
+		if (Audio != nullptr) {
+			// 높낮이를 조금씩 바꿔 매번 같은 소리로 들리지 않게 한다. 센 흔들림일수록 낮고 무겁게
+			const float Pitch{RandomRange(0.9f, 1.05f) - 0.1f * std::min(Strength, 1.0f)};
+			Audio->PlaySound2D(mQuakeSound, std::min(Volume, 1.0f), Pitch);
+		}
 	}
 
 	void ACollapseDirector::PlaySound(const Core::FString& Path, float Volume) const {

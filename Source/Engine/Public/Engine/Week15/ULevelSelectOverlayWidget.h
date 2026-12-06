@@ -138,6 +138,8 @@ namespace Engine {
 		bool mBubbleThanks{};
 		Engine::UTextBlock* mStageLabel{};
 		Engine::UTextBlock* mNameLabel{};
+		// 이름 아래 그 스테이지의 최근 클리어 기록(구출·추락)
+		Engine::UTextBlock* mRecordLabel{};
 		Engine::UControlsBarWidget* mControlsBar{};
 
 		Int32 mNextIndex{-1};

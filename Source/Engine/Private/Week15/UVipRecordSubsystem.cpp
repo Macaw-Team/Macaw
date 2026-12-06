@@ -52,7 +52,30 @@ namespace Engine {
 		return World != nullptr && World == mRunWorld ? mRun : Empty;
 	}
 
+	void UVipRecordSubsystem::MarkUnrescuedDead(const Engine::UWorld* World) {
+		if (World == nullptr || World != mRunWorld) {
+			return;
+		}
+
+		for (Engine::FVipRunEntry& Entry : mRun) {
+			if (Entry.mStatus == Engine::EVipStatus::Waiting) {
+				Entry.mStatus = Engine::EVipStatus::Dead;
+			}
+		}
+	}
+
+	void UVipRecordSubsystem::ResetLevelsAfter(Int32 LevelIndex) {
+		const std::size_t First{static_cast<std::size_t>(std::max(LevelIndex + 1, 0))};
+
+		if (mBest.size() > First) {
+			mBest.resize(First);
+		}
+	}
+
 	void UVipRecordSubsystem::CommitRun(const Engine::UWorld* World) {
+		// 스테이지가 끝났는데 출구에 닿지 못한 VIP는 살아남지 못한 것이다
+		MarkUnrescuedDead(World);
+
 		const Int32 LevelIndex{Engine::Week15::FindCurrentLevelIndex(World)};
 
 		if (LevelIndex < 0 || World != mRunWorld) {
@@ -77,7 +100,7 @@ namespace Engine {
 				Best.resize(Slot + 1, Engine::EVipStatus::Unknown);
 			}
 
-			// 아직 대기 중이면 클리어 때까지 구하지 못한 것이다. 전에 더 좋은 결과가 있으면 그쪽을 남긴다
+			// 전에 더 좋은 결과가 있으면 그쪽을 남긴다
 			Best[Slot] = std::max(Best[Slot], mRun[Slot].mStatus);
 		}
 	}

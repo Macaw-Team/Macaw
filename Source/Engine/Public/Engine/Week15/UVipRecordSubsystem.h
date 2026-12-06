@@ -54,7 +54,14 @@ namespace Engine {
 		const Core::TArray<Engine::FVipRunEntry>& GetRun(const Engine::UWorld* World) const;
 
 		// World 스테이지의 이번 판 결과를 최고 기록에 합친다. 이번 판 목록은 그대로 둔다(HUD가 계속 보인다)
+		// 스테이지가 끝난 것이므로 그때까지 구출하지 못한(대기 중인) VIP는 먼저 사망으로 바꾼다
 		void CommitRun(const Engine::UWorld* World);
+
+		// 스테이지가 끝났을 때(클리어·실패) 아직 구출하지 못한(대기 중인) World의 VIP를 모두 사망으로 바꾼다
+		void MarkUnrescuedDead(const Engine::UWorld* World);
+
+		// LevelIndex보다 뒤 스테이지들의 VIP 최고 기록을 지운다(앞 스테이지를 다시 해 기록이 바뀜). 진행(열린 스테이지)은 그대로 둔다
+		void ResetLevelsAfter(Int32 LevelIndex);
 
 		// LevelIndex번째 스테이지의 Slot번째 VIP 최고 기록. 기록이 없으면 Unknown
 		Engine::EVipStatus GetVipStatus(Int32 LevelIndex, Int32 Slot) const;
