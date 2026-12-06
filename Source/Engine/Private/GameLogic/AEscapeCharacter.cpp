@@ -485,6 +485,12 @@ namespace Engine {
 			return;
 		}
 
+		// 벽이 강아지를 가려 반투명해지는 동안에만 외곽선과 벽 뒤 실루엣을 켬(렌더러 FPlayerOutlinePass). 스프링 암 결과라 한 틱 늦을 수 있음
+		if (Engine::USkeletalMeshComponent* PupMesh{GetMesh()}) {
+			const Engine::USpringArmComponent* Boom{GetCameraBoom()};
+			PupMesh->SetOutlineEnabled(Boom != nullptr && Boom->IsTargetOccluded());
+		}
+
 		// 타 죽는 동안에는 흐름에 밀리지도, 클립을 바꾸지도 않음(Fall 클립 유지)
 		if (mLavaDying) {
 			return;

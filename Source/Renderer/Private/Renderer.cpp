@@ -39,6 +39,7 @@
 #include "FOpaqueMeshPass.h"
 #include "FTranslucencyMeshPass.h"
 #include "FDecalPass.h"
+#include "FPlayerOutlinePass.h"
 #include "FDeferredLightingPass.h"
 #include "FMaterialPipeline.h"
 #include "MaterialGraph/MaterialGraphShader.h"
@@ -257,6 +258,7 @@ namespace Renderer {
         mLandscapeRenderSystem.reset();
         mTranslucencyMeshPass.reset();
         mDecalPass.reset();
+        mPlayerOutlinePass.reset();
         mDeferredLightingPass.reset();
         mPipelineCache.clear();
         mMaterialPipelines.clear();
@@ -465,6 +467,7 @@ namespace Renderer {
             }
         };
         const FPipelineCacheScope PipelineCacheScope{mPipelineCacheDepth, mPipelineCache};
+        mOutlineMaskDrawn = false;
 
         // 머티리얼 그래프 Time 표현식용 시간. 이 뷰의 모든 패스가 같은 값을 쓰도록 픽셀 셰이더 슬롯에 한 번 묶어 둠
         if (mMaterialGraphFrameBuffer.IsCreated()) {
@@ -620,6 +623,11 @@ namespace Renderer {
         FinishLighting();
         mStats.mDrawCalls += mPostProcessResources->Render(mContext.Get(), *Target, Family, Scene->GetHeightFogs(), RenderCore::FBloomSettings{}, RequestedViewMode);
         RenderTarget = Target->GetRenderTargetView();
+
+        // 플레이어 외곽선과 벽 뒤 실루엣은 후처리(톤·FXAA)가 끝난 화면 위에 덧그려 색이 흐려지지 않게 합니다
+        if (mOutlineMaskDrawn && mPlayerOutlinePass != nullptr && !Visualization) {
+            mStats.mDrawCalls += mPlayerOutlinePass->Composite(mContext.Get(), RenderTarget, Target->GetSceneDepth()->GetShaderResourceView(), SceneTarget.mViewport);
+        }
 
         if (DrawGrid && DepthVisualization) {
             Renderer::FPassTarget OutputTarget{SceneTarget};
@@ -1120,6 +1128,13 @@ namespace Renderer {
             return false;
         }
 
+        // 외곽선 셰이더가 없거나 실패해도 장면은 그대로 그립니다
+        if (mPlayerOutlinePass != nullptr && std::filesystem::is_regular_file(mShaderDirectory / "PlayerOutline.hlsl", ShaderFileError)) {
+            if (!Compile("PlayerOutline.hlsl", "VertexMain", "vs_5_0", VertexCode) || !Compile("PlayerOutline.hlsl", "PixelMain", "ps_5_0", PixelCode) || !mPlayerOutlinePass->CreateShaders(mDevice.Get(), VertexCode->GetByteCode(), PixelCode->GetByteCode())) {
+                Core::ErrorHandler::Report("Renderer", "PlayerOutline.hlsl failed to compile; outlines are not drawn", Core::ErrorHandler::EErrorLevel::Warning);
+            }
+        }
+
         if (mDeferredLightingPass != nullptr) {
             CoreUObject::TObjectRef<RenderCore::UShader> DirectionalProjectionCode{};
             if (!Compile("DeferredLighting.hlsl", "VertexMain", "vs_5_0", VertexCode) || !Compile("DeferredLighting.hlsl", "PixelMain", "ps_5_0", PixelCode) || !Compile("DeferredLighting.hlsl", "DirectionalShadowProjection", "ps_5_0", DirectionalProjectionCode) || !mDeferredLightingPass->CreateShaders(mDevice.Get(), VertexCode->GetByteCode(), PixelCode->GetByteCode(), DirectionalProjectionCode->GetByteCode())) {
@@ -1234,6 +1249,14 @@ namespace Renderer {
 
         if (!mPostProcessResources->Initialize(mDevice.Get())) {
             return false;
+        }
+
+        // 외곽선은 꾸밈이라 만들지 못해도 렌더러는 계속 씁니다
+        mPlayerOutlinePass = std::make_unique<Renderer::FPlayerOutlinePass>();
+
+        if (!mPlayerOutlinePass->Initialize(mDevice.Get())) {
+            Core::ErrorHandler::Report("Renderer", "Player outline pass allocation failed; outlines are not drawn", Core::ErrorHandler::EErrorLevel::Warning);
+            mPlayerOutlinePass.reset();
         }
 
         if (!mForwardShading) {
@@ -2187,7 +2210,11 @@ namespace Renderer {
 
         if (Built) {
             ID3D11RasterizerState* Rasterizer{OpaquePass && Family.mViewMode == Engine::EViewMode::Wireframe ? mWireframeRasterizer.Get() : Parameters.mRasterizer};
-            const Uint32 DrawCalls{SubmitMeshCommands(Rasterizer, Pass.GetType(), Commands, MarkDecalReceivers)};
+            Uint32 DrawCalls{SubmitMeshCommands(Rasterizer, Pass.GetType(), Commands, MarkDecalReceivers)};
+
+            if (OpaquePass && Family.mViewMode != Engine::EViewMode::Wireframe) {
+                DrawCalls += DrawOutlineMask(Parameters, Commands);
+            }
 
             if (auto* Output{Parameters.mLandscapeDebugCommands}; Output != nullptr) {
                 for (const auto& Command : Commands) {
@@ -2206,6 +2233,65 @@ namespace Renderer {
         }
 
         return Built;
+    }
+
+    Uint32 Renderer::FRenderer::DrawOutlineMask(const Renderer::FMeshPassParameters& Parameters, std::span<const Renderer::FMeshDrawCommand> Commands) {
+        if (mPlayerOutlinePass == nullptr || !mPlayerOutlinePass->IsReady()) {
+            return 0;
+        }
+
+        // 외곽선 대상만 고릅니다. 인스턴스 드로(스태틱 메시·군중)는 인스턴스 버퍼가 필요해 대상에서 뺍니다
+        const auto IsOutlined{[](const Renderer::FMeshDrawCommand& Command) {
+            return Command.mParticleInstance == nullptr && Command.mBatInstance == nullptr && !Command.mPipeline->IsInstanced() && Command.mPrimitive->mProxy->mRenderOutline;
+        }};
+
+        if (std::none_of(Commands.begin(), Commands.end(), IsOutlined)) {
+            return 0;
+        }
+
+        const Renderer::FPassTarget& Target{Parameters.mTarget};
+        const Uint32 Width{static_cast<Uint32>(Target.mViewport.TopLeftX + Target.mViewport.Width)};
+        const Uint32 Height{static_cast<Uint32>(Target.mViewport.TopLeftY + Target.mViewport.Height)};
+
+        if (!mPlayerOutlinePass->BeginMask(mDevice.Get(), mContext.Get(), Width, Height, Target.mViewport)) {
+            return 0;
+        }
+
+        mViewBuffer.Update(mContext.Get(), Parameters.mViewProjection);
+        mViewBuffer.Bind(mContext.Get(), RenderCore::EShaderStage::Vertex | RenderCore::EShaderStage::Pixel, 1);
+
+        Uint32 DrawCalls{};
+
+        for (const Renderer::FMeshDrawCommand& Command : Commands) {
+            if (!IsOutlined(Command)) {
+                continue;
+            }
+
+            const Renderer::FVertexFactory& VertexFactory{Command.mPipeline->GetVertexFactory()};
+
+            // 같은 정점 셰이더(스키닝 포함)로 모양을 그대로 그리고, 픽셀 셰이더는 빼서 깊이만 남깁니다
+            Command.mPipeline->Bind(mContext.Get(), nullptr);
+            mContext->PSSetShader(nullptr, nullptr, 0);
+            Command.mMesh->Bind(mContext.Get());
+
+            if (!VertexFactory.BindResources(mContext.Get(), *Command.mPrimitive, Command.mClothAssetIndex)) {
+                continue;
+            }
+
+            Command.mPrimitive->mObjectBuffer.Bind(mContext.Get(), RenderCore::EShaderStage::Vertex | RenderCore::EShaderStage::Pixel, 0);
+            mContext->DrawIndexed(Command.mIndexCount, static_cast<UINT>(Command.mFirstIndex), 0);
+            VertexFactory.UnbindResources(mContext.Get());
+            ++DrawCalls;
+        }
+
+        mOutlineMaskDrawn = mOutlineMaskDrawn || DrawCalls > 0;
+
+        // 불투명 패스 다음 단계(데칼·조명)가 기대하는 타깃과 상태로 되돌립니다
+        mContext->OMSetRenderTargets(static_cast<UINT>(Parameters.mColorAttachments.size()), Parameters.mColorAttachments.data(), Target.mDepth);
+        mContext->OMSetDepthStencilState(mDepthEnabled.Get(), 0);
+        mContext->RSSetState(mRasterizer.Get());
+
+        return DrawCalls;
     }
 
     Uint32 Renderer::FRenderer::DrawLandscapeDebugPass(const Renderer::FPassTarget& Target, std::span<const Renderer::FMeshDrawCommand> Commands, ELandscapeDebugMode Mode, const Engine::FLandscapeBrushPreview* Brush) {

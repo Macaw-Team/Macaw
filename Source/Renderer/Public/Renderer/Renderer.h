@@ -64,6 +64,7 @@ namespace Renderer {
     class FTranslucencyMeshPass;
     class FDecalPass;
     class FDeferredLightingPass;
+    class FPlayerOutlinePass;
 
     enum class EMeshPass : Uint8;
 
@@ -455,6 +456,13 @@ namespace Renderer {
          * @return 제출한 드로 호출 수입니다.
          */
         Uint32 SubmitMeshCommands(ID3D11RasterizerState* Rasterizer, Renderer::EMeshPass Pass, std::span<const Renderer::FMeshDrawCommand> Commands, bool MarkDecalReceivers, const Engine::FLandscapeBrushPreview* Brush = nullptr);
+
+        /**
+         * @brief 불투명 패스 드로 목록 중 외곽선 대상(프록시 mRenderOutline)만 장면 깊이와 상관없이 플레이어 깊이 텍스처에 다시 그립니다.
+         * @details 픽셀 셰이더 없이 깊이만 씁니다. 끝나면 불투명 패스의 타깃과 깊이 상태를 되돌립니다.
+         * @return 제출한 드로 호출 수입니다.
+         */
+        Uint32 DrawOutlineMask(const Renderer::FMeshPassParameters& Parameters, std::span<const Renderer::FMeshDrawCommand> Commands);
         ID3D11BlendState* GetTranslucencyBlendState(const Asset::UMaterial* Material) const;
 
     private:
@@ -509,6 +517,16 @@ namespace Renderer {
          * @brief 데칼 투영 패스의 소유 포인터입니다.
          */
         std::unique_ptr<Renderer::FDecalPass> mDecalPass{};
+
+        /**
+         * @brief 플레이어 외곽선과 가려진 실루엣 패스의 소유 포인터입니다.
+         */
+        std::unique_ptr<Renderer::FPlayerOutlinePass> mPlayerOutlinePass{};
+
+        /**
+         * @brief 이번 뷰에서 플레이어 깊이를 그렸는지 여부입니다. 그렸을 때만 후처리 뒤에 외곽선을 합성합니다.
+         */
+        bool mOutlineMaskDrawn{};
 
         /**
          * @brief GBuffer 조명 합성 패스의 소유 포인터입니다.
