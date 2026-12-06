@@ -8,6 +8,7 @@
 #include "Engine/Component/USpringArmComponent.h"
 #include "Engine/UWorld.h"
 #include "Engine/Week15/MenuButtonSounds.h"
+#include "Engine/Week15/UStageFailSubsystem.h"
 
 #include <algorithm>
 #include <cmath>
@@ -46,8 +47,24 @@ namespace Engine {
 		const Engine::APawn* Pawn{GetPawn()};
 
 		if (Pawn != nullptr && Pawn->GetActorTransform().mLocation.z < mRespawnZ) {
-			RespawnPawn();
+			// 목숨 시스템이 맵 밖 낙하를 맡으면 순간이동하지 않는다
+			Engine::UStageFailSubsystem* StageFail{GetWorld() != nullptr ? GetWorld()->GetSubsystem<Engine::UStageFailSubsystem>() : nullptr};
+
+			if (StageFail == nullptr || !StageFail->HandleOffMapFall()) {
+				RespawnPawn();
+			}
 		}
+	}
+
+	bool AEscapeController::TryResolveReviveTransform(float MinFloorZ, FTransform& OutTransform) {
+		// Respawn Z 를 잠시 바꿔 "바닥이 MinFloorZ 이상인 칸"만 고르게 한 뒤 되돌린다
+		const float SavedRespawnZ{mRespawnZ};
+		mRespawnZ = MinFloorZ - std::max(mRespawnClearance, 0.0f);
+		bool Found{true};
+		OutTransform = ResolveRespawnTransform(&Found);
+		mRespawnZ = SavedRespawnZ;
+
+		return Found;
 	}
 
 	void AEscapeController::EndPlay() {
@@ -106,7 +123,7 @@ namespace Engine {
 		return true;
 	}
 
-	FTransform AEscapeController::ResolveRespawnTransform() {
+	FTransform AEscapeController::ResolveRespawnTransform(bool* OutFound) {
 		Engine::AEscapeGrid* Grid{ResolveGrid()};
 
 		if (Grid == nullptr) {
@@ -141,7 +158,7 @@ namespace Engine {
 			Reference = Pawn->GetActorTransform().mLocation;
 		}
 
-		return ResolveNearestRespawnTransform(*Grid, Reference);
+		return ResolveNearestRespawnTransform(*Grid, Reference, OutFound);
 	}
 
 	bool AEscapeController::IsFloorAboveRespawnZ(float FloorZ) const {
@@ -162,7 +179,7 @@ namespace Engine {
 		return FTransform{FVector{Floor.x, Floor.y, Floor.z + HeightAboveFloor + RespawnLift}, FQuat{FRotator{0.0f, Yaw, 0.0f}}, FVector{1.0f, 1.0f, 1.0f}};
 	}
 
-	FTransform AEscapeController::ResolveNearestRespawnTransform(const Engine::AEscapeGrid& Grid, const FVector& Reference) const {
+	FTransform AEscapeController::ResolveNearestRespawnTransform(const Engine::AEscapeGrid& Grid, const FVector& Reference, bool* OutFound) const {
 		const float HeightAboveFloor{GetPawnHalfHeight()};
 		const float Yaw{FRotator{mSpawnTransform.mRotation}.yaw};
 
@@ -200,6 +217,10 @@ namespace Engine {
 					}
 				}
 			}
+		}
+
+		if (OutFound != nullptr) {
+			*OutFound = FoundNearest;
 		}
 
 		return FoundNearest ? Nearest : Highest;

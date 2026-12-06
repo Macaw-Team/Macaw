@@ -57,6 +57,9 @@ namespace Engine {
 		// 멈출 때까지 반복하는 소리. 번호로 찾는다
 		std::unordered_map<Uint32, std::unique_ptr<ma_sound>> mLoops{};
 		Uint32 mNextLoopId{1};
+		// 배경 음악의 반복 소리 번호(0이면 없음)와 그 곡의 경로
+		Uint32 mMusicLoop{};
+		Core::FString mMusicPath{};
 	};
 
 	UAudioSubsystem::UAudioSubsystem() = default;
@@ -89,6 +92,7 @@ namespace Engine {
 				ma_sound_uninit(Sound.get());
 			}
 			mImpl->mLoops.clear();
+			mImpl->mMusicLoop = 0;
 
 			if (mImpl->mEngineReady) {
 				ma_engine_uninit(&mImpl->mEngine);
@@ -185,6 +189,37 @@ namespace Engine {
 			ma_sound_uninit(Found->second.get());
 			mImpl->mLoops.erase(Found);
 		}
+	}
+
+	void UAudioSubsystem::PlayMusic(const Core::FString& Path, float Volume) {
+		if (mImpl == nullptr) {
+			return;
+		}
+
+		if (mImpl->mMusicLoop != 0 && mImpl->mMusicPath == Path && mImpl->mLoops.contains(mImpl->mMusicLoop)) {
+			SetLoopVolume(mImpl->mMusicLoop, Volume);
+			return;
+		}
+
+		StopMusic();
+		mImpl->mMusicLoop = PlayLoop2D(Path, Volume);
+		mImpl->mMusicPath = mImpl->mMusicLoop != 0 ? Path : Core::FString{};
+	}
+
+	void UAudioSubsystem::SetMusicVolume(float Volume) {
+		if (mImpl != nullptr) {
+			SetLoopVolume(mImpl->mMusicLoop, Volume);
+		}
+	}
+
+	void UAudioSubsystem::StopMusic() {
+		if (mImpl == nullptr) {
+			return;
+		}
+
+		StopLoop(mImpl->mMusicLoop);
+		mImpl->mMusicLoop = 0;
+		mImpl->mMusicPath = {};
 	}
 
 	void UAudioSubsystem::SetMasterVolume(float Volume) {

@@ -1,0 +1,4 @@
+Week15 BGM. 모두 CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/)
+
+menu_carnival_rides.ogg  <- carnivalrides.ogg, Écrivain 'Carnival Rides' https://opengameart.org/content/carnival-rides
+gameplay_fast_fight.wav  <- fight_looped.wav, XCVG 'Fast fight / battle music (looped)' (원곡 Ville Nousiainen) https://opengameart.org/content/fast-fight-battle-music-looped

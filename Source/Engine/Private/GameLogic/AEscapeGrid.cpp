@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <limits>
 #include <string>
 #include <utility>
@@ -196,6 +197,131 @@ namespace Engine {
 		Engine::AActor::BeginPlay();
 
 		RebuildCells();
+		ApplyPresetCommands();
+	}
+
+	void AEscapeGrid::ApplyPresetCommands() {
+		if (mPresetCommands.empty() || !HasCells()) {
+			return;
+		}
+
+		// 항목 하나: 쉼표나 공백으로 나눈 "X,Y,방향" 또는 "X,Y,Z,방향"
+		std::size_t Start{};
+
+		while (Start <= mPresetCommands.size()) {
+			const std::size_t End{std::min(mPresetCommands.find(';', Start), mPresetCommands.size())};
+			const std::string Entry{mPresetCommands.substr(Start, End - Start)};
+			Start = End + 1;
+
+			Core::TArray<std::string> Parts{};
+			std::string Part{};
+
+			for (const char Character : Entry) {
+				if (Character == ',' || Character == ' ' || Character == '\t' || Character == '\r' || Character == '\n') {
+					if (!Part.empty()) {
+						Parts.push_back(Part);
+						Part.clear();
+					}
+				} else {
+					Part.push_back(Character);
+				}
+			}
+
+			if (!Part.empty()) {
+				Parts.push_back(Part);
+			}
+
+			if (Parts.size() != 3 && Parts.size() != 4) {
+				continue;
+			}
+
+			Engine::EEscapeDirection Direction{Engine::EEscapeDirection::None};
+
+			switch (Parts.back().empty() ? '\0' : Parts.back()[0]) {
+			case 'N': case 'n': Direction = Engine::EEscapeDirection::North; break;
+			case 'E': case 'e': Direction = Engine::EEscapeDirection::East; break;
+			case 'S': case 's': Direction = Engine::EEscapeDirection::South; break;
+			case 'W': case 'w': Direction = Engine::EEscapeDirection::West; break;
+			default: break;
+			}
+
+			// 정수 하나를 읽음. 숫자가 아니면 false
+			const auto ReadInt{[](const std::string& Text, Int32& Out) {
+				char* Last{};
+				const long Value{std::strtol(Text.c_str(), &Last, 10)};
+
+				if (Last == Text.c_str() || *Last != '\0') {
+					return false;
+				}
+
+				Out = static_cast<Int32>(Value);
+
+				return true;
+			}};
+
+			Engine::FEscapeCellIndex Index{-1, -1, -1};
+
+			if (Direction == Engine::EEscapeDirection::None || !ReadInt(Parts[0], Index.mX) || !ReadInt(Parts[1], Index.mY)
+				|| (Parts.size() == 4 && !ReadInt(Parts[2], Index.mZ))) {
+				continue;
+			}
+
+			// 층을 적지 않았으면 위층부터 내려가며 처음 만나는 걸을 수 있는 바닥
+			if (Index.mZ < 0) {
+				for (Int32 Z{mGridDepth - 1}; Z >= 0; --Z) {
+					const Engine::FEscapeGridCell* Data{GetCell({Index.mX, Index.mY, Z})};
+
+					if (Data != nullptr && Data->mWalkable && !Data->mStairs) {
+						Index.mZ = Z;
+						break;
+					}
+				}
+			}
+
+			if (!CanPlaceCommand(Index)) {
+				continue;
+			}
+
+			if (mShowPresetArrows) {
+				PlaceCommand(Index, Engine::EEscapeCommand::Turn, Direction);
+				continue;
+			}
+
+			// 화살표 없이 칸 정보만 바꿈
+			Engine::FEscapeGridCell& Cell{mCells[ToIndex(Index)]};
+
+			if (Cell.mCommand == Engine::EEscapeCommand::None) {
+				++mCommandCount;
+			}
+
+			Cell.mCommand = Engine::EEscapeCommand::Turn;
+			Cell.mDirection = Direction;
+			NotifyCellInfoChanged(Index);
+		}
+	}
+
+	const Core::FString& AEscapeGrid::GetPresetCommands() const {
+		return mPresetCommands;
+	}
+
+	bool AEscapeGrid::SetPresetCommands(const Core::FString& Commands) {
+		if (Commands.find('\0') != Core::FString::npos) {
+			return false;
+		}
+
+		mPresetCommands = Commands;
+
+		return true;
+	}
+
+	bool AEscapeGrid::IsPresetArrowVisible() const {
+		return mShowPresetArrows;
+	}
+
+	bool AEscapeGrid::SetPresetArrowVisible(bool Visible) {
+		mShowPresetArrows = Visible;
+
+		return true;
 	}
 
 	void AEscapeGrid::Tick(float DeltaTime) {

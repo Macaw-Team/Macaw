@@ -9,11 +9,13 @@
 #include "Engine/Component/UCharacterMovementComponent.h"
 #include "Engine/Component/USkeletalMeshComponent.h"
 #include "Engine/Component/USpringArmComponent.h"
+#include "Engine/Audio/UAudioSubsystem.h"
 #include "Engine/Collision/FHitResult.h"
 #include "Engine/GameLogic/AEscapeCommandPickup.h"
 #include "Engine/GameLogic/AEscapeGrid.h"
 #include "Engine/GameLogic/UEscapeCommandSubsystem.h"
 #include "Engine/UGameInstance.h"
+#include "Engine/UWorld.h"
 #include "Engine/Week15/MenuButtonSounds.h"
 
 #include <algorithm>
@@ -67,6 +69,15 @@ namespace Engine {
 
 			Last = Index;
 			Engine::PlayWeek15Sound(World, Engine::Week15Sound::CommandPlace[Index]);
+		}
+
+		// 음높이를 바꿔 소리를 낸다. 오디오가 없으면 아무것도 하지 않음
+		void PlayPitchedSound(const Engine::UWorld* World, const char* Path, float Volume, float Pitch) {
+			const Engine::UGameInstance* GameInstance{World != nullptr ? World->GetGameInstance() : nullptr};
+
+			if (Engine::UAudioSubsystem* Audio{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UAudioSubsystem>() : nullptr}) {
+				Audio->PlaySound2D(Path, Volume, Pitch);
+			}
 		}
 	}
 
@@ -504,6 +515,79 @@ namespace Engine {
 		ApplyGroundFlow(DeltaTime);
 		UpdateCameraZoom(DeltaTime);
 		UpdatePupAnimation(DeltaTime);
+		UpdateMovementSounds(DeltaTime);
+	}
+
+	void AEscapeCharacter::UpdateMovementSounds(float DeltaTime) {
+		// 공중에서 한 틱 만에 위로 이만큼(m/s) 빨라지면 공중 점프로 봄(UpdatePupAnimation 과 같은 기준)
+		constexpr float AirJumpBoost{3.0f};
+		// 이보다 빠르게(m/s) 떨어지다 닿아야 착지 소리를 냄. 계단 정도의 작은 낙차는 조용히 넘김
+		constexpr float MinLandFallSpeed{4.0f};
+		// 발소리 간격(m) = 기본 보폭 + 속도 × 배율. 빨리 달릴수록 보폭이 넓어져 소리가 너무 촘촘해지지 않음
+		constexpr float BaseStride{1.2f};
+		constexpr float StridePerSpeed{0.12f};
+		// 이보다 느리면(m/s) 서 있는 것으로 봄
+		constexpr float MinStepSpeed{0.5f};
+		constexpr float JumpVolume{0.5f};
+		constexpr float AirJumpPitch{1.25f};
+		constexpr float LandVolume{0.6f};
+		constexpr float FootstepVolume{0.3f};
+
+		const Engine::UCharacterMovementComponent* Movement{GetCharacterMovement()};
+		const Engine::UWorld* World{GetWorld()};
+
+		if (Movement == nullptr || World == nullptr) {
+			return;
+		}
+
+		const FVector Velocity{Movement->GetVelocity()};
+		const bool InAir{Movement->IsFalling()};
+
+		if (InAir && !mSoundWasInAir) {
+			// 걸어서 떨어질 때(위로 속도가 없을 때)는 소리를 내지 않음
+			if (Velocity.z > 0.0f) {
+				PlayPitchedSound(World, Engine::Week15Sound::PlayerJump, JumpVolume, 1.0f);
+			}
+		} else if (InAir && Velocity.z - mSoundLastVerticalSpeed > AirJumpBoost) {
+			PlayPitchedSound(World, Engine::Week15Sound::PlayerJump, JumpVolume, AirJumpPitch);
+		} else if (!InAir && mSoundWasInAir && -mSoundLastVerticalSpeed > MinLandFallSpeed) {
+			PlayPitchedSound(World, Engine::Week15Sound::PlayerLand, LandVolume, 1.0f);
+			// 착지 직후 바로 발소리가 겹치지 않게 한 걸음 쉼
+			mFootstepDistanceLeft = BaseStride;
+		}
+
+		mSoundWasInAir = InAir;
+		mSoundLastVerticalSpeed = Velocity.z;
+
+		const float Speed{std::sqrt(Velocity.x * Velocity.x + Velocity.y * Velocity.y)};
+
+		if (InAir || !Movement->IsMovingOnGround() || Speed < MinStepSpeed || !std::isfinite(DeltaTime)) {
+			// 멈췄다가 다시 걸으면 반 걸음 뒤에 첫 발소리
+			mFootstepDistanceLeft = std::min(mFootstepDistanceLeft, BaseStride * 0.5f);
+			return;
+		}
+
+		mFootstepDistanceLeft -= Speed * std::max(0.0f, DeltaTime);
+
+		if (mFootstepDistanceLeft > 0.0f) {
+			return;
+		}
+
+		mFootstepDistanceLeft = BaseStride + Speed * StridePerSpeed;
+
+		// 같은 발소리가 연달아 나지 않게 고르고, 음높이를 조금씩 흔들어 단조롭지 않게 함
+		constexpr std::size_t Count{std::size(Engine::Week15Sound::PlayerFootstep)};
+		static std::minstd_rand Random{std::random_device{}()};
+		static std::size_t Last{Count};
+		std::size_t Index{std::uniform_int_distribution<std::size_t>{0, Count - 1}(Random)};
+
+		if (Count > 1 && Index == Last) {
+			Index = (Index + 1) % Count;
+		}
+
+		Last = Index;
+		const float Pitch{std::uniform_real_distribution<float>{0.9f, 1.1f}(Random)};
+		PlayPitchedSound(World, Engine::Week15Sound::PlayerFootstep[Index], FootstepVolume, Pitch);
 	}
 
 	void AEscapeCharacter::BeginLavaDeath() {
@@ -529,6 +613,29 @@ namespace Engine {
 
 	bool AEscapeCharacter::IsLavaDying() const {
 		return mLavaDying;
+	}
+
+	void AEscapeCharacter::EndLavaDeath() {
+		if (!mLavaDying) {
+			return;
+		}
+
+		mLavaDying = false;
+		mJumpCount = 0;
+		mPupWasInAir = false;
+		mPupLastVerticalSpeed = 0.0f;
+		mPupOneShotTimeLeft = 0.0f;
+
+		if (Engine::UCharacterMovementComponent* Movement{GetCharacterMovement()}) {
+			Movement->StopMovementImmediately();
+			Movement->SetMovementMode(Engine::EMovementMode::Falling);
+		}
+
+		PlayPupClip(EPupClip::Fall);
+
+		if (Engine::USkeletalMeshComponent* Mesh{GetMesh()}) {
+			Mesh->SetPlayRate(1.0f);
+		}
 	}
 
 	void AEscapeCharacter::ApplyPupAssets() {

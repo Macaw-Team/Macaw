@@ -5,6 +5,7 @@
 #include "Core/Input.h"
 #include "Core/Log/Log.h"
 #include "Core/Math/FQuat.h"
+#include "Core/Math/FRotator.h"
 #include "Core/Math/FTransform.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "CoreUObject/Reflection/NewObject.h"
@@ -15,14 +16,17 @@
 #include "Engine/APlayerCameraManager.h"
 #include "Engine/APlayerController.h"
 #include "Engine/Component/UCameraComponent.h"
+#include "Engine/Component/UCharacterMovementComponent.h"
 #include "Engine/Component/UCapsuleComponent.h"
 #include "Engine/Component/UParticleSystemComponent.h"
 #include "Engine/Component/USkeletalMeshComponent.h"
+#include "Engine/Component/USpringArmComponent.h"
 #include "Engine/Crowd/FCrowdSettings.h"
 #include "Engine/Crowd/UCrowdSubsystem.h"
 #include "Engine/EPlayerInputMode.h"
 #include "Engine/FWorldContext.h"
 #include "Engine/GameLogic/AEscapeCharacter.h"
+#include "Engine/GameLogic/AEscapeController.h"
 #include "Engine/Particles/FParticleEmitterInstance.h"
 #include "Engine/Subsystem/UScreenTransitionSubsystem.h"
 #include "Engine/UGameInstance.h"
@@ -32,6 +36,7 @@
 #include "Engine/Week15/ALava.h"
 #include "Engine/Week15/AMainMenuGameMode.h"
 #include "Engine/Week15/AStageTimer.h"
+#include "Engine/Week15/MenuButtonSounds.h"
 #include "Engine/Week15/UFastForwardSubsystem.h"
 #include "Engine/Week15/UStageClearSubsystem.h"
 #include "Engine/Week15/UStageFailedWidget.h"
@@ -39,6 +44,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <utility>
 
 namespace Engine {
@@ -65,6 +71,17 @@ namespace Engine {
 		constexpr float MaxStepSeconds{1.0f / 30.0f};
 		// 실패 화면을 다른 HUD 위젯보다 위(클리어 배너와 같은 층)에 둔다
 		constexpr Int32 FailedScreenZOrder{950};
+		// 부활 칸의 바닥이 용암 표면보다 이만큼(m) 높아야 한다. 용암이 올라오는 동안 떨어지자마자 잠기지 않게 한다
+		constexpr float ReviveLavaMargin{1.5f};
+		// 새 강아지가 이 시간(초) 안에 착지하지 못하면 그냥 조작을 돌려준다
+		constexpr float DropTimeoutSeconds{5.0f};
+
+		// 새 강아지가 부활 칸 위 이 높이(m)에서 떨어진다
+		constexpr float ReviveDropHeight{20.0f};
+		// 목숨을 쓴 죽음에서 몸이 타는 시간(초). 실패 때는 BurnSeconds
+		constexpr float ReviveBurnSeconds{0.8f};
+		// 카메라가 부활 자리로 옮겨 가는 시간(초)
+		constexpr float ReviveCameraSeconds{0.6f};
 
 		// 군중이 용암에 빠질 때 쓰는 파티클 에셋. 에미터 0 연기, 1 불꽃, 2 불씨, 3 떠오르는 불똥
 		constexpr const char* DefaultBurnTemplate{"Particles/LavaBurn/P_LavaBurn.masset"};
@@ -204,9 +221,19 @@ namespace Engine {
 			}
 		}
 
-		if (mPhase == EPhase::Idle && !mFailHandled && (IsFailConditionMet() || IsPlayerInLava())) {
-			mFailHandled = true;
-			StartStageFail();
+		if (mPhase == EPhase::Idle && !mFailHandled) {
+			if (IsFailConditionMet()) {
+				mFailHandled = true;
+				StartStageFail();
+			} else if (IsPlayerInLava()) {
+				// 목숨이 남아 있으면 되살아나고, 없으면 실패한다
+				if (!BeginLifeLoss(true)) {
+					// 마지막 목숨을 잃었다
+					mLives = std::max(mLives - 1, 0);
+					mFailHandled = true;
+					StartStageFail();
+				}
+			}
 		}
 
 		switch (mPhase) {
@@ -218,10 +245,22 @@ namespace Engine {
 				mElapsed += Step;
 				UpdateBurn(Step);
 
-				if (mElapsed >= BurnSeconds + FailScreenDelaySeconds) {
-					ShowFailedScreen();
-					mPhase = EPhase::AwaitingRetry;
+				if (mElapsed >= mBurnDuration + FailScreenDelaySeconds) {
+					if (mReviveAfterBurn) {
+						BeginRevive();
+					} else {
+						ShowFailedScreen();
+						mPhase = EPhase::AwaitingRetry;
+					}
 				}
+				break;
+
+			case EPhase::Reviving:
+				UpdateRevive(Step);
+				break;
+
+			case EPhase::Dropping:
+				UpdateDrop(Step);
 				break;
 
 			case EPhase::AwaitingRetry: {
@@ -245,6 +284,242 @@ namespace Engine {
 
 	bool UStageFailSubsystem::IsAwaitingRetry() const {
 		return mPhase == EPhase::AwaitingRetry;
+	}
+
+	Int32 UStageFailSubsystem::GetLives() const {
+		return mLives;
+	}
+
+	bool UStageFailSubsystem::HandleOffMapFall() {
+		// 이미 죽는 중이거나 실패한 뒤라면 몸을 그대로 두고 컨트롤러가 순간이동하지 않게 한다
+		if (mPhase != EPhase::Idle) {
+			return true;
+		}
+
+		if (!CanBeginDeath()) {
+			return false;
+		}
+
+		if (BeginLifeLoss(false)) {
+			return true;
+		}
+
+		// 마지막 목숨을 잃었다. 실패. 허공에서는 태울 것이 없으니 불 없이 사라진 뒤 실패 화면을 띄운다
+		mLives = std::max(mLives - 1, 0);
+		mFailHandled = true;
+		mBurnEffects = false;
+
+		return StartStageFail();
+	}
+
+	bool UStageFailSubsystem::CanBeginDeath() const {
+		const Engine::UWorld* World{GetWorld()};
+
+		if (World == nullptr || World->GetPlayState() != Engine::EWorldPlayState::Playing) {
+			return false;
+		}
+
+		// 메인 메뉴는 스테이지가 아니다
+		if (CoreUObject::Cast<Engine::AMainMenuGameMode>(World->GetAuthGameMode()) != nullptr) {
+			return false;
+		}
+
+		const Engine::UStageClearSubsystem* StageClear{World->GetSubsystem<Engine::UStageClearSubsystem>()};
+
+		return StageClear == nullptr || !StageClear->IsStageClearActive();
+	}
+
+	bool UStageFailSubsystem::BeginLifeLoss(bool Burn) {
+		Engine::UWorld* World{GetWorld()};
+
+		if (mPhase != EPhase::Idle || mLives <= 1 || !CanBeginDeath()) {
+			return false;
+		}
+
+		Engine::APlayerController* Controller{World->GetFirstPlayerController()};
+
+		if (Controller == nullptr || CoreUObject::Cast<Engine::AEscapeCharacter>(Controller->GetPawn()) == nullptr) {
+			return false;
+		}
+
+		// 되살아날 안전한 칸이 없으면 목숨이 남아 있어도 이번 죽음이 마지막이다
+		FTransform Spot{};
+
+		if (auto* EscapeController{CoreUObject::Cast<Engine::AEscapeController>(Controller)}; EscapeController != nullptr && !FindReviveSpot(*EscapeController, Spot)) {
+			MACAW_LOG(LogStageFail, Log, "[StageFail] No safe cell to revive on; failing the stage");
+			mLives = 0;
+			return false;
+		}
+
+		--mLives;
+		mElapsed = 0.0f;
+		mBurnDuration = std::max(ReviveBurnSeconds, SinkDelaySeconds + 0.1f);
+		mPhase = EPhase::Burning;
+		mReviveAfterBurn = true;
+		mBurnEffects = Burn;
+
+		// 죽는 동안 조작을 막고, 되살아날 때 원래 입력 모드로 돌린다
+		mSavedInputMode = Controller->GetInputMode();
+		Controller->SetInputMode(Engine::EPlayerInputMode::UIOnly);
+
+		if (!BeginPlayerBurn() || !Burn) {
+			// 태울 것이 없거나 허공에서 떨어진 경우: 연출 없이 곧바로 사라진 뒤로 건너뛴다
+			mElapsed = mBurnDuration;
+		}
+
+		MACAW_LOG(LogStageFail, Log, "[StageFail] The player died; {} lives left", mLives);
+
+		return true;
+	}
+
+	bool UStageFailSubsystem::FindReviveSpot(Engine::AEscapeController& Controller, FTransform& OutTransform) const {
+		float MinFloorZ{std::numeric_limits<float>::lowest()};
+
+		if (const Engine::UWorld* World{GetWorld()}) {
+			if (const Engine::ALava* Lava{FindLava(World)}) {
+				MinFloorZ = Lava->GetSurfaceZ() + ReviveLavaMargin;
+			}
+		}
+
+		return Controller.TryResolveReviveTransform(MinFloorZ, OutTransform);
+	}
+
+	void UStageFailSubsystem::BeginRevive() {
+		Engine::UWorld* World{GetWorld()};
+		Engine::AEscapeCharacter* Player{mPlayer.Get()};
+		auto* Controller{World != nullptr ? CoreUObject::Cast<Engine::AEscapeController>(World->GetFirstPlayerController()) : nullptr};
+
+		if (Player == nullptr || Player->IsPendingDestroy() || Controller == nullptr) {
+			// 되살릴 수 없으면 목숨이 없을 때와 같이 실패 화면으로 간다
+			mReviveAfterBurn = false;
+			ShowFailedScreen();
+			mPhase = EPhase::AwaitingRetry;
+			return;
+		}
+
+		// 용암에 잠긴 칸에서는 되살리지 않는다. 그 사이 칸이 모두 잠겼으면 실패한다
+		if (!FindReviveSpot(*Controller, mReviveTransform)) {
+			MACAW_LOG(LogStageFail, Log, "[StageFail] No safe cell to revive on; failing the stage");
+			mLives = 0;
+			mReviveAfterBurn = false;
+			ShowFailedScreen();
+			mPhase = EPhase::AwaitingRetry;
+			return;
+		}
+
+		mReviveElapsed = 0.0f;
+		mPhase = EPhase::Reviving;
+
+		// 카메라가 지금 자리에서 부활 자리 쪽으로 같은 간격을 유지한 채 옮겨 간다
+		if (const Engine::ACameraActor* Camera{mDeathCamera.Get()}; Camera != nullptr && !Camera->IsPendingDestroy()) {
+			mCameraStart = Camera->GetActorTransform().mLocation;
+			// 플레이어 카메라가 착지한 자리에서 놓일 자리: 팔 시작점(발 위치 + 목표 오프셋)에서 보는 방향 뒤로 팔 길이만큼
+			// 떼어 낼 때의 간격을 그대로 쓰면 카메라 지연 때문에 어긋나므로, 스프링 암의 값으로 직접 계산한다
+			FVector Offset{mCameraOffset};
+
+			if (const Engine::USpringArmComponent* Boom{Player->GetCameraBoom()}) {
+				const FVector Back{Camera->GetActorTransform().mRotation.RotateVector(FVector{-1.0f, 0.0f, 0.0f})};
+				const FVector& Pivot{Boom->GetTargetOffset()};
+				const float Length{Boom->GetTargetArmLength()};
+				Offset = FVector{Pivot.x + Back.x * Length, Pivot.y + Back.y * Length, Pivot.z + Back.z * Length};
+			}
+
+			mCameraFocus = FVector{mReviveTransform.mLocation.x + Offset.x, mReviveTransform.mLocation.y + Offset.y,
+				mReviveTransform.mLocation.z + Offset.z};
+		}
+	}
+
+	void UStageFailSubsystem::UpdateRevive(float Step) {
+		mReviveElapsed += Step;
+
+		const float Duration{std::max(ReviveCameraSeconds, 0.01f)};
+		const float Alpha{SmoothStep(std::clamp(mReviveElapsed / Duration, 0.0f, 1.0f))};
+
+		if (Engine::ACameraActor* Camera{mDeathCamera.Get()}; Camera != nullptr && !Camera->IsPendingDestroy()) {
+			FTransform Transform{Camera->GetActorTransform()};
+			Transform.mLocation = LerpVector(mCameraStart, mCameraFocus, Alpha);
+			Camera->SetActorTransform(Transform);
+		}
+
+		if (mReviveElapsed >= Duration) {
+			FinishRevive();
+		}
+	}
+
+	void UStageFailSubsystem::FinishRevive() {
+		Engine::UWorld* World{GetWorld()};
+		Engine::AEscapeCharacter* Player{mPlayer.Get()};
+
+		if (Player == nullptr || Player->IsPendingDestroy()) {
+			FinishDrop();
+			return;
+		}
+
+		// 태우며 바꾼 색을 되돌리고 새 강아지를 부활 칸 위 허공에 놓는다. 카메라는 부활 자리에 둔 채 착지를 기다린다
+		RestoreMaterials();
+
+		FTransform Transform{mReviveTransform};
+		Transform.mLocation.z += ReviveDropHeight;
+		Transform.mScale = Player->GetActorTransform().mScale;
+		Player->SetActorTransform(Transform);
+
+		if (Engine::USkeletalMeshComponent* Mesh{Player->GetMesh()}) {
+			Mesh->SetHiddenInGame(false);
+		}
+
+		Player->EndLavaDeath();
+		Engine::PlayWeek15Sound(World, Engine::Week15Sound::PlayerRespawn, 0.7f);
+
+		mDropElapsed = 0.0f;
+		mPhase = EPhase::Dropping;
+	}
+
+	void UStageFailSubsystem::UpdateDrop(float Step) {
+		mDropElapsed += Step;
+
+		const Engine::AEscapeCharacter* Player{mPlayer.Get()};
+		const Engine::UCharacterMovementComponent* Movement{Player != nullptr ? Player->GetCharacterMovement() : nullptr};
+
+		// 막 놓은 첫 프레임에는 아직 바닥 판정이 없으니 잠깐 기다리고, 끼어 멈추는 경우를 위해 시간 제한을 둔다
+		const bool Landed{Movement == nullptr || (mDropElapsed > 0.3f && Movement->IsMovingOnGround())};
+
+		if (Landed || mDropElapsed > DropTimeoutSeconds) {
+			FinishDrop();
+		}
+	}
+
+	void UStageFailSubsystem::FinishDrop() {
+		Engine::UWorld* World{GetWorld()};
+		Engine::AEscapeCharacter* Player{mPlayer.Get()};
+		Engine::APlayerController* Controller{World != nullptr ? World->GetFirstPlayerController() : nullptr};
+		Engine::ACameraActor* Camera{mDeathCamera.Get()};
+
+		if (Player != nullptr && !Player->IsPendingDestroy()) {
+			// 플레이어 카메라가 지금 화면 방향 그대로 이어받게 맞춘 뒤 시점을 돌려준다
+			if (Engine::USpringArmComponent* Boom{Player->GetCameraBoom()}; Boom != nullptr && Camera != nullptr && !Camera->IsPendingDestroy()) {
+				const FRotator View{Camera->GetActorTransform().mRotation};
+				Boom->SetControlRotation(FRotator{View.pitch, View.yaw, 0.0f});
+				Boom->UpdateDesiredArmLocation(0.0f);
+			}
+
+			if (Engine::APlayerCameraManager* CameraManager{World != nullptr ? World->GetPlayerCameraManager() : nullptr}) {
+				CameraManager->SetViewTarget(Player);
+			}
+		}
+
+		if (Camera != nullptr) {
+			Camera->Destroy();
+		}
+
+		if (Controller != nullptr) {
+			Controller->SetInputMode(mSavedInputMode);
+		}
+
+		mPhase = EPhase::Idle;
+		mReviveAfterBurn = false;
+		mBurnEffects = true;
+		mPlayer = {};
+		mDeathCamera = {};
 	}
 
 	bool UStageFailSubsystem::IsFailConditionMet() const {
@@ -314,6 +589,7 @@ namespace Engine {
 		}
 
 		mElapsed = 0.0f;
+		mBurnDuration = BurnSeconds;
 		mPhase = EPhase::Burning;
 
 		// 캐릭터 조작을 막는다. 다시 하기는 새 컨트롤러로 시작하므로 되돌리지 않는다
@@ -322,8 +598,8 @@ namespace Engine {
 		}
 
 		// 용암이 없는 맵이나 태울 플레이어가 없으면 태우지 않고 곧바로 실패 화면으로 간다
-		if (FindLava(World) == nullptr || !BeginPlayerBurn()) {
-			mElapsed = BurnSeconds;
+		if (FindLava(World) == nullptr || !BeginPlayerBurn() || !mBurnEffects) {
+			mElapsed = mBurnDuration;
 		}
 
 		MACAW_LOG(LogStageFail, Log, "[StageFail] Stage failed: the player fell into the lava or it reached the top before the goal");
@@ -396,7 +672,7 @@ namespace Engine {
 		mSparkTimer = SparkInterval;
 		mRisingTimer = RisingInterval;
 
-		if (Engine::UParticleSystemComponent* Effect{EnsureEffect()}) {
+		if (Engine::UParticleSystemComponent* Effect{mBurnEffects ? EnsureEffect() : nullptr}) {
 			EmitOnBody(*Effect, SmokeEmitter, SmokeBurst, 0.0f);
 			EmitOnBody(*Effect, FlameEmitter, FlameBurst, 0.0f);
 			EmitOnBody(*Effect, SparkEmitter, SparkBurst, 0.0f);
@@ -423,6 +699,8 @@ namespace Engine {
 		}
 
 		// 지금 플레이어 카메라와 같은 자리·방향·시야각에서 시작해 화면이 튀지 않는다
+		// 플레이어 카메라와 같은 방식(시야각 직접 지정)으로 맞춘다
+		CameraComponent->SetUseFieldOfView(true);
 		CameraComponent->SetFieldOfView(CameraManager->GetFieldOfView());
 
 		FTransform Transform{};
@@ -438,13 +716,15 @@ namespace Engine {
 		mDeathCamera = CoreUObject::MakeObjectRef(Camera);
 		mCameraStart = Transform.mLocation;
 		mCameraFocus = mBurnStartLocation;
+		mCameraOffset = FVector{Transform.mLocation.x - mBurnStartLocation.x, Transform.mLocation.y - mBurnStartLocation.y,
+			Transform.mLocation.z - mBurnStartLocation.z};
 	}
 
 	void UStageFailSubsystem::UpdateBurn(float Step) {
-		const float Alpha{std::clamp(mElapsed / BurnSeconds, 0.0f, 1.0f)};
+		const float Alpha{std::clamp(mElapsed / mBurnDuration, 0.0f, 1.0f)};
 
 		// 버둥거리다가 점점 빠르게 가라앉는다
-		const float SinkAlpha{std::clamp((mElapsed - SinkDelaySeconds) / (BurnSeconds - SinkDelaySeconds), 0.0f, 1.0f)};
+		const float SinkAlpha{std::clamp((mElapsed - SinkDelaySeconds) / (mBurnDuration - SinkDelaySeconds), 0.0f, 1.0f)};
 		const float SinkDepth{(mBodyHalfHeight * 2.0f + ExtraSinkDepth) * SinkAlpha * SinkAlpha};
 
 		if (Engine::AEscapeCharacter* Player{mPlayer.Get()}; Player != nullptr && !Player->IsPendingDestroy()) {
@@ -464,13 +744,13 @@ namespace Engine {
 
 		// 고정 카메라는 타는 자리로 천천히 다가간다(방향은 그대로)
 		if (Engine::ACameraActor* Camera{mDeathCamera.Get()}; Camera != nullptr && !Camera->IsPendingDestroy()) {
-			const float Push{CameraPushRatio * SmoothStep(std::clamp(mElapsed / (BurnSeconds + FailScreenDelaySeconds), 0.0f, 1.0f))};
+			const float Push{CameraPushRatio * SmoothStep(std::clamp(mElapsed / (mBurnDuration + FailScreenDelaySeconds), 0.0f, 1.0f))};
 			FTransform Transform{Camera->GetActorTransform()};
 			Transform.mLocation = LerpVector(mCameraStart, mCameraFocus, Push);
 			Camera->SetActorTransform(Transform);
 		}
 
-		if (mPlayer.Get() == nullptr) {
+		if (mPlayer.Get() == nullptr || !mBurnEffects) {
 			return;
 		}
 
@@ -486,7 +766,7 @@ namespace Engine {
 		mRisingTimer -= Step;
 
 		// 몸이 다 타면 불꽃·불씨는 멈추고 연기만 조금 더 오른다
-		const bool StillBurning{mElapsed < BurnSeconds};
+		const bool StillBurning{mElapsed < mBurnDuration};
 
 		if (mSmokeTimer <= 0.0f) {
 			mSmokeTimer += SmokeInterval;
