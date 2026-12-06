@@ -69,8 +69,8 @@ namespace Engine {
 		};
 
 		constexpr FHelpEntry HelpEntries[]{
-			{Engine::EEscapeCommand::Jump, "JUMP", "한 칸 점프합니다.", "UI/Demos/demo_jump.gif"},
-			{Engine::EEscapeCommand::HighJump, "HIGH JUMP", "두 칸 점프합니다.", "UI/Demos/demo_jump.gif"},
+			{Engine::EEscapeCommand::Jump, "JUMP", "한 칸 점프합니다.", "UI/Demos/HumanityHighJumpItem.gif"},
+			{Engine::EEscapeCommand::HighJump, "HIGH JUMP", "두 칸 점프합니다.", "UI/Demos/HumanityJumpItem.gif"},
 		};
 
 		const FHelpEntry* FindHelpEntry(Engine::EEscapeCommand Command) {
