@@ -239,6 +239,11 @@ namespace Platform {
 
     void FWindowsApplication::ReleaseMouseCapture() {
         if (mMouseCapture != nullptr) {
+            // 캡처 해제 때 커서가 복원 위치로 순간이동하므로, 그 점프가 시점 회전 이동량으로 들어가지 않게 비움
+            if (mMouseCapture->IsHolding()) {
+                mInput.ResetMouseMotion();
+            }
+
             mMouseCapture->Release();
         }
     }

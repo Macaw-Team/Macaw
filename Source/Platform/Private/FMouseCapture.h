@@ -59,6 +59,11 @@ namespace Platform {
         bool IsCaptured() const;
 
         /**
+         * @brief Win32 캡처 상태와 무관하게 아직 해제되지 않은 캡처 상태를 보관 중인지 검사합니다.
+         */
+        bool IsHolding() const;
+
+        /**
          * @brief 캡처 중인 WM_INPUT 상대 마우스 이동을 프레임 입력에 누적합니다.
          * @param[in] Handle WM_INPUT 메시지의 원시 입력 핸들입니다.
          * @param[in] Input 이번 프레임의 키·마우스 입력 상태입니다.
