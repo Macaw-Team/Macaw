@@ -78,6 +78,15 @@ namespace Engine {
 		void HandleZoomInput(const Core::FInput& Input);
 		// 카메라 거리를 목표 거리로 부드럽게 옮김
 		void UpdateCameraZoom(float DeltaTime);
+		// 맵에 저장된 캐릭터 에셋 대신 강아지 메시를 쓰고, 애니메이션 그래프 없이 시퀀스 하나씩 재생하도록 바꿈
+		void ApplyPupAssets();
+		// 이동 상태(서기·달리기·점프·2단 점프·낙하·착지·화살표 배치)에 맞는 강아지 시퀀스를 고름
+		void UpdatePupAnimation(float DeltaTime);
+
+		// SK_Pup.fbx 에 든 강아지 클립. 값은 경로 표의 순서
+		enum class EPupClip : Uint8 { Idle, Run, Jump, DoubleJump, Fall, Land, Point };
+		// 클립을 처음부터 재생. 한 번만 재생하는 클립은 길이(초)만큼 다른 반복 클립으로 넘어가지 않음
+		void PlayPupClip(EPupClip Clip);
 
 	private:
 		// 화살표를 놓을 칸을 찾을 때 발에서 칸 중심까지 허용하는 최대 수평 거리(m)
@@ -111,6 +120,14 @@ namespace Engine {
 
 		// 휠로 정한 목표 카메라 거리(m). BeginPlay 에서 처음 거리로 맞춤
 		float mZoomTargetDistance{14.0f};
+
+		// 강아지 애니메이션 상태(런타임 전용). 클립이 바뀔 때만 시퀀스를 갈아 끼움
+		EPupClip mPupClip{EPupClip::Idle};
+		// 남은 한 번 재생 클립(Jump·DoubleJump·Land) 시간(초). 0 이하면 반복 클립을 고름
+		float mPupOneShotTimeLeft{0.0f};
+		// 지난 틱의 공중 여부와 수직 속도. 이륙·착지·2단 점프 순간을 알아내는 데 씀
+		bool mPupWasInAir{false};
+		float mPupLastVerticalSpeed{0.0f};
 
 		CoreUObject::TObjectRef<Engine::AEscapeGrid> mGrid{};
 		Engine::EEscapeCommand mSelectedCommand{Engine::EEscapeCommand::Turn};
