@@ -23,7 +23,7 @@ namespace Engine {
     struct FCrowdStats {
         Uint32 mArrived{};  ///< 출구에 도착한 누적 인원
         Uint32 mFell{};     ///< 떨어진 누적 인원
-        Core::TArray<FVector> mFallStarts{}; ///< 이번 Tick에 떨어지기 시작한 사람의 위치. 매 Tick 처음에 비웁니다 (HUD의 추락 방향 표시용)
+        Core::TArray<FVector> mFallDeaths{}; ///< 이번 Tick에 떨어져 죽은(바닥에 닿지 못하고 지워진) 사람이 떨어지기 시작한 위치. 매 Tick 처음에 비웁니다 (HUD의 추락 방향 표시용)
 
         /** @brief 표식이 붙은 사람 하나가 사라진 결과입니다. */
         struct FTagOutcome {

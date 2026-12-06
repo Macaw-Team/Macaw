@@ -128,7 +128,7 @@ namespace Engine {
         mSimulation->SetObstacles(CollectObstacles(*World));
         mSimulation->Tick(*World, DeltaTime);
 
-        if (!mSimulation->GetStats().mFallStarts.empty()) {
+        if (!mSimulation->GetStats().mFallDeaths.empty()) {
             ++mFallEventSerial;
         }
 
@@ -210,7 +210,7 @@ namespace Engine {
     }
 
     const Core::TArray<FVector>& UCrowdSubsystem::GetRecentFallLocations() const {
-        return mSimulation->GetStats().mFallStarts;
+        return mSimulation->GetStats().mFallDeaths;
     }
 
     Uint32 UCrowdSubsystem::GetFallEventSerial() const {

@@ -88,12 +88,12 @@ namespace Engine {
         Uint32 GetFellCount() const;
 
         /**
-         * @brief 마지막 군중 Tick에 떨어지기 시작한 사람들의 위치입니다(발 위치, 월드 좌표).
+         * @brief 마지막 군중 Tick에 떨어져 죽은 사람들이 떨어지기 시작한 위치입니다(발 위치, 월드 좌표). 아래층에 착지한 사람은 들어가지 않습니다.
          * @details 다음 Tick에 비워지므로, 같은 목록을 두 번 읽지 않으려면 GetFallEventSerial()이 바뀌었을 때만 읽습니다.
          */
         const Core::TArray<FVector>& GetRecentFallLocations() const;
 
-        /** @brief 떨어지기 시작한 사람이 있었던 군중 Tick마다 1씩 늘어나는 번호입니다. 처음은 0입니다. */
+        /** @brief 떨어져 죽은 사람이 있었던 군중 Tick마다 1씩 늘어나는 번호입니다. 처음은 0입니다. */
         Uint32 GetFallEventSerial() const;
 
         /**

@@ -144,8 +144,8 @@ namespace Engine {
     }
 
     void FCrowdSimulation::Tick(Engine::UWorld& World, float DeltaTime) {
-        // 떨어지기·타기 시작한 위치는 이번 Tick 것만 남깁니다.
-        mStats.mFallStarts.clear();
+        // 떨어져 죽은 사람·타기 시작한 위치는 이번 Tick 것만 남깁니다.
+        mStats.mFallDeaths.clear();
         mStats.mBurnStarts.clear();
         mStats.mArrivals.clear();
 
