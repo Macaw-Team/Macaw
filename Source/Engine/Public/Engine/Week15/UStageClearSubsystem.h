@@ -110,6 +110,14 @@ namespace Engine {
 		bool UpdateCrowdCamera();
 		// 휠 입력으로 클리어 카메라 거리 비율을 바꾼다. 모든 맵(구·로고, 카메라 영역, 맵 전체 공전)에 같이 쓴다
 		void UpdateCrowdZoom(float DeltaTime);
+		// 우클릭 드래그로 궤도 카메라를 수동으로 돌린다(방위·높이각). 조작 중에는 자동 공전을 멈추고, 입력이 끊기면 일정 시간 뒤 재개한다
+		void UpdateManualOrbit(float DeltaTime);
+		// 자유카메라로 넘어가는 이동 키(WASD/QE)를 이번 프레임에 새로 눌렀는지 여부
+		bool WasFreeMoveKeyDown() const;
+		// 지금 카메라 자리·방향에서 자유카메라를 시작한다
+		void EnterFreeCamera();
+		// 자유카메라: 우클릭 드래그로 시선, WASD 이동, Q/E 하강·상승, Shift 가속, 휠 앞뒤 이동, R로 공전 복귀
+		void UpdateFreeCamera(float DeltaTime);
 		// 이번 프레임에 계속 진행 입력이 들어왔는지 여부
 		bool WasContinuePressed() const;
 		// "STAGE COMPLETED" 배너를 HUD에 띄운다. HUD가 없으면 배너 없이 연출만 진행한다
@@ -156,6 +164,16 @@ namespace Engine {
 		// 클리어 카메라 거리 비율(원래 거리 = 1)과 휠로 정한 목표 비율. 모든 맵에서 쓴다
 		float mCrowdZoom{1.0f};
 		float mCrowdZoomTarget{1.0f};
+		// 수동 조작으로 자동 공전 위에 더한 방위(도)·높이각(도). 자동 공전이 재개돼도 그대로 둔다
+		float mManualYawDegrees{};
+		float mManualElevationDegrees{};
+		// 마지막 수동 조작 뒤 지난 시간(초). 시작할 때는 바로 공전하도록 충분히 크게 둔다
+		float mManualIdleSeconds{1.0e9f};
+		// 자유카메라 상태: 켜져 있으면 공전 대신 mFree*로 카메라를 둔다
+		bool mFreeCamera{};
+		FVector mFreeLocation{};
+		float mFreeYawDegrees{};
+		float mFreePitchDegrees{};
 	};
 
 }
