@@ -92,13 +92,14 @@ namespace Engine {
 		float GetAnimationSeconds() const;
 
 		void HandleResumeClicked();
+		void HandleRestartClicked();
 		void HandleLevelsClicked();
 		void HandleHowToClicked();
 		void HandleOptionsClicked();
 		void HandleMainMenuClicked();
 
 	private:
-		static constexpr Int32 ButtonCount{5};
+		static constexpr Int32 ButtonCount{6};
 
 		// 아래 포인터는 모두 mRootCanvas 트리가 소유하는 자식이며 위젯과 수명을 함께한다
 		Engine::UCanvasPanel* mRootCanvas{};
