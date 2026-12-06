@@ -31,6 +31,10 @@ FPixelInput VertexMain(FMeshVertexInput Input) {
         const float Height = {saturate((Output.mWorldPosition.z - Input.mWorld3.z) / 1.7f)};
         const float Burn = {saturate(Input.mBat.w * 1.25f - Height * 0.25f)};
         Output.mColor.rgb *= BurnTint(Burn);
+    } else if (Input.mBat.w < 0.0f) {
+        // 음수는 흰빛 세기입니다(하늘로 솟는 군중, 천국 로고로 날아가는 군중). 원래 색을 밝은 흰 금빛 쪽으로 섞습니다.
+        const float3 Glow = {3.2f, 3.0f, 2.5f};
+        Output.mColor.rgb = lerp(Output.mColor.rgb, Glow, saturate(-Input.mBat.w));
     }
 
     return Output;

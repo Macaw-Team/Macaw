@@ -125,6 +125,7 @@ namespace Engine {
         mBoxes.Clear(World);
         mBat.Clear(World);
         mBurnEffects.Clear(World);
+        mTrails.Clear(World);
         Reset();
     }
 
@@ -132,7 +133,14 @@ namespace Engine {
         mBoxes.Forget();
         mBat.Forget();
         mBurnEffects.Forget();
+        mTrails.Forget();
         mOrbit.Clear();
+        mAscend.Clear();
+        mShowcase = false;
+        mShowcasePending = 0;
+        mShowcaseRate = 0.0f;
+        mShowcaseCarry = 0.0f;
+        mSubstepLimit = 1;
         mAgents.Clear();
         mGround.reset();
         mSpawnRequests.clear();
@@ -149,62 +157,80 @@ namespace Engine {
         mStats.mBurnStarts.clear();
         mStats.mArrivals.clear();
 
+        // 천국 같은 연출 맵: 격자 없이 구·로고만 돌립니다.
+        if (mShowcase && (mGround == nullptr || !mGround->IsReady())) {
+            TickShowcase(World, DeltaTime);
+            return;
+        }
+
         // 격자 액터가 아직 칸을 만들지 않았거나 사라졌으면 기다립니다.
         if (!IsRunning() || !mGround->IsReady()) {
             return;
         }
 
-        // 프레임이 크게 튀면(중단점, 로딩) 사람이 벽을 뚫지 않게 시간을 자릅니다.
-        const float StepTime{std::min(DeltaTime, 1.0f / 20.0f)};
+        // 프레임이 크게 튀면(중단점, 로딩) 사람이 벽을 뚫지 않게 한 번에 최대 0.05초만 돌립니다.
+        // 나눠 돌리기(mSubstepLimit > 1)를 켜면 프레임 시간을 0.05초 이하 조각 여러 개로 나눠 모두 돌립니다(천국 전환의 배속 끝내기).
+        constexpr float MaxStep{1.0f / 20.0f};
+        const Uint32 Substeps{mSubstepLimit > 1 ? std::clamp(static_cast<Uint32>(std::ceil(std::max(DeltaTime, 0.0f) / MaxStep)), 1u, mSubstepLimit) : 1u};
+        const float StepTime{Substeps > 1 ? std::max(DeltaTime, 0.0f) / static_cast<float>(Substeps) : std::min(DeltaTime, MaxStep)};
 
         using FClock = std::chrono::steady_clock;
         const auto FrameStart{FClock::now()};
 
-        // 1단계 Spawn은 요청(스포너)마다 따로 돌립니다. 요청마다 생성 칸, 남은 인원, 처음 진행 방향이 다르기 때문입니다.
-        // 초당 생성 인원(mSpawnPerSecond)은 요청마다 적용됩니다.
-        {
-            const auto StepStart{FClock::now()};
+        for (Uint32 Substep{}; Substep < Substeps; ++Substep) {
+            // 1단계 Spawn은 요청(스포너)마다 따로 돌립니다. 요청마다 생성 칸, 남은 인원, 처음 진행 방향이 다르기 때문입니다.
+            // 초당 생성 인원(mSpawnPerSecond)은 요청마다 적용됩니다.
+            {
+                const auto StepStart{FClock::now()};
 
-            for (FSpawnRequest& Request : mSpawnRequests) {
-                if (Request.mPending == 0 || Request.mCells.empty()) {
-                    continue;
+                for (FSpawnRequest& Request : mSpawnRequests) {
+                    if (Request.mPending == 0 || Request.mCells.empty()) {
+                        continue;
+                    }
+
+                    Engine::FCrowdContext SpawnContext{mAgents, *mGround, mSettings, mNeighbors, mStats, mRandom, Request.mCells, Request.mPending, Request.mHeading, StepTime, mChangedCells, &Request.mSpawnCarry};
+                    SpawnContext.mSpawnTag = Request.mTag;
+                    mProcessors[0]->Execute(SpawnContext);
                 }
 
-                Engine::FCrowdContext SpawnContext{mAgents, *mGround, mSettings, mNeighbors, mStats, mRandom, Request.mCells, Request.mPending, Request.mHeading, StepTime, mChangedCells, &Request.mSpawnCarry};
-                SpawnContext.mSpawnTag = Request.mTag;
-                mProcessors[0]->Execute(SpawnContext);
+                // 다 만든 요청은 지웁니다. 아직 칸을 못 고른(격자 준비 전) 요청은 남깁니다.
+                mSpawnRequests.erase(std::remove_if(mSpawnRequests.begin(), mSpawnRequests.end(), [](const FSpawnRequest& Request) {
+                    return Request.mResolved && Request.mPending == 0;
+                }), mSpawnRequests.end());
+
+                const double Milliseconds{std::chrono::duration<double, std::milli>(FClock::now() - StepStart).count()};
+                mProcessorMilliseconds[0] = mProcessorMilliseconds[0] * 0.9 + Milliseconds * 0.1;
             }
 
-            // 다 만든 요청은 지웁니다. 아직 칸을 못 고른(격자 준비 전) 요청은 남깁니다.
-            mSpawnRequests.erase(std::remove_if(mSpawnRequests.begin(), mSpawnRequests.end(), [](const FSpawnRequest& Request) {
-                return Request.mResolved && Request.mPending == 0;
-            }), mSpawnRequests.end());
+            // 나머지 단계는 생성 정보가 필요 없으므로 빈 값을 넘깁니다.
+            const Core::TArray<Engine::FCrowdCell> NoSpawnCells{};
+            Uint32 NoPendingSpawn{};
+            Engine::FCrowdContext Context{mAgents, *mGround, mSettings, mNeighbors, mStats, mRandom, NoSpawnCells, NoPendingSpawn, Engine::ECrowdHeading::North, StepTime, mChangedCells, nullptr, &mObstacles};
+            Context.mKillHeight = mKillHeight;
 
-            const double Milliseconds{std::chrono::duration<double, std::milli>(FClock::now() - StepStart).count()};
-            mProcessorMilliseconds[0] = mProcessorMilliseconds[0] * 0.9 + Milliseconds * 0.1;
+            for (std::size_t Index{1}; Index < mProcessors.size(); ++Index) {
+                const auto StepStart{FClock::now()};
+                mProcessors[Index]->Execute(Context);
+                const double Milliseconds{std::chrono::duration<double, std::milli>(FClock::now() - StepStart).count()};
+
+                // 숫자가 덜 흔들리게 지수 이동 평균으로 보여 줍니다.
+                mProcessorMilliseconds[Index] = mProcessorMilliseconds[Index] * 0.9 + Milliseconds * 0.1;
+            }
         }
 
-        // 나머지 단계는 생성 정보가 필요 없으므로 빈 값을 넘깁니다.
-        const Core::TArray<Engine::FCrowdCell> NoSpawnCells{};
-        Uint32 NoPendingSpawn{};
-        Engine::FCrowdContext Context{mAgents, *mGround, mSettings, mNeighbors, mStats, mRandom, NoSpawnCells, NoPendingSpawn, Engine::ECrowdHeading::North, StepTime, mChangedCells, nullptr, &mObstacles};
-        Context.mKillHeight = mKillHeight;
+        const float SimulatedTime{StepTime * static_cast<float>(Substeps)};
 
-        for (std::size_t Index{1}; Index < mProcessors.size(); ++Index) {
-            const auto StepStart{FClock::now()};
-            mProcessors[Index]->Execute(Context);
-            const double Milliseconds{std::chrono::duration<double, std::milli>(FClock::now() - StepStart).count()};
-
-            // 숫자가 덜 흔들리게 지수 이동 평균으로 보여 줍니다.
-            mProcessorMilliseconds[Index] = mProcessorMilliseconds[Index] * 0.9 + Milliseconds * 0.1;
-        }
-
-        // 인간 구: 이번 Tick에 도착한 사람을 구에 넣고 구를 돌립니다. 걷기 군중과 따로라 처리 단계를 거치지 않습니다.
+        // 인간 구 또는 승천: 이번 Tick에 도착한 사람을 넘깁니다. 걷기 군중과 따로라 처리 단계를 거치지 않습니다.
         for (const Engine::FCrowdStats::FArrival& Arrival : mStats.mArrivals) {
-            mOrbit.Add(Arrival, mSettings);
+            if (mSettings.mOrbitEnabled) {
+                mOrbit.Add(Arrival, mSettings);
+            } else if (mSettings.mAscendEnabled) {
+                mAscend.Add(Arrival);
+            }
         }
 
-        mOrbit.Update(mSettings, StepTime);
+        mOrbit.Update(mSettings, SimulatedTime);
+        mAscend.Update(mSettings, SimulatedTime);
 
         const double TotalMilliseconds{std::chrono::duration<double, std::milli>(FClock::now() - FrameStart).count()};
         mTotalMilliseconds = mTotalMilliseconds * 0.9 + TotalMilliseconds * 0.1;
@@ -223,7 +249,7 @@ namespace Engine {
 
         if (Mode != Engine::ECrowdRenderMode::Boxes) {
             const Core::FScopedStatTimer StatTimer{Engine::EngineStats::BatSync};
-            mBat.Sync(World, mAgents, mOrbit, mSettings, DeltaTime);
+            mBat.Sync(World, mAgents, mOrbit, mAscend, mSettings, DeltaTime);
         } else {
             mBat.Clear(World);
         }
@@ -231,11 +257,131 @@ namespace Engine {
         // 용암에 빠진 자리에 불꽃·불씨·연기를 칸·시간 단위로 묶어 터뜨립니다.
         mBurnEffects.Sync(World, mStats.mBurnStarts, mSettings, DeltaTime);
 
+        // 솟는 사람·날아가는 사람 뒤에 빛 꼬리를 남깁니다.
+        SyncTrails(World, DeltaTime);
+
+    }
+
+    void FCrowdSimulation::TickShowcase(Engine::UWorld& World, float DeltaTime) {
+        // 프레임이 크게 튀어도(로딩 직후) 사람들이 한꺼번에 몰려나오지 않게 시간을 자릅니다.
+        const float StepTime{std::min(std::max(DeltaTime, 0.0f), 1.0f / 15.0f)};
+
+        if (mShowcasePending > 0) {
+            mShowcaseCarry += mShowcaseRate * StepTime;
+            const Uint32 Release{std::min(mShowcasePending, static_cast<Uint32>(mShowcaseCarry))};
+            mShowcaseCarry -= static_cast<float>(Release);
+            mShowcasePending -= Release;
+
+            std::uniform_real_distribution<float> Unit{0.0f, 1.0f};
+            constexpr float TwoPi{6.28318530717959f};
+            const Uint32 VariantCount{std::max(mSettings.mVariantCount, 1u)};
+
+            for (Uint32 Index{}; Index < Release; ++Index) {
+                // 원 안에 고르게(반경은 √로) 흩고, 높이도 조금씩 달리해 한 줄로 서 보이지 않게 합니다.
+                const float Angle{Unit(mRandom) * TwoPi};
+                const float Distance{std::sqrt(Unit(mRandom)) * mShowcaseRadius};
+                Engine::FCrowdStats::FArrival Flyer{};
+                Flyer.mPosition = FVector{mShowcaseFrom.x + std::cos(Angle) * Distance, mShowcaseFrom.y + std::sin(Angle) * Distance, mShowcaseFrom.z - Unit(mRandom) * 6.0f};
+                Flyer.mExitCenter = Flyer.mPosition;
+                Flyer.mYaw = Unit(mRandom) * TwoPi;
+                Flyer.mAnimTime = Unit(mRandom) * 2.0f;
+                Flyer.mVariant = static_cast<Uint8>(static_cast<Uint32>(Unit(mRandom) * static_cast<float>(VariantCount)) % VariantCount);
+                mOrbit.Add(Flyer, mSettings);
+            }
+        }
+
+        mOrbit.Update(mSettings, StepTime);
+
+        if (mSettings.mRenderMode != Engine::ECrowdRenderMode::Boxes) {
+            const Core::FScopedStatTimer StatTimer{Engine::EngineStats::BatSync};
+            mBat.Sync(World, mAgents, mOrbit, mAscend, mSettings, DeltaTime);
+        }
+
+        SyncTrails(World, DeltaTime);
+    }
+
+    void FCrowdSimulation::SyncTrails(Engine::UWorld& World, float DeltaTime) {
+        const Uint32 Limit{mSettings.mAscendTrailMax};
+
+        if (Limit == 0) {
+            return;
+        }
+
+        Core::TArray<FVector> Positions{};
+        const float Crouch{std::max(mSettings.mAscendCrouchTime, 0.0f)};
+
+        // 솟는 사람: 튀어오른 사람만, 먼저 도착한(앞쪽) 사람부터 상한까지. 몸 가운데(발 + 0.9 m)에 뿌립니다.
+        for (Uint32 Index{}; Index < mAscend.Num() && Positions.size() < Limit; ++Index) {
+            if (mAscend.mAge[Index] >= Crouch) {
+                Positions.push_back(FVector{mAscend.mX[Index], mAscend.mY[Index], mAscend.mZ[Index] + 0.9f});
+            }
+        }
+
+        // 구·로고로 날아가는 사람: 아직 자리에 박히지 않은 사람만. 맨 나중에 들어온 사람부터 상한까지 뿌립니다.
+        if (mSettings.mOrbitFlightTrail && mOrbit.Num() != 0 && mOrbit.mHasCenter) {
+            const float Cos{std::cos(mOrbit.mSpin)};
+            const float Sin{std::sin(mOrbit.mSpin)};
+            const float CenterZ{mOrbit.CenterZ(mSettings)};
+
+            for (Uint32 Index{mOrbit.Num()}; Index > 0 && Positions.size() < Limit; --Index) {
+                const Uint32 Member{Index - 1};
+
+                if (mOrbit.mSeated[Member] != 0) {
+                    continue;
+                }
+
+                const float LX{mOrbit.mLocalX[Member]};
+                const float LY{mOrbit.mLocalY[Member]};
+                Positions.push_back(FVector{mOrbit.mCenterX + LX * Cos - LY * Sin, mOrbit.mCenterY + LX * Sin + LY * Cos, CenterZ + mOrbit.mLocalZ[Member]});
+            }
+        }
+
+        mTrails.Sync(World, Positions, mSettings, DeltaTime);
+    }
+
+    void FCrowdSimulation::StartShowcase(const FVector& Anchor) {
+        mShowcase = true;
+        mOrbit.SetAnchor(Anchor.x, Anchor.y, Anchor.z, mSettings);
+    }
+
+    bool FCrowdSimulation::IsShowcase() const {
+        return mShowcase;
+    }
+
+    void FCrowdSimulation::QueueShowcaseFlyers(Uint32 Count, const FVector& From, float Radius, float Duration) {
+        mShowcasePending += Count;
+        mShowcaseFrom = From;
+        mShowcaseRadius = std::max(Radius, 0.0f);
+        mShowcaseRate = static_cast<float>(mShowcasePending) / std::max(Duration, 0.05f);
+    }
+
+    Uint32 FCrowdSimulation::GetPendingShowcaseFlyers() const {
+        return mShowcasePending;
+    }
+
+    Uint32 FCrowdSimulation::GetOrbitCount() const {
+        return mOrbit.Num();
+    }
+
+    Uint32 FCrowdSimulation::GetOrbitSeatedCount() const {
+        return mOrbit.mSeatedTotal;
+    }
+
+    Uint32 FCrowdSimulation::GetAscendTotal() const {
+        return mAscend.mTotal;
+    }
+
+    Uint32 FCrowdSimulation::GetPendingSpawnCount() const {
+        return GetPendingSpawn();
+    }
+
+    void FCrowdSimulation::SetSubstepLimit(Uint32 Limit) {
+        mSubstepLimit = std::max(Limit, 1u);
     }
 
     bool FCrowdSimulation::GetOrbitFocus(FVector& OutCenter, float& OutWidth, float& OutHeight, bool& OutLogo) const {
         // 구·로고를 켠 맵에서만 답합니다. 다른 맵에서는 클리어 카메라가 원래대로 맵 전체를 봅니다.
-        if (!mSettings.mOrbitEnabled || !mSettings.mShowcaseEnabled) {
+        if (!(mSettings.mOrbitEnabled || mShowcase) || !mSettings.mShowcaseEnabled) {
             return false;
         }
 

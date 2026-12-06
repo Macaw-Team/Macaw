@@ -32,6 +32,8 @@
 #include "Engine/Week15/ULevelSelectOverlayWidget.h"
 #include "Engine/Week15/AStageClearCameraArea.h"
 #include "Engine/Week15/UStageClearBannerWidget.h"
+#include "Engine/Week15/UStageFailSubsystem.h"
+#include "Engine/Week15/UHeavenTransitionSubsystem.h"
 #include "Engine/Week15/UVipRecordSubsystem.h"
 #include "Engine/Week15/Week15Levels.h"
 #include "CoreUObject/Reflection/NewObject.h"
@@ -164,7 +166,8 @@ namespace Engine {
 					if (CameraManager == nullptr || !CameraManager->IsBlending()) {
 						mPhase = EPhase::WaitingForInput;
 					}
-				} else if (mPhase == EPhase::WaitingForInput && !mAwaitingLava) {
+				} else if (mPhase == EPhase::WaitingForInput && !mAwaitingLava && !Engine::UHeavenTransitionSubsystem::IsHeavenStage(GetWorld())) {
+					// 천국으로 넘어가는 맵(UHeavenTransitionSubsystem)은 스테이지 선택 창 없이 자동으로 넘어간다
 					if (WasContinuePressed()) {
 						DismissBanner();
 
@@ -192,6 +195,11 @@ namespace Engine {
 
 		// 메인 메뉴는 스테이지가 아니므로 클리어 연출을 하지 않는다
 		if (CoreUObject::Cast<Engine::AMainMenuGameMode>(World->GetAuthGameMode()) != nullptr) {
+			return false;
+		}
+
+		// 이미 실패해 타 죽는 중이거나 실패 화면이 떠 있으면 클리어하지 않는다
+		if (const Engine::UStageFailSubsystem* StageFail{World->GetSubsystem<Engine::UStageFailSubsystem>()}; StageFail != nullptr && StageFail->IsStageFailed()) {
 			return false;
 		}
 
@@ -272,9 +280,10 @@ namespace Engine {
 	}
 
 	bool UStageClearSubsystem::IsClearConditionMet() const {
-		// 타이머가 있는 맵은 군중이 도착해도 끝나지 않고 제한 시간까지 계속한다
-		if (const Engine::AStageTimer* Timer{Engine::AStageTimer::FindInWorld(GetWorld())}) {
-			return Timer->IsExpired();
+		// 타이머가 있는 맵은 플레이어가 골에 들어가야만 클리어한다. 군중이 도착해도 끝나지 않고,
+		// 골에 못 들어간 채 제한 시간이 끝나면(용암이 다 차오르면) 클리어가 아니라 실패다(UStageFailSubsystem)
+		if (Engine::AStageTimer::FindInWorld(GetWorld()) != nullptr) {
+			return false;
 		}
 
 		return HasCrowdArrived();
@@ -356,7 +365,9 @@ namespace Engine {
 		UpdateOrbitCamera();
 
 		// 블렌드 시간은 월드 시간으로 흐르므로, 배속할 때는 그만큼 늘려 원래 속도로 보이게 한다
-		const float BlendWorldSeconds{mAwaitingLava ? BlendSeconds * Engine::UFastForwardSubsystem::LavaRushScale : BlendSeconds};
+		// 천국으로 넘어가는 맵은 클리어 뒤에도 배속하지 않는다(UHeavenTransitionSubsystem)
+		const bool Rushing{mAwaitingLava && !Engine::UHeavenTransitionSubsystem::IsHeavenStage(World)};
+		const float BlendWorldSeconds{Rushing ? BlendSeconds * Engine::UFastForwardSubsystem::LavaRushScale : BlendSeconds};
 
 		if (!CameraManager->SetViewTargetWithBlend(Camera, Core::FTime::FromBase(BlendWorldSeconds), Engine::EViewTargetBlendFunction::Cubic)) {
 			MACAW_LOG(LogStageClear, Warning, "[StageClear] Could not blend to the orbit camera");

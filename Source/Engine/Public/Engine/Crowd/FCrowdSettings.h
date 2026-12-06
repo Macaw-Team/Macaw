@@ -144,6 +144,10 @@ namespace Engine {
         UPROPERTY(Edit, Serialize, Category = "Crowd Player")
         float mKnockbackRatio{0.6f};
 
+        // 플레이어가 달려와 밀칠 때의 전체 세기 배율. 다가오는 속도를 싣는 양(mPlayerCarryRatio), 넉백(mKnockbackRatio), 밀어내는 속도 상한(mPlayerMaxPushSpeed)에 함께 곱합니다. 1이면 예전 세기, 0.5면 절반입니다. 맵마다 저장된 위 값들은 그대로 두고 이것 하나로 줄입니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Player")
+        float mPlayerShoveScale{0.5f};
+
         // 넉백이 0으로 줄어드는 시간(초). 길수록 플레이어와 떨어진 뒤에도 멀리 밀려갑니다
         UPROPERTY(Edit, Serialize, Category = "Crowd Player")
         float mKnockbackDuration{0.5f};
@@ -403,6 +407,102 @@ namespace Engine {
         // 휠로 정한 거리로 따라가는 빠르기(1/초)
         UPROPERTY(Edit, Serialize, Category = "Crowd Showcase")
         float mShowcaseZoomSmooth{6.0f};
+
+        // 켜면 로고 자리를 무작위 순서로 채웁니다. 사람이 자리보다 적어도 로고 전체가 흐리게 보이고, 많을수록 진해집니다. 끄면 왼쪽 열부터 글씨를 쓰듯 채웁니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Orbit")
+        bool mLogoRandomOrder{false};
+
+        // 구·로고로 날아가는 동안 몸이 흰빛으로 빛나는 세기(0 = 끔, 1 = 가장 밝음). 자리에 가까워질수록 원래 색으로 돌아옵니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Orbit")
+        float mOrbitFlightGlow{0.0f};
+
+        // 자리까지 남은 거리가 이보다 멀면 가장 밝게 빛납니다(m). 가까워질수록 빛이 줄어듭니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Orbit")
+        float mOrbitGlowDistance{8.0f};
+
+        // 자리까지 남은 거리가 이보다 가까워지면 "자리에 박힘"으로 셉니다(m). 천국 연출이 이때 소리를 냅니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Orbit")
+        float mOrbitSeatDistance{0.4f};
+
+        // 켜면 구·로고로 날아가는 사람 뒤에 빛 꼬리 파티클을 남깁니다(상한·간격·에셋은 "Crowd Ascend"의 꼬리 설정을 같이 씁니다)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Orbit")
+        bool mOrbitFlightTrail{false};
+
+        // 켜면 출구에 도착한 사람이 그 자리에서 흰빛으로 밝아지며 하늘로 솟아올라 사라집니다(인간 구를 켜면 구가 먼저입니다). 도착 수는 그대로 셉니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
+        bool mAscendEnabled{false};
+
+        // 솟기 전에 살짝 웅크리는 시간(초)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
+        float mAscendCrouchTime{0.3f};
+
+        // 웅크릴 때 몸이 내려가는 깊이(m)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
+        float mAscendCrouchDepth{0.15f};
+
+        // 튀어오르는 처음 속도(m/s)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
+        float mAscendStartSpeed{4.0f};
+
+        // 솟는 가속도(m/s²). 클수록 빠르게 빠집니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
+        float mAscendAcceleration{22.0f};
+
+        // 가장 빠른 상승 속도(m/s)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
+        float mAscendMaxSpeed{45.0f};
+
+        // 출구 바닥보다 이만큼 올라가면 사라집니다(m)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
+        float mAscendVanishHeight{70.0f};
+
+        // 솟는 사람의 흰빛 세기(0 = 끔, 1 = 가장 밝음)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
+        float mAscendGlow{1.0f};
+
+        // 도착한 순간부터 가장 밝아질 때까지 걸리는 시간(초)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
+        float mAscendGlowTime{0.4f};
+
+        // 빛 꼬리를 동시에 다는 최대 인원. 나머지는 몸만 빛납니다. 0이면 꼬리 없음
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
+        Uint32 mAscendTrailMax{300};
+
+        // 꼬리 파티클을 한 사람에게 뿌리는 간격(초)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
+        float mAscendTrailInterval{0.04f};
+
+        // 한 번에 뿌리는 꼬리 파티클 수
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
+        Uint32 mAscendTrailBurst{1};
+
+        // 꼬리 파티클 에셋(에미터 0 하나, 스스로 뿜지 않음). 모양은 에셋에서 고칩니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend", Meta = (AssetType = "ParticleSystem", EmptyLabel = "None"))
+        Core::FString mAscendTrailTemplate{"Particles/Heaven/P_AscendTrail.masset"};
+
+        // 켜면 스테이지 클리어 뒤 천국(WorldSettings의 DefaultTargetMap)으로 자동으로 넘어갑니다. 남은 게임은 흰 화면 뒤에서 빨리 끝까지 돌려 구출 인원을 셉니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
+        bool mHeavenTransitionEnabled{false};
+
+        // 클리어(배너) 뒤 맵을 보여 주는 시간(초)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
+        float mHeavenDelaySeconds{4.0f};
+
+        // 흰 화면으로 덮는 시간(초)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
+        float mHeavenFadeSeconds{1.0f};
+
+        // 흰 화면 뒤에서 남은 게임을 돌리는 배속(월드 시간 배율)
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
+        float mHeavenFinishTimeScale{30.0f};
+
+        // 남은 게임을 돌리는 최대 실제 시간(초). 넘으면 그때 살아 있는 사람도 구출로 셉니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
+        float mHeavenFinishMaxSeconds{8.0f};
+
+        // 배속 중 한 프레임에 군중을 나눠 돌리는 최대 횟수(한 번 = 최대 0.05초). 클수록 정확하지만 프레임이 무거워집니다
+        UPROPERTY(Edit, Serialize, Category = "Crowd Ascend")
+        Uint32 mHeavenFinishMaxSubsteps{30};
     };
 
 }

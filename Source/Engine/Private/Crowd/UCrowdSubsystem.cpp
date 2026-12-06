@@ -103,7 +103,17 @@ namespace Engine {
     void UCrowdSubsystem::Tick(float DeltaTime) {
         Engine::UWorld* World{GetWorld()};
 
-        if (World == nullptr || !mSimulation->IsRunning()) {
+        if (World == nullptr) {
+            return;
+        }
+
+        // 천국 같은 연출 맵: 격자·플레이어 없이 로고·구만 돌립니다.
+        if (mSimulation->IsShowcase() && !mSimulation->IsRunning()) {
+            mSimulation->Tick(*World, DeltaTime);
+            return;
+        }
+
+        if (!mSimulation->IsRunning()) {
             return;
         }
 
@@ -282,11 +292,50 @@ namespace Engine {
     }
 
     bool UCrowdSubsystem::GetOrbitFocus(FVector& OutCenter, float& OutWidth, float& OutHeight, bool& OutLogo) const {
-        return mSimulation->IsRunning() && mSimulation->GetOrbitFocus(OutCenter, OutWidth, OutHeight, OutLogo);
+        return (mSimulation->IsRunning() || mSimulation->IsShowcase()) && mSimulation->GetOrbitFocus(OutCenter, OutWidth, OutHeight, OutLogo);
     }
 
     Core::FString UCrowdSubsystem::DescribeStatus() const {
         return mSimulation->DescribeStatus();
+    }
+
+    bool UCrowdSubsystem::StartShowcase(const FVector& Anchor) {
+        const Engine::UWorld* World{GetWorld()};
+
+        if (World == nullptr || (World->GetWorldType() != Engine::EWorldType::Game && World->GetWorldType() != Engine::EWorldType::PIE)) {
+            return false;
+        }
+
+        mSimulation->StartShowcase(Anchor);
+        return true;
+    }
+
+    void UCrowdSubsystem::QueueShowcaseFlyers(Uint32 Count, const FVector& From, float Radius, float Duration) {
+        mSimulation->QueueShowcaseFlyers(Count, From, Radius, Duration);
+    }
+
+    Uint32 UCrowdSubsystem::GetPendingShowcaseFlyers() const {
+        return mSimulation->GetPendingShowcaseFlyers();
+    }
+
+    Uint32 UCrowdSubsystem::GetOrbitCount() const {
+        return mSimulation->GetOrbitCount();
+    }
+
+    Uint32 UCrowdSubsystem::GetOrbitSeatedCount() const {
+        return mSimulation->GetOrbitSeatedCount();
+    }
+
+    Uint32 UCrowdSubsystem::GetAscendTotal() const {
+        return mSimulation->GetAscendTotal();
+    }
+
+    Uint32 UCrowdSubsystem::GetPendingSpawnCount() const {
+        return mSimulation->GetPendingSpawnCount();
+    }
+
+    void UCrowdSubsystem::SetSubstepLimit(Uint32 Limit) {
+        mSimulation->SetSubstepLimit(Limit);
     }
 
 }

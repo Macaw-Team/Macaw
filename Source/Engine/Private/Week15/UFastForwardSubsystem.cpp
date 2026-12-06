@@ -9,6 +9,7 @@
 #include "Engine/UWorldSettings.h"
 #include "Engine/Week15/AGameplayHUD.h"
 #include "Engine/Week15/AMainMenuGameMode.h"
+#include "Engine/Week15/UHeavenTransitionSubsystem.h"
 #include "Engine/Week15/UStageClearSubsystem.h"
 
 namespace Engine {
@@ -66,6 +67,15 @@ namespace Engine {
 
 		if (ScreenTransition != nullptr && ScreenTransition->IsTransitioning()) {
 			return 1.0f;
+		}
+
+		// 마지막 스테이지의 천국 전환 중에는 그쪽이 배율을 정한다(보여 주는 동안 1배, 흰 화면 뒤에서 남은 게임을 끝낼 때 큰 배속)
+		if (const Engine::UHeavenTransitionSubsystem* Heaven{World->GetSubsystem<Engine::UHeavenTransitionSubsystem>()}) {
+			float HeavenScale{1.0f};
+
+			if (Heaven->GetTimeScaleOverride(HeavenScale)) {
+				return HeavenScale;
+			}
 		}
 
 		const Engine::UStageClearSubsystem* StageClear{World->GetSubsystem<Engine::UStageClearSubsystem>()};

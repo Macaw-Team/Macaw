@@ -60,6 +60,9 @@ namespace Engine {
         float GetSpawnRadius() const;
         bool SetSpawnRadius(float Radius);
 
+        /** @brief 디테일 패널에서 고친 조정 변수입니다. 천국 연출처럼 사람을 만들지 않고 값만 빌려 쓰는 곳에서 읽습니다. */
+        const Engine::FCrowdSettings& GetSettings() const { return mSettings; }
+
         /** @brief 진행 방향을 보여 주는 화살표입니다. */
         Engine::UArrowComponent* GetArrowComponent() const;
 

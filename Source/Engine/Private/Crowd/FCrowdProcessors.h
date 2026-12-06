@@ -44,7 +44,7 @@ namespace Engine {
             Uint8 mVariant{};       ///< 캐릭터 종류 번호
         };
 
-        Core::TArray<FArrival> mArrivals{}; ///< 이번 Tick에 출구에 도착한 사람(mOrbitEnabled이고 표식 없는 사람만). 매 Tick 처음에 비웁니다
+        Core::TArray<FArrival> mArrivals{}; ///< 이번 Tick에 출구에 도착한 사람(mOrbitEnabled 또는 mAscendEnabled이고 표식 없는 사람만). 매 Tick 처음에 비웁니다
     };
 
     /**

@@ -7,6 +7,7 @@
 #pragma once
 
 #include "Crowd/FCrowdAgents.h"
+#include "Crowd/FCrowdAscend.h"
 #include "Crowd/FCrowdBatRenderer.h"
 #include "Crowd/FCrowdBurnEffects.h"
 #include "Crowd/FCrowdDebugBoxes.h"
@@ -14,6 +15,7 @@
 #include "Crowd/FCrowdNeighborGrid.h"
 #include "Crowd/FCrowdOrbit.h"
 #include "Crowd/FCrowdProcessors.h"
+#include "Crowd/FCrowdTrailEffects.h"
 #include "Engine/Crowd/FCrowdSettings.h"
 
 #include <limits>
@@ -73,6 +75,45 @@ namespace Engine {
 
         /** @brief 군중이 돌고 있으면 true입니다. */
         bool IsRunning() const;
+
+        /**
+         * @brief 걷는 군중 없이 구·로고만 보여 주는 연출을 시작합니다(천국 맵). 격자가 없어도 Tick이 구·로고를 돌리고 그립니다.
+         * @param[in] Anchor 모양의 기준점(로고 맨 아래 줄 가운데 아래, mOrbitLift만큼 띄우기 전)입니다.
+         */
+        void StartShowcase(const FVector& Anchor);
+
+        /** @brief 연출(StartShowcase) 중이면 true입니다. */
+        bool IsShowcase() const;
+
+        /**
+         * @brief 연출 중에 Count명을 Duration초 동안 고르게 내보내 구·로고 자리로 날아가게 합니다.
+         * @param[in] Count 내보낼 인원입니다.
+         * @param[in] From 사람들이 나타나는 원의 가운데(월드)입니다.
+         * @param[in] Radius 나타나는 원의 반경(m)입니다.
+         * @param[in] Duration 모두 내보내는 데 걸리는 시간(초)입니다.
+         */
+        void QueueShowcaseFlyers(Uint32 Count, const FVector& From, float Radius, float Duration);
+
+        /** @brief 아직 내보내지 않은 연출 인원입니다. */
+        Uint32 GetPendingShowcaseFlyers() const;
+
+        /** @brief 구·로고에 들어 있는 인원입니다. */
+        Uint32 GetOrbitCount() const;
+
+        /** @brief 구·로고 자리에 박힌 누적 인원입니다. */
+        Uint32 GetOrbitSeatedCount() const;
+
+        /** @brief 하늘로 솟은 누적 인원입니다. */
+        Uint32 GetAscendTotal() const;
+
+        /** @brief 아직 만들지 않은 인원(모든 스포너 요청의 합)입니다. */
+        Uint32 GetPendingSpawnCount() const;
+
+        /**
+         * @brief 한 프레임에 군중을 나눠 돌리는 최대 횟수를 정합니다. 1이면 예전처럼 한 번(최대 0.05초)만 돌립니다.
+         * @details 천국 전환이 흰 화면 뒤에서 남은 게임을 배속으로 끝낼 때 올립니다. 그래야 월드 시간이 빨리 흘러도 군중이 같은 빠르기로 걷습니다.
+         */
+        void SetSubstepLimit(Uint32 Limit);
 
         /**
          * @brief 칸 정보(명령)가 바뀐 칸을 받아 둡니다. 다음 Tick의 State 단계에서 이미 그 칸에 있는 사람이 바뀐 정보를 다시 받습니다.
@@ -143,6 +184,12 @@ namespace Engine {
         /** @brief 모든 요청의 남은 인원 합입니다. */
         Uint32 GetPendingSpawn() const;
 
+        /** @brief 연출(천국) 프레임 하나: 날아갈 사람을 내보내고 구·로고를 돌려 그립니다. */
+        void TickShowcase(Engine::UWorld& World, float DeltaTime);
+
+        /** @brief 꼬리를 달 사람 위치를 모아 꼬리 파티클을 뿌립니다. */
+        void SyncTrails(Engine::UWorld& World, float DeltaTime);
+
     private:
         Engine::FCrowdSettings mSettings{};                                    ///< 조정 변수
         Engine::FCrowdAgents mAgents{};                                        ///< 군중 데이터
@@ -152,6 +199,15 @@ namespace Engine {
     Engine::FCrowdBatRenderer mBat{};                                      ///< BAT 인스턴싱 그리기 연결
         Engine::FCrowdBurnEffects mBurnEffects{};                              ///< 용암에 빠진 자리의 불꽃·연기 이펙트
         Engine::FCrowdOrbit mOrbit{};                                          ///< 출구에 도착한 사람들로 이루어진 인간 구 (mOrbitEnabled일 때만 참)
+        Engine::FCrowdAscend mAscend{};                                        ///< 출구에 도착해 하늘로 솟는 사람들 (mAscendEnabled일 때만 참)
+        Engine::FCrowdTrailEffects mTrails{};                                  ///< 솟는·날아가는 사람 뒤의 빛 꼬리
+        bool mShowcase{};                                                      ///< 걷는 군중 없이 구·로고만 보여 주는 연출 중이면 true
+        Uint32 mShowcasePending{};                                             ///< 아직 내보내지 않은 연출 인원
+        float mShowcaseRate{};                                                 ///< 연출 인원을 내보내는 빠르기(명/초)
+        float mShowcaseCarry{};                                                ///< 프레임으로 나눌 때 남은 소수점 인원
+        FVector mShowcaseFrom{};                                               ///< 연출 인원이 나타나는 원의 가운데
+        float mShowcaseRadius{};                                               ///< 그 원의 반경(m)
+        Uint32 mSubstepLimit{1};                                               ///< 한 프레임에 군중을 나눠 돌리는 최대 횟수
         std::unique_ptr<Engine::FCrowdEscapeGround> mGround{};                 ///< 칸 쪽 질문 창구(격자 액터). 돌고 있는 동안만 있습니다
         Core::TArray<std::unique_ptr<Engine::FCrowdProcessor>> mProcessors{};  ///< 처리 단계 (고정 순서)
         Core::TArray<double> mProcessorMilliseconds{};                         ///< 단계별 걸린 시간(평균)
