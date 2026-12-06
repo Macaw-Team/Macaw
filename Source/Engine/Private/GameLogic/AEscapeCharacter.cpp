@@ -161,6 +161,11 @@ namespace Engine {
 			mSelectedCommand = Engine::EEscapeCommand::Turn;
 		}
 
+		// 캡슐은 충돌용이라 게임 화면에 보이지 않게 함. 레벨에 저장된 값과 상관없이 매번 숨김
+		if (Engine::UCapsuleComponent* Capsule{GetCapsuleComponent()}) {
+			Capsule->SetHiddenInGame(true);
+		}
+
 		ApplySettingsAsset();
 		ApplyPupAssets();
 
