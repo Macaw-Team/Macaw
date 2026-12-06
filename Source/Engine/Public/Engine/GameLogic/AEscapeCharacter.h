@@ -129,8 +129,9 @@ namespace Engine {
 		// 이번 공중 체공 동안 쓴 점프 횟수(런타임 전용). 걸어서 떨어지면 첫 점프를 쓴 것으로 침
 		Uint32 mJumpCount{0};
 
-		// 이동·점프 값을 담은 Escape Character Settings 에셋. 지정하면 시작할 때 아래 값과 이동 컴포넌트 값을 이 에셋 값으로 덮어씀
-		UPROPERTY(Edit, Serialize, Category = "Escape Jump", Meta = (AssetType = "EscapeSettings", EmptyLabel = "None (use this character's values)"))
+		// 이동·점프 값을 담은 Escape Character Settings 에셋. 시작할 때 아래 값과 이동 컴포넌트 값을 이 에셋 값으로 덮어씀.
+		// 비워 두면 기본 에셋(Settings/EscapeSettings.masset)을 쓰므로 레벨마다 지정할 필요가 없음. 에셋 파일이 없으면 이 캐릭터의 값을 그대로 씀
+		UPROPERTY(Edit, Serialize, Category = "Escape Jump", Meta = (AssetType = "EscapeSettings", EmptyLabel = "Default (Settings/EscapeSettings)"))
 		Core::FString mSettingsAssetPath{};
 
 		// 발판을 걸어서 벗어난 뒤에도 이 시간(초) 안에 Space 를 누르면 땅 점프(첫 점프)로 침. 0 이면 끔

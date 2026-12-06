@@ -928,10 +928,6 @@ namespace Engine {
 	}
 
 	void AEscapeCharacter::ApplySettingsAsset() {
-		if (mSettingsAssetPath.empty()) {
-			return;
-		}
-
 		Engine::UWorld* World{GetWorld()};
 		Asset::FAssetManager* Assets{World != nullptr ? World->GetAssets() : nullptr};
 		Engine::UCharacterMovementComponent* Movement{GetCharacterMovement()};
@@ -941,7 +937,10 @@ namespace Engine {
 		}
 
 		Core::FString Error{};
-		const Engine::UEscapeCharacterSettings* Settings{Engine::LoadEscapeCharacterSettings(*Assets, Core::FilePath::FromUtf8(mSettingsAssetPath), Error)};
+		// 모든 레벨이 같은 값을 쓰도록 비어 있으면 기본 설정 에셋
+		static const Core::FString DefaultSettingsPath{"Settings/EscapeSettings.masset"};
+		const Core::FString& SettingsPath{mSettingsAssetPath.empty() ? DefaultSettingsPath : mSettingsAssetPath};
+		const Engine::UEscapeCharacterSettings* Settings{Engine::LoadEscapeCharacterSettings(*Assets, Core::FilePath::FromUtf8(SettingsPath), Error)};
 
 		if (Settings == nullptr) {
 			return;
