@@ -531,6 +531,29 @@ namespace Engine {
 		return mLavaDying;
 	}
 
+	void AEscapeCharacter::EndLavaDeath() {
+		if (!mLavaDying) {
+			return;
+		}
+
+		mLavaDying = false;
+		mJumpCount = 0;
+		mPupWasInAir = false;
+		mPupLastVerticalSpeed = 0.0f;
+		mPupOneShotTimeLeft = 0.0f;
+
+		if (Engine::UCharacterMovementComponent* Movement{GetCharacterMovement()}) {
+			Movement->StopMovementImmediately();
+			Movement->SetMovementMode(Engine::EMovementMode::Falling);
+		}
+
+		PlayPupClip(EPupClip::Fall);
+
+		if (Engine::USkeletalMeshComponent* Mesh{GetMesh()}) {
+			Mesh->SetPlayRate(1.0f);
+		}
+	}
+
 	void AEscapeCharacter::ApplyPupAssets() {
 		Engine::USkeletalMeshComponent* Mesh{GetMesh()};
 

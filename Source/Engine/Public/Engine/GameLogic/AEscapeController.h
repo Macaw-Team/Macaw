@@ -30,6 +30,11 @@ namespace Engine {
 		// 최근 칸이 모두 낮으면 시작 위치, 시작 위치도 낮으면 마지막 칸에서 가장 가까운 높은 안전한 칸으로 되돌림
 		bool RespawnPawn();
 
+		// 목숨이 남아 되살아날 때 새 개가 떨어질 자리. RespawnPawn 과 같은 안전한 칸 규칙에 쓰되,
+		// 용암에 잠긴 칸을 피하도록 바닥이 MinFloorZ 이상인 칸만 고름(Respawn Z 는 건드리지 않음). 폰의 위치는 옮기지 않음
+		// 그런 칸이 하나도 없으면 false(OutTransform 은 쓰지 말 것). 되살아날 곳이 없다는 뜻이다
+		bool TryResolveReviveTransform(float MinFloorZ, FTransform& OutTransform);
+
 		float GetRespawnZ() const;
 		bool SetRespawnZ(float Z);
 
@@ -44,11 +49,12 @@ namespace Engine {
 
 	private:
 		void CaptureSpawnIfPawnChanged();
-		FTransform ResolveRespawnTransform();
+		// OutFound 가 있으면 조건에 맞는 칸을 찾았는지(못 찾고 가장 높은 칸/시작 위치로 대신했으면 false) 담음
+		FTransform ResolveRespawnTransform(bool* OutFound = nullptr);
 		// 칸 중심 위로 HeightAboveFloor 만큼 띄운 부활 위치
 		FTransform MakeRespawnTransform(const Engine::AEscapeGrid& Grid, const Engine::FEscapeCellIndex& Cell, float HeightAboveFloor, float Yaw) const;
 		// 바닥이 Respawn Z보다 충분히 높은 안전한 칸 중 Reference에서 가장 가까운 칸. 그런 칸이 없으면 가장 높은 안전한 칸(없으면 시작 위치)
-		FTransform ResolveNearestRespawnTransform(const Engine::AEscapeGrid& Grid, const FVector& Reference) const;
+		FTransform ResolveNearestRespawnTransform(const Engine::AEscapeGrid& Grid, const FVector& Reference, bool* OutFound = nullptr) const;
 		// 바닥 높이가 Respawn Z보다 RespawnClearance 이상 높은지
 		bool IsFloorAboveRespawnZ(float FloorZ) const;
 		// 폰 캡슐 반 높이(바닥에서 캡슐 중심까지). 캡슐이 없으면 0
