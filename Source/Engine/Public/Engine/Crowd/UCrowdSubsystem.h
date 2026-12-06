@@ -176,6 +176,9 @@ namespace Engine {
          * @details 천국 전환(UHeavenTransitionSubsystem)이 흰 화면 뒤에서 남은 게임을 배속으로 끝낼 때 올립니다.
          */
         void SetSubstepLimit(Uint32 Limit);
+
+        /** @brief 하늘에서 내려오는 빛줄기(빛 안개 + 금빛 알갱이)를 Base 위에 둡니다. 군중을 멈출 때까지 계속 뿌립니다. */
+        void AddLightColumn(const FVector& Base, float Height, float Radius);
          
     private:
         /**

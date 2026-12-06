@@ -62,7 +62,25 @@ namespace Engine {
 
 		// 사람들이 자리로 날아가는 빠르기(1/초). 작을수록 오래 날아간다
 		UPROPERTY(Edit, Serialize, Category = "Heaven")
-		float mFlightFollowSpeed{0.9f};
+		float mFlightFollowSpeed{0.4f};
+
+		// 날아오르는 사람의 흰빛 세기(0..1). 크면 사람 대신 빛 덩어리로 보인다
+		UPROPERTY(Edit, Serialize, Category = "Heaven")
+		float mFlyerGlow{0.15f};
+
+		// 자리까지 이 거리(m) 안에 들어오기 전까지는 원래 크기로 똑바로 서서(Idle) 올라온다. 0이면 들어오자마자 작은 로고 자세
+		UPROPERTY(Edit, Serialize, Category = "Heaven")
+		float mFlyerArriveDistance{8.0f};
+
+		// 사람들이 올라오는 길에 하늘에서 내려오는 빛줄기: 반지름(m), 한 번에 뿌리는 빛 안개·금빛 알갱이 수. 안개 0이면 끔
+		UPROPERTY(Edit, Serialize, Category = "Heaven")
+		float mLightColumnRadius{20.0f};
+
+		UPROPERTY(Edit, Serialize, Category = "Heaven")
+		Uint32 mLightColumnHaze{10};
+
+		UPROPERTY(Edit, Serialize, Category = "Heaven")
+		Uint32 mLightColumnMotes{30};
 
 		// 사람들이 나타나는 곳: 로고 앞쪽(Flyer Forward m) 아래(Flyer Depth m)의 반경 Flyer Radius m 원
 		UPROPERTY(Edit, Serialize, Category = "Heaven")
@@ -76,13 +94,13 @@ namespace Engine {
 
 		// 카메라 시간표(초): 구름 아래 상승 → 구름 뚫고 전경. 사람들은 처음부터 Fill Seconds 동안 고르게 나온다
 		UPROPERTY(Edit, Serialize, Category = "Heaven")
-		float mRiseSeconds{4.0f};
+		float mRiseSeconds{6.0f};
 
 		UPROPERTY(Edit, Serialize, Category = "Heaven")
 		float mRevealSeconds{3.0f};
 
 		UPROPERTY(Edit, Serialize, Category = "Heaven")
-		float mFillSeconds{13.0f};
+		float mFillSeconds{14.0f};
 
 		// 흰 화면이 걷히는 시간(초)
 		UPROPERTY(Edit, Serialize, Category = "Heaven")

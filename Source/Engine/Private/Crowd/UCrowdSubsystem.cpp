@@ -354,4 +354,8 @@ namespace Engine {
         mSimulation->SetSubstepLimit(Limit);
     }
 
+    void UCrowdSubsystem::AddLightColumn(const FVector& Base, float Height, float Radius) {
+        mSimulation->AddLightColumn(Base, Height, Radius);
+    }
+
 }
