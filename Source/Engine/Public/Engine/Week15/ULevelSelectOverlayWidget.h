@@ -96,6 +96,10 @@ namespace Engine {
 		void BuildVipWidgets(const Engine::UWorld* World);
 		// 노드 아래 VIP 줄과 말풍선의 위치와 모양을 정한다
 		void ApplyVipLayout();
+		// 기록 배지 위젯을 만든다
+		void BuildRecordBadges();
+		// LabelIndex 스테이지의 기록 배지를 선택 노드 위 가장자리에 놓는다. 기록이 없으면 숨긴다
+		void ApplyRecordLayout(bool HasLabel, Int32 LabelIndex, float CenterX, float Opacity, float Scale);
 		// 선택·진행 상태에 맞게 노드, 선, 글자의 위치와 모양을 정한다
 		void ApplyLayout();
 		// 선택할 수 있는 마지막 목록 위치
@@ -138,8 +142,18 @@ namespace Engine {
 		bool mBubbleThanks{};
 		Engine::UTextBlock* mStageLabel{};
 		Engine::UTextBlock* mNameLabel{};
-		// 이름 아래 그 스테이지의 최근 클리어 기록(구출·추락)
-		Engine::UTextBlock* mRecordLabel{};
+		// 선택 노드 동그라미 위 가장자리에 걸친 기록 배지(최근 클리어 기록). [0] 구출, [1] 추락
+		struct FRecordBadge {
+			Engine::UImage* mPanel{};
+			Engine::UImage* mIcon{};
+			Engine::UImage* mHead{};
+			Engine::UImage* mBody{};
+			Engine::UImage* mCrossA{};
+			Engine::UImage* mCrossB{};
+			Engine::UTextBlock* mLabel{};
+			Engine::UTextBlock* mCount{};
+		};
+		FRecordBadge mRecordBadges[2]{};
 		Engine::UControlsBarWidget* mControlsBar{};
 
 		Int32 mNextIndex{-1};

@@ -33,6 +33,7 @@
 #include "Engine/Week15/MenuButtonSounds.h"
 #include "Engine/Week15/UPauseMenuWidget.h"
 #include "Engine/Week15/UPickupHelpOverlayWidget.h"
+#include "Engine/Week15/UHeavenTransitionSubsystem.h"
 #include "Engine/Week15/UStageClearSubsystem.h"
 #include "Engine/Week15/UStageFailSubsystem.h"
 #include "Engine/Week15/UTutorialRecordSubsystem.h"
@@ -53,7 +54,7 @@ namespace Engine {
 		// 플레이어가 안 눌린 구출 발판에 이 거리(m, 수평) 안으로 들어오면 구출 발판 안내를 띄운다
 		constexpr float RescueSwitchHelpRadius{8.0f};
 		// 구출 발판 안내는 발판이 처음 나오는 이 맵에서만 띄운다
-		constexpr const char* RescueSwitchHelpScenePath{"Maps/FlowTestHard.masset"};
+		constexpr const char* RescueSwitchHelpScenePath{"Maps/FlowTest5.masset"};
 		// 명령 전환 안내를 띄운 뒤 Q나 E를 누르고 나서 내리기까지의 시간(초)
 		constexpr float CommandSwitchHintHideSeconds{1.0f};
 		// 점프를 얻은 뒤 점프 도움말에 이어 띄우는 명령 전환 도움말
@@ -1184,7 +1185,8 @@ namespace Engine {
 		if (StageClear->IsStageClearActive()) {
 			mStageClearPrompt = true;
 
-			if (StageClear->IsAwaitingContinue()) {
+			// 마지막 맵(맵 위 천국)은 클릭으로 다음 스테이지에 가지 않고 천국 연출로 끝나므로 계속 안내를 띄우지 않는다
+			if (StageClear->IsAwaitingContinue() && !Engine::UHeavenTransitionSubsystem::IsHeavenStage(GetWorld())) {
 				ShowControlsBar(Engine::EControlsPromptSet::StageClear, Engine::ControlsKey::All);
 			} else {
 				mControlsBar.Get()->SlideOut();

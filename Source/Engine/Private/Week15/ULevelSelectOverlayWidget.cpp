@@ -87,9 +87,21 @@ namespace Engine {
 		constexpr float NameFontSize{88.0f};
 		constexpr float StageLabelY{-96.0f};
 		constexpr float NameLabelY{12.0f};
-		// 이름 아래 기록 줄(구출·추락)
-		constexpr float RecordFontSize{36.0f};
-		constexpr float RecordLabelY{104.0f};
+		// 기록 배지(구출·추락): 선택 노드 동그라미 위 가장자리에 걸쳐 나란히 놓는다
+		constexpr float BadgeWidth{230.0f};
+		constexpr float BadgeHeight{68.0f};
+		constexpr float BadgeGap{24.0f};
+		constexpr float BadgeOutline{3.0f};
+		constexpr float BadgeIconSize{48.0f};
+		constexpr float BadgeIconInset{12.0f};
+		constexpr float BadgeLabelFontSize{22.0f};
+		constexpr float BadgeCountFontSize{34.0f};
+		constexpr float BadgeTextInset{18.0f};
+		// 배지 판 색(어두운 유리)과 글자 색. 아이콘은 VIP 칸과 같은 색을 쓴다
+		const FVector4 BadgePanelColor{0.055f, 0.075f, 0.11f, 0.88f};
+		const FVector4 BadgeLabelColor{0.78f, 0.8f, 0.84f, 1.0f};
+		const FVector4 BadgeSavedCount{0.427f, 1.0f, 0.573f, 1.0f};
+		const FVector4 BadgeFellCount{1.0f, 0.416f, 0.373f, 1.0f};
 		constexpr float LabelHeightPerFontSize{1.5f};
 		constexpr float LabelSidePadding{60.0f};
 
@@ -604,15 +616,7 @@ namespace Engine {
 		mNameLabel = NameLabel.get();
 		mRootCanvas->AddChild(std::move(NameLabel));
 
-		std::unique_ptr<Engine::UTextBlock> RecordLabel{CoreUObject::NewObject<Engine::UTextBlock>()};
-		RecordLabel->SetName("LevelSelectRecordLabel");
-		RecordLabel->SetFontSize(RecordFontSize);
-		RecordLabel->SetColorAndOpacity(White);
-		RecordLabel->SetHorizontalAlignment(Engine::EWidgetHorizontalAlignment::Center);
-		RecordLabel->SetVerticalAlignment(Engine::EWidgetVerticalAlignment::Center);
-		RecordLabel->SetZOrder(LabelZOrder);
-		mRecordLabel = RecordLabel.get();
-		mRootCanvas->AddChild(std::move(RecordLabel));
+		BuildRecordBadges();
 
 		// 흐린 배경 위에 보이도록 띠를 오버레이 안에 둔다. HUD에 직접 올리지 않으므로 소유 HUD와 초기화를 여기서 챙긴다
 		std::unique_ptr<Engine::UControlsBarWidget> ControlsBar{CoreUObject::NewObject<Engine::UControlsBarWidget>()};
@@ -717,22 +721,125 @@ namespace Engine {
 			PlaceCentered(mNameLabel, LabelX, NameLabelY * Scale, LabelWidth, NameFontSize * Scale * LabelHeightPerFontSize);
 		}
 
-		// 그 스테이지의 최근 클리어 기록. 기록이 없으면(아직 클리어 안 함, 앞 스테이지를 다시 해 지워짐) 비운다
-		if (mRecordLabel != nullptr) {
-			const Engine::AHUD* Hud{GetOwningHUD()};
-			const Engine::UWorld* World{Hud != nullptr ? Hud->GetWorld() : nullptr};
-			Uint32 Rescued{};
-			Uint32 Fell{};
-			const bool HasRecord{HasLabel && Engine::UStageClearSubsystem::GetStageRecord(World, LabelIndex, Rescued, Fell)};
-
-			mRecordLabel->SetVisibility(HasRecord ? Engine::ESlateVisibility::HitTestInvisible : Engine::ESlateVisibility::Collapsed);
-			mRecordLabel->SetText(HasRecord ? "구출 " + std::to_string(Rescued) + "  ·  추락 " + std::to_string(Fell) : Core::FString{});
-			mRecordLabel->SetFontSize(RecordFontSize * Scale);
-			mRecordLabel->SetRenderOpacity(LabelOpacity);
-			PlaceCentered(mRecordLabel, LabelX, RecordLabelY * Scale, LabelWidth, RecordFontSize * Scale * LabelHeightPerFontSize);
-		}
+		// 그 스테이지의 최근 클리어 기록(구출·추락)을 동그라미 위 가장자리 배지로 보인다
+		ApplyRecordLayout(HasLabel, LabelIndex, LabelX, LabelOpacity, Scale);
 
 		ApplyVipLayout();
+	}
+
+	void ULevelSelectOverlayWidget::BuildRecordBadges() {
+		for (Int32 Slot{}; Slot < 2; ++Slot) {
+			const bool Saved{Slot == 0};
+			FRecordBadge& Badge{mRecordBadges[Slot]};
+
+			// 같은 층에서는 먼저 넣은 위젯이 아래에 그려진다
+			Badge.mPanel = AddDecoration<Engine::UImage>(*mRootCanvas, "LevelSelectRecordPanel", LabelZOrder);
+			Badge.mPanel->SetColorAndOpacity(BadgePanelColor);
+			Badge.mPanel->SetOutlineColor(Saved ? VipSavedOutline : VipDeadOutline);
+
+			Badge.mIcon = AddDecoration<Engine::UImage>(*mRootCanvas, "LevelSelectRecordIcon", LabelZOrder);
+			Badge.mIcon->SetColorAndOpacity(Saved ? VipSavedFill : VipDeadFill);
+			Badge.mIcon->SetOutlineColor(Saved ? VipSavedOutline : VipDeadOutline);
+
+			Badge.mHead = AddDecoration<Engine::UImage>(*mRootCanvas, "LevelSelectRecordHead", LabelZOrder);
+			Badge.mHead->SetColorAndOpacity(Saved ? VipSavedPerson : VipDeadPerson);
+			Badge.mBody = AddDecoration<Engine::UImage>(*mRootCanvas, "LevelSelectRecordBody", LabelZOrder);
+			Badge.mBody->SetColorAndOpacity(Saved ? VipSavedPerson : VipDeadPerson);
+
+			// 추락은 VIP 칸처럼 사람 위에 빨간 X를 겹친다
+			if (!Saved) {
+				Badge.mCrossA = AddDecoration<Engine::UImage>(*mRootCanvas, "LevelSelectRecordCross", LabelZOrder);
+				Badge.mCrossA->SetColorAndOpacity(VipDeadCross);
+				Badge.mCrossA->SetRenderAngle(45.0f);
+				Badge.mCrossB = AddDecoration<Engine::UImage>(*mRootCanvas, "LevelSelectRecordCross", LabelZOrder);
+				Badge.mCrossB->SetColorAndOpacity(VipDeadCross);
+				Badge.mCrossB->SetRenderAngle(-45.0f);
+			}
+
+			Badge.mLabel = AddDecoration<Engine::UTextBlock>(*mRootCanvas, "LevelSelectRecordLabel", LabelZOrder);
+			Badge.mLabel->SetText(Core::FString{Saved ? "구출" : "추락"});
+			Badge.mLabel->SetColorAndOpacity(BadgeLabelColor);
+			Badge.mLabel->SetHorizontalAlignment(Engine::EWidgetHorizontalAlignment::Left);
+			Badge.mLabel->SetVerticalAlignment(Engine::EWidgetVerticalAlignment::Center);
+
+			Badge.mCount = AddDecoration<Engine::UTextBlock>(*mRootCanvas, "LevelSelectRecordCount", LabelZOrder);
+			Badge.mCount->SetColorAndOpacity(Saved ? BadgeSavedCount : BadgeFellCount);
+			Badge.mCount->SetHorizontalAlignment(Engine::EWidgetHorizontalAlignment::Right);
+			Badge.mCount->SetVerticalAlignment(Engine::EWidgetVerticalAlignment::Center);
+		}
+	}
+
+	void ULevelSelectOverlayWidget::ApplyRecordLayout(bool HasLabel, Int32 LabelIndex, float CenterX, float Opacity, float Scale) {
+		const Engine::AHUD* Hud{GetOwningHUD()};
+		const Engine::UWorld* World{Hud != nullptr ? Hud->GetWorld() : nullptr};
+		Uint32 Counts[2]{};
+		// 기록이 없으면(아직 클리어 안 함, 앞 스테이지를 다시 해 지워짐) 배지를 숨긴다
+		const bool Shown{HasLabel && Engine::UStageClearSubsystem::GetStageRecord(World, LabelIndex, Counts[0], Counts[1])};
+
+		// 동그라미 맨 위 가장자리에 배지 가운데가 걸치게 두 개를 나란히 놓는다
+		const float RingTop{HasLabel ? -GetNodeDiameter(LabelIndex) * 0.5f : 0.0f};
+		const float Width{BadgeWidth * Scale};
+		const float Height{BadgeHeight * Scale};
+		const float IconSize{BadgeIconSize * Scale};
+
+		for (Int32 Slot{}; Slot < 2; ++Slot) {
+			FRecordBadge& Badge{mRecordBadges[Slot]};
+			const float X{CenterX + (Slot == 0 ? -1.0f : 1.0f) * (Width + BadgeGap * Scale) * 0.5f};
+			const float Left{X - Width * 0.5f};
+
+			for (Engine::UWidget* Widget : {static_cast<Engine::UWidget*>(Badge.mPanel), static_cast<Engine::UWidget*>(Badge.mIcon), static_cast<Engine::UWidget*>(Badge.mHead),
+					static_cast<Engine::UWidget*>(Badge.mBody), static_cast<Engine::UWidget*>(Badge.mCrossA), static_cast<Engine::UWidget*>(Badge.mCrossB),
+					static_cast<Engine::UWidget*>(Badge.mLabel), static_cast<Engine::UWidget*>(Badge.mCount)}) {
+				SetShown(Widget, Shown);
+
+				if (Widget != nullptr) {
+					Widget->SetRenderOpacity(Opacity);
+				}
+			}
+
+			if (!Shown) {
+				continue;
+			}
+
+			PlaceCentered(Badge.mPanel, X, RingTop, Width, Height);
+			Badge.mPanel->SetCornerRadius(Height * 0.5f);
+			Badge.mPanel->SetOutlineThickness(BadgeOutline * Scale);
+
+			// 아이콘: VIP 칸과 같은 동그라미 + 사람 모양(추락은 빨간 X)
+			const float IconX{Left + BadgeIconInset * Scale + IconSize * 0.5f};
+			const float IconTop{RingTop - IconSize * 0.5f};
+			PlaceCentered(Badge.mIcon, IconX, RingTop, IconSize, IconSize);
+			Badge.mIcon->SetCornerRadius(IconSize * 0.5f);
+			Badge.mIcon->SetOutlineThickness(std::max(IconSize * VipOutlineRatio, 1.0f));
+
+			const float HeadSize{IconSize * VipHeadRatio};
+			PlaceCentered(Badge.mHead, IconX, IconTop + IconSize * VipHeadTopRatio + HeadSize * 0.5f, HeadSize, HeadSize);
+			Badge.mHead->SetCornerRadius(HeadSize * 0.5f);
+
+			const float BodyHeight{IconSize * VipBodyHeightRatio};
+			PlaceCentered(Badge.mBody, IconX, IconTop + IconSize * VipBodyTopRatio + BodyHeight * 0.5f, IconSize * VipBodyWidthRatio, BodyHeight);
+			Badge.mBody->SetCornerRadius(BodyHeight);
+
+			for (Engine::UImage* Stroke : {Badge.mCrossA, Badge.mCrossB}) {
+				if (Stroke != nullptr) {
+					const float Thickness{IconSize * VipCrossThicknessRatio};
+					PlaceCentered(Stroke, IconX, RingTop, IconSize * VipCrossLengthRatio, Thickness);
+					Stroke->SetCornerRadius(Thickness * 0.5f);
+				}
+			}
+
+			// 글자: 아이콘 오른쪽에 이름, 오른쪽 끝에 숫자
+			const float TextLeft{IconX + IconSize * 0.5f + 10.0f * Scale};
+			const float TextRight{Left + Width - BadgeTextInset * Scale};
+			const float TextWidth{std::max(TextRight - TextLeft, 1.0f)};
+
+			Badge.mLabel->SetFontSize(BadgeLabelFontSize * Scale);
+			PlaceCentered(Badge.mLabel, TextLeft + TextWidth * 0.5f, RingTop, TextWidth, Height);
+
+			Badge.mCount->SetText(Core::FString{std::to_string(Counts[Slot])});
+			Badge.mCount->SetFontSize(BadgeCountFontSize * Scale);
+			PlaceCentered(Badge.mCount, TextLeft + TextWidth * 0.5f, RingTop, TextWidth, Height);
+		}
 	}
 
 	void ULevelSelectOverlayWidget::BuildVipWidgets(const Engine::UWorld* World) {

@@ -22,7 +22,7 @@ namespace Engine {
 		// 클리어 후 용암을 기다리는데 맵에 남은 군중이 없을 때의 배속 배율
 		static constexpr float LavaRushEmptyScale{16.0f};
 		// 용암을 기다린 지 실제 LavaRushLateDelaySeconds가 지나도 안 끝나면(끼인 사람, 같은 길을 계속 도는 사람) 이 배율로 용암을 빨리 채운다
-		static constexpr float LavaRushLateScale{100.0f};
+		static constexpr float LavaRushLateScale{1000.0f};
 		static constexpr float LavaRushLateDelaySeconds{8.0f};
 
 		UFastForwardSubsystem();
@@ -42,6 +42,8 @@ namespace Engine {
 		// 지금 상황에 맞는 배속 배율
 		float ChooseScale() const;
 		void SetScale(float Scale);
+		// 월드 배속 상한(20배)을 넘는 용암 대기 배속은 스테이지 타이머를 직접 앞당겨 채운다
+		void AdvanceLavaBeyondCap(float DeltaTime);
 
 	private:
 		float mScale{1.0f};

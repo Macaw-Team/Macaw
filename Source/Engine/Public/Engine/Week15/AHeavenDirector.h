@@ -267,19 +267,19 @@ namespace Engine {
 		// 장면 1 카메라: 출구 입구 쪽으로 떨어진 수평 거리(m), 높이(m), 바라보는 높이(목적지 위 m), 입구 정면에서 옆으로 돌린 각(도).
 		// 거리와 높이가 같으면 45도 위에서 내려다본다. 보는 동안 Goal Drift Height(m)만큼 천천히 오른다
 		UPROPERTY(Edit, Serialize, Category = "Heaven Stage")
-		float mGoalCameraDistance{48.0f};
+		float mGoalCameraDistance{26.0f};
 
 		UPROPERTY(Edit, Serialize, Category = "Heaven Stage")
-		float mGoalCameraHeight{44.0f};
+		float mGoalCameraHeight{12.0f};
 
 		UPROPERTY(Edit, Serialize, Category = "Heaven Stage")
 		float mGoalLookHeight{2.0f};
 
 		UPROPERTY(Edit, Serialize, Category = "Heaven Stage")
-		float mGoalDriftHeight{4.0f};
+		float mGoalDriftHeight{2.0f};
 
 		UPROPERTY(Edit, Serialize, Category = "Heaven Stage")
-		float mGoalCameraYawOffset{20.0f};
+		float mGoalCameraYawOffset{35.0f};
 
 		// 장면 2(하늘): 카메라 자리와 좌우 방향은 그대로 두고 고개(pitch)만 들어 하늘을 보는 시간(초)과, 다 들었을 때의 각(도, 위가 +).
 		// 시작할 때 천국이 드러나고, 다 든 뒤 천국 카메라로 이어진다

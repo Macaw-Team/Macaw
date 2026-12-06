@@ -40,6 +40,9 @@ namespace Engine {
 		void SetPaused(bool Paused);
 		bool IsPaused() const;
 
+		// 흐른 시간을 Seconds만큼 앞당긴다. 월드 배속 상한(UWorldSettings TimeDilation 20배)을 넘는 빨리 감기용(UFastForwardSubsystem)
+		void AdvanceSeconds(float Seconds);
+
 	private:
 		// 제한 시간(초)
 		UPROPERTY(Edit, Serialize, Category = "Stage Timer", Getter = GetTimeLimitSeconds, Setter = SetTimeLimitSeconds)

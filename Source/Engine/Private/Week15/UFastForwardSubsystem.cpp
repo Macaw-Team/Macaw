@@ -10,8 +10,11 @@
 #include "Engine/UWorldSettings.h"
 #include "Engine/Week15/AGameplayHUD.h"
 #include "Engine/Week15/AMainMenuGameMode.h"
+#include "Engine/Week15/AStageTimer.h"
 #include "Engine/Week15/UHeavenTransitionSubsystem.h"
 #include "Engine/Week15/UStageClearSubsystem.h"
+
+#include <cmath>
 
 namespace Engine {
 
@@ -34,6 +37,34 @@ namespace Engine {
 		Engine::UWorldSubsystem::Tick(DeltaTime);
 
 		SetScale(ChooseScale());
+		AdvanceLavaBeyondCap(DeltaTime);
+	}
+
+	void UFastForwardSubsystem::AdvanceLavaBeyondCap(float DeltaTime) {
+		// 월드 배속은 UWorldSettings에서 20배로 묶인다. 용암 대기 마지막 배속(LavaRushLateScale)은 그보다 크므로
+		// 모자란 만큼은 스테이지 타이머만 앞당겨 용암을 채운다(군중·물리는 20배 그대로라 한 프레임에 크게 튀지 않는다)
+		if (mScale != LavaRushLateScale || !std::isfinite(DeltaTime) || DeltaTime <= 0.0f) {
+			return;
+		}
+
+		Engine::UWorld* World{GetWorld()};
+		const Engine::UWorldSettings* WorldSettings{World != nullptr ? World->GetWorldSettings() : nullptr};
+
+		if (WorldSettings == nullptr || WorldSettings->GetTimeDilation() <= 0.0f) {
+			return;
+		}
+
+		const float Applied{WorldSettings->GetTimeDilation()};
+		const float Wanted{mBaseTimeDilation * mScale};
+
+		if (Wanted <= Applied) {
+			return;
+		}
+
+		if (Engine::AStageTimer* Timer{Engine::AStageTimer::FindInWorld(World)}) {
+			// DeltaTime은 이미 Applied배 된 게임 시간이다. 실제 시간으로 되돌려 Wanted배와의 차이만 더한다
+			Timer->AdvanceSeconds(DeltaTime / Applied * (Wanted - Applied));
+		}
 	}
 
 	bool UFastForwardSubsystem::IsFastForwarding() const {

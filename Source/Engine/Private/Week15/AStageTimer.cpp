@@ -37,6 +37,14 @@ namespace Engine {
 		return mPaused;
 	}
 
+	void AStageTimer::AdvanceSeconds(float Seconds) {
+		if (!std::isfinite(Seconds) || Seconds <= 0.0f) {
+			return;
+		}
+
+		mElapsedSeconds = std::min(mElapsedSeconds + Seconds, mTimeLimitSeconds);
+	}
+
 	AStageTimer* AStageTimer::FindInWorld(const Engine::UWorld* World) {
 		if (World == nullptr) {
 			return nullptr;
