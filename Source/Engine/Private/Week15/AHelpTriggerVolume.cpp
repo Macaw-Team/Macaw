@@ -41,6 +41,8 @@ namespace Engine {
 		mPopupPending = false;
 		mPopupDone = false;
 		mDemoPreloaded = false;
+		// 레벨 시작 팝업은 볼륨에 들어가지 않아도 곧바로 띄운다. HUD나 다른 창이 준비될 때까지 Tick에서 다시 시도한다
+		mPopupPending = mPopupOnLevelStart && !mPopupBody.empty();
 
 		if (Engine::UBoxComponent* TriggerBox{GetTriggerBox()}) {
 			mOverlapHandle = TriggerBox->GetOnComponentBeginOverlap().AddDynamic(this, &Engine::AHelpTriggerVolume::HandleBeginOverlap);
@@ -301,6 +303,16 @@ namespace Engine {
 			Hud->ShowControlsHint(GetKeyMask());
 			mTriggered = true;
 		}
+	}
+
+	bool AHelpTriggerVolume::IsPopupOnLevelStart() const {
+		return mPopupOnLevelStart;
+	}
+
+	bool AHelpTriggerVolume::SetPopupOnLevelStart(bool OnStart) {
+		mPopupOnLevelStart = OnStart;
+
+		return true;
 	}
 
 	Core::FString AHelpTriggerVolume::GetPopupKey() const {
