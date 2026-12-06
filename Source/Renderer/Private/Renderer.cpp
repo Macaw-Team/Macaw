@@ -243,6 +243,7 @@ namespace Renderer {
         mAdditiveBlend.Reset();
         mViewBuffer.Reset();
         mMaterialGraphFrameBuffer.Reset();
+        mOcclusionFadeBuffer.Reset();
         mLandscapeLodBuffer.Reset();
         mLandscapeBrushBuffer.Reset();
         mLandscapeWeightmapBuffer.Reset();
@@ -1306,6 +1307,10 @@ namespace Renderer {
             return false;
         }
 
+        if (!mOcclusionFadeBuffer.Create(mDevice.Get(), BufferError)) {
+            return false;
+        }
+
         mMaterialGraphStartTime = std::chrono::steady_clock::now();
 
         if (!mLineViewBuffer.Create(mDevice.Get(), BufferError)) {
@@ -2284,6 +2289,13 @@ namespace Renderer {
             }
         }
 
+        // 카메라를 가리는 메시는 표면 패스에서 화면 격자 무늬로 일부 픽셀을 버립니다(OcclusionFade.hlsli). 값이 바뀔 때만 올립니다
+        constexpr Index_t OcclusionFadeSlot{11};
+        float LastOcclusionFade{-1.0f};
+        const auto OcclusionFadeOf{[](const Renderer::FMeshDrawCommand& Command) {
+            return Command.mParticleInstance != nullptr || Command.mBatInstance != nullptr ? 0.0f : Command.mPrimitive->mProxy->mOcclusionFade;
+        }};
+
         Renderer::FMaterialPipeline* LastPipeline{};
         Asset::UMaterial* LastMaterial{};
         bool GraphResourcesBound{};
@@ -2313,7 +2325,8 @@ namespace Renderer {
 
             if (Command.mPipeline->IsInstanced() && (!TranslucencyPass || Command.mParticleInstance != nullptr)) {
                 while (End < Commands.size() && Commands[End].mPipeline == Command.mPipeline && Commands[End].mMaterial == Command.mMaterial && Commands[End].mMesh == Command.mMesh && Commands[End].mFirstIndex == Command.mFirstIndex && Commands[End].mIndexCount == Command.mIndexCount) {
-                    if ((TranslucencyPass && Commands[End].mParticleInstance == nullptr) || (MarkDecalReceivers && ReceivesDecals(Commands[End]) != Receives)) {
+                    // 같은 메시라도 가림 페이드 값이 다르면 한 인스턴스 드로로 묶지 않습니다
+                    if ((TranslucencyPass && Commands[End].mParticleInstance == nullptr) || (MarkDecalReceivers && ReceivesDecals(Commands[End]) != Receives) || (SurfacePass && OcclusionFadeOf(Commands[End]) != OcclusionFadeOf(Command))) {
                         break;
                     }
 
@@ -2473,6 +2486,16 @@ namespace Renderer {
                 }
             }
 
+            if (SurfacePass && mOcclusionFadeBuffer.IsCreated()) {
+                const float OcclusionFade{OcclusionFadeOf(Command)};
+
+                if (OcclusionFade != LastOcclusionFade) {
+                    mOcclusionFadeBuffer.Update(mContext.Get(), FVector4{OcclusionFade, 0.0f, 0.0f, 0.0f});
+                    mOcclusionFadeBuffer.Bind(mContext.Get(), EShaderStage::Pixel, OcclusionFadeSlot);
+                    LastOcclusionFade = OcclusionFade;
+                }
+            }
+
             if (Command.mPipeline->IsInstanced()) {
                 mContext->DrawIndexedInstanced(Command.mIndexCount, InstanceCount, FirstIndex, 0, static_cast<UINT>(First));
             } else {
@@ -2511,6 +2534,11 @@ namespace Renderer {
 
         mMeshInstanceBuffer.Unbind(mContext.Get(), 4);
         mLandscapeLodBuffer.Unbind(mContext.Get(), LodStages, 7);
+
+        if (LastOcclusionFade >= 0.0f) {
+            // 다른 경로의 드로가 지난 값을 읽지 않도록 풉니다. 묶지 않은 슬롯은 0(불투명)으로 읽힙니다
+            mOcclusionFadeBuffer.Unbind(mContext.Get(), EShaderStage::Pixel, OcclusionFadeSlot);
+        }
         if (Brush != nullptr) {
             mLandscapeBrushBuffer.Unbind(mContext.Get(), EShaderStage::Pixel, BrushConstantsSlot);
         }

@@ -326,6 +326,21 @@ namespace Renderer {
     }
 
     /**
+     * @brief 프록시를 그대로 두고 가림 페이드 정도와 외곽선 여부만 바꿉니다. 렌더러가 드로마다 이 값을 읽습니다.
+     */
+    void Renderer::FScene::UpdatePrimitiveHighlight(const Core::FGuid& Id, float OcclusionFade, bool RenderOutline) {
+        const auto Position{mIndices.find(Id)};
+
+        if (Position == mIndices.end()) {
+            return;
+        }
+
+        Engine::FPrimitiveSceneProxy& Proxy{*mPrimitives[Position->second].mProxy};
+        Proxy.mOcclusionFade = OcclusionFade;
+        Proxy.mRenderOutline = RenderOutline;
+    }
+
+    /**
      * @brief 지정한 프리미티브의 월드 행렬과 경계 상자를 갱신합니다.
      */
     void Renderer::FScene::UpdatePrimitiveTransform(const Core::FGuid& Id, const FMatrix& World, const FBox& Bounds) {

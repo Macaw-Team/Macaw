@@ -251,6 +251,27 @@ namespace Engine {
         void SetHiddenInGame(bool HiddenInGame);
 
         /**
+         * @brief 카메라를 가려 비워 그리는 정도를 반환합니다. 0이면 불투명입니다.
+         */
+        float GetOcclusionFade() const;
+
+        /**
+         * @brief 카메라를 가려 비워 그리는 정도를 바꿉니다. 프록시를 다시 만들지 않고 렌더 장면 값만 바꿔 매 프레임 불러도 가볍습니다.
+         * @param Fade 0이면 불투명, 1에 가까울수록 화면 격자 무늬로 더 많은 픽셀을 버립니다. 0~1로 자릅니다.
+         */
+        void SetOcclusionFade(float Fade);
+
+        /**
+         * @brief 외곽선과 가려진 부분 실루엣을 덧그리는지 반환합니다.
+         */
+        bool IsOutlineEnabled() const;
+
+        /**
+         * @brief 외곽선과 가려진 부분 실루엣을 덧그릴지 바꿉니다. 플레이어 위치 표시용입니다.
+         */
+        void SetOutlineEnabled(bool Enabled);
+
+        /**
          * @brief 컴포넌트 겹침 시작 이벤트를 반환합니다.
          * @return 이 컴포넌트가 소유한 이벤트 델리게이트의 참조입니다.
          */
@@ -457,6 +478,11 @@ namespace Engine {
         void InitializeSceneProxy(Engine::FPrimitiveSceneProxy& Proxy) const;
 
         /**
+         * @brief 가림 페이드와 외곽선 값을 이미 만든 렌더 프록시에 보냅니다.
+         */
+        void SendHighlightToScene() const;
+
+        /**
          * @brief 바디 셋업의 형상으로 월드 물리 장면에 바디를 만듭니다.
          * @note 바디를 여러 개 만드는 하위 클래스는 재정의하고, 바디 하나로 충분할 때 이 구현을 호출합니다.
          */
@@ -526,6 +552,16 @@ namespace Engine {
          * @brief 렌더 장면에 프록시가 생성되었는지 여부입니다.
          */
         bool mRenderStateCreated{};
+
+        /**
+         * @brief 카메라 가림 페이드 정도(런타임 전용, 저장하지 않음)입니다. 0이면 불투명입니다.
+         */
+        float mOcclusionFade{};
+
+        /**
+         * @brief 외곽선 표시 여부(런타임 전용, 저장하지 않음)입니다.
+         */
+        bool mOutlineEnabled{};
 
         /**
          * @brief 기본 UV에 곱할 셀 크기입니다.

@@ -123,6 +123,15 @@ namespace Engine {
             return false;
         }
 
+        /**
+         * @brief 프록시를 다시 만들지 않고 가림 페이드 정도와 외곽선 여부만 바꿉니다.
+         * @param[in] Id 장면 프리미티브의 식별자입니다.
+         * @param[in] OcclusionFade 0이면 불투명, 1에 가까울수록 많이 비워 그립니다.
+         * @param[in] RenderOutline 외곽선과 가려진 실루엣을 덧그릴지 여부입니다.
+         */
+        virtual void UpdatePrimitiveHighlight(const Core::FGuid&, float, bool) {
+        }
+
         virtual void RemovePrimitive(const Core::FGuid& Id) = 0;
 
         /**

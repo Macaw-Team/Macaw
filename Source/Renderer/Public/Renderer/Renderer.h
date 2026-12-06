@@ -662,6 +662,11 @@ namespace Renderer {
         RenderCore::TConstantBuffer<FVector4> mMaterialGraphFrameBuffer{};
 
         /**
+         * @brief 카메라를 가리는 메시를 비워 그리는 정도(x)를 픽셀 셰이더 b11에 넘기는 상수 버퍼입니다. OcclusionFade.hlsli와 짝입니다.
+         */
+        RenderCore::TConstantBuffer<FVector4> mOcclusionFadeBuffer{};
+
+        /**
          * @brief Time 표현식의 기준 시각입니다.
          */
         std::chrono::steady_clock::time_point mMaterialGraphStartTime{std::chrono::steady_clock::now()};

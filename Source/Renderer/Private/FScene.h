@@ -132,6 +132,11 @@ namespace Renderer {
         bool UpdateBatInstances(const Core::FGuid& Id, std::shared_ptr<const Engine::FBatRenderData> Data, const FBox& Bounds) override;
 
         /**
+         * @copydoc Engine::FSceneInterface::UpdatePrimitiveHighlight
+         */
+        void UpdatePrimitiveHighlight(const Core::FGuid& Id, float OcclusionFade, bool RenderOutline) override;
+
+        /**
          * @brief 식별자에 해당하는 프리미티브와 관련 GPU 리소스를 제거합니다.
          * @param[in] Id 장면 프리미티브의 식별자입니다.
          */

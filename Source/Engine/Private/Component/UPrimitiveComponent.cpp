@@ -247,6 +247,47 @@ namespace Engine {
         Proxy.mCastFarShadow = mCastFarShadow;
         Proxy.mReceiveShadow = mReceiveShadow;
         Proxy.mReceivesDecals = mReceivesDecals;
+        Proxy.mOcclusionFade = mOcclusionFade;
+        Proxy.mRenderOutline = mOutlineEnabled;
+    }
+
+    /**
+     * @brief 이미 만든 프록시가 있으면 렌더 장면 값만 바꿉니다. 아직 없으면 프록시를 만들 때 InitializeSceneProxy가 복사합니다.
+     */
+    void Engine::UPrimitiveComponent::SendHighlightToScene() const {
+        if (!mRenderStateCreated || GetWorld() == nullptr || GetWorld()->GetScene() == nullptr) {
+            return;
+        }
+
+        GetWorld()->GetScene()->UpdatePrimitiveHighlight(GetGuid(), mOcclusionFade, mOutlineEnabled);
+    }
+
+    float Engine::UPrimitiveComponent::GetOcclusionFade() const {
+        return mOcclusionFade;
+    }
+
+    void Engine::UPrimitiveComponent::SetOcclusionFade(float Fade) {
+        const float Clamped{std::isfinite(Fade) ? std::clamp(Fade, 0.0f, 1.0f) : 0.0f};
+
+        if (Clamped == mOcclusionFade) {
+            return;
+        }
+
+        mOcclusionFade = Clamped;
+        SendHighlightToScene();
+    }
+
+    bool Engine::UPrimitiveComponent::IsOutlineEnabled() const {
+        return mOutlineEnabled;
+    }
+
+    void Engine::UPrimitiveComponent::SetOutlineEnabled(bool Enabled) {
+        if (Enabled == mOutlineEnabled) {
+            return;
+        }
+
+        mOutlineEnabled = Enabled;
+        SendHighlightToScene();
     }
 
     /**
