@@ -142,7 +142,8 @@ namespace Engine {
 		// 거리에 따라 줄인 흔들림과 소리
 		float Falloff(const FVector& Location, float ReferenceDistance) const;
 		FVector GetListenerLocation() const;
-		void PlayShake(float Strength, float Duration, float Frequency) const;
+		// 카메라를 흔들고, 충분히 센 흔들림이면 지진 소리도 낸다
+		void PlayShake(float Strength, float Duration, float Frequency);
 		void PlaySound(const Core::FString& Path, float Volume) const;
 
 		bool IsCellArea(float MinX, float MinY, float MaxX, float MaxY) const;
@@ -320,6 +321,22 @@ namespace Engine {
 		UPROPERTY(Edit, Serialize, Category = "Collapse Feedback")
 		Core::FString mHeartbeatSound{"Audio/Week15/Collapse/heartbeat.wav"};
 
+		// 카메라가 흔들릴 때(지진) 나는 땅울림 소리
+		UPROPERTY(Edit, Serialize, Category = "Collapse Feedback")
+		Core::FString mQuakeSound{"Audio/Week15/Collapse/earthquake.wav"};
+
+		// 흔들림 세기 1일 때 지진 소리 볼륨(0~1). 세기에 비례해 커지고 1에서 멈춘다
+		UPROPERTY(Edit, Serialize, Category = "Collapse Feedback")
+		float mQuakeVolume{0.8f};
+
+		// 이보다 약한 흔들림(파편 하나 떨어짐 등)에는 지진 소리를 내지 않는다
+		UPROPERTY(Edit, Serialize, Category = "Collapse Feedback")
+		float mQuakeMinStrength{0.2f};
+
+		// 지진 소리가 겹쳐 울리지 않게 두는 최소 간격(초). 이 안의 더 센 흔들림은 그대로 소리를 낸다
+		UPROPERTY(Edit, Serialize, Category = "Collapse Feedback")
+		float mQuakeCooldown{1.5f};
+
 		// 3단계 심장박동 간격(초)
 		UPROPERTY(Edit, Serialize, Category = "Collapse Feedback")
 		float mHeartbeatInterval{0.85f};
@@ -376,6 +393,9 @@ namespace Engine {
 		CoreUObject::TObjectRef<Engine::UCollapseVignetteWidget> mVignette{};
 		Int32 mVignetteAttempts{};
 		float mVignetteAmount{};
+		// 마지막 지진 소리를 낸 시각(mElapsed)과 그때의 세기
+		float mLastQuakeTime{-100.0f};
+		float mLastQuakeStrength{};
 		float mHeartPulse{};
 
 		std::mt19937 mRandom{std::random_device{}()};

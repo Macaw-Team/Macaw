@@ -139,6 +139,8 @@ namespace Engine {
 		void EmitOnBody(Engine::UParticleSystemComponent& Effect, Index_t Emitter, Uint32 Count, float SinkDepth);
 		// 실패 화면을 HUD에 띄운다
 		void ShowFailedScreen();
+		// 구출하지 못한(대기 중인) VIP를 사망으로 바꾼다(UVipRecordSubsystem)
+		void MarkVipsDead() const;
 		// 이번 프레임에 다시 하기 키(R·Enter·Space)가 눌렸는지 여부
 		bool WasRetryKeyPressed() const;
 

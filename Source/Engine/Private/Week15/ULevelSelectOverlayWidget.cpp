@@ -17,11 +17,13 @@
 #include "Engine/UI/UImage.h"
 #include "Engine/UI/UTextBlock.h"
 #include "Engine/UWorld.h"
+#include "Engine/Week15/UStageClearSubsystem.h"
 #include "Engine/Week15/UVipRecordSubsystem.h"
 #include "Engine/Week15/Week15Levels.h"
 
 #include <algorithm>
 #include <cmath>
+#include <string>
 #include <utility>
 
 namespace Engine {
@@ -85,6 +87,9 @@ namespace Engine {
 		constexpr float NameFontSize{88.0f};
 		constexpr float StageLabelY{-96.0f};
 		constexpr float NameLabelY{12.0f};
+		// 이름 아래 기록 줄(구출·추락)
+		constexpr float RecordFontSize{36.0f};
+		constexpr float RecordLabelY{104.0f};
 		constexpr float LabelHeightPerFontSize{1.5f};
 		constexpr float LabelSidePadding{60.0f};
 
@@ -599,6 +604,16 @@ namespace Engine {
 		mNameLabel = NameLabel.get();
 		mRootCanvas->AddChild(std::move(NameLabel));
 
+		std::unique_ptr<Engine::UTextBlock> RecordLabel{CoreUObject::NewObject<Engine::UTextBlock>()};
+		RecordLabel->SetName("LevelSelectRecordLabel");
+		RecordLabel->SetFontSize(RecordFontSize);
+		RecordLabel->SetColorAndOpacity(White);
+		RecordLabel->SetHorizontalAlignment(Engine::EWidgetHorizontalAlignment::Center);
+		RecordLabel->SetVerticalAlignment(Engine::EWidgetVerticalAlignment::Center);
+		RecordLabel->SetZOrder(LabelZOrder);
+		mRecordLabel = RecordLabel.get();
+		mRootCanvas->AddChild(std::move(RecordLabel));
+
 		// 흐린 배경 위에 보이도록 띠를 오버레이 안에 둔다. HUD에 직접 올리지 않으므로 소유 HUD와 초기화를 여기서 챙긴다
 		std::unique_ptr<Engine::UControlsBarWidget> ControlsBar{CoreUObject::NewObject<Engine::UControlsBarWidget>()};
 		ControlsBar->SetName("LevelSelectControlsBar");
@@ -700,6 +715,21 @@ namespace Engine {
 			mNameLabel->SetFontSize(NameFontSize * Scale);
 			mNameLabel->SetRenderOpacity(LabelOpacity);
 			PlaceCentered(mNameLabel, LabelX, NameLabelY * Scale, LabelWidth, NameFontSize * Scale * LabelHeightPerFontSize);
+		}
+
+		// 그 스테이지의 최근 클리어 기록. 기록이 없으면(아직 클리어 안 함, 앞 스테이지를 다시 해 지워짐) 비운다
+		if (mRecordLabel != nullptr) {
+			const Engine::AHUD* Hud{GetOwningHUD()};
+			const Engine::UWorld* World{Hud != nullptr ? Hud->GetWorld() : nullptr};
+			Uint32 Rescued{};
+			Uint32 Fell{};
+			const bool HasRecord{HasLabel && Engine::UStageClearSubsystem::GetStageRecord(World, LabelIndex, Rescued, Fell)};
+
+			mRecordLabel->SetVisibility(HasRecord ? Engine::ESlateVisibility::HitTestInvisible : Engine::ESlateVisibility::Collapsed);
+			mRecordLabel->SetText(HasRecord ? "구출 " + std::to_string(Rescued) + "  ·  추락 " + std::to_string(Fell) : Core::FString{});
+			mRecordLabel->SetFontSize(RecordFontSize * Scale);
+			mRecordLabel->SetRenderOpacity(LabelOpacity);
+			PlaceCentered(mRecordLabel, LabelX, RecordLabelY * Scale, LabelWidth, RecordFontSize * Scale * LabelHeightPerFontSize);
 		}
 
 		ApplyVipLayout();

@@ -72,6 +72,8 @@ namespace Engine {
 		// 마지막 연출 카메라와 승천하는 플레이어를 옮긴다
 		void UpdateFinale(float DeltaTime);
 		// 승천하는 플레이어 몸을 군중과 같은 빛기둥(P_AscendTrail의 Beam)으로 감싼다
+		// 로고가 다 찬 뒤 클릭하면 처음 화면(MainMenu)으로 넘어간다
+		void ReturnToMainMenu();
 		void SpawnPlayerBeam(const FVector& BodyCenter, const Engine::FCrowdSettings& Settings, float DeltaTime);
 		// 로고 가운데(월드)와 로고가 향하는 쪽 단위 벡터
 		FVector GetLogoCenter() const;
@@ -291,6 +293,9 @@ namespace Engine {
 		// 왼쪽 위 살린 사람 수(HUD가 소유)와 로고를 만드는 인원
 		CoreUObject::TObjectRef<Engine::UHeavenRescuedWidget> mRescuedWidget{};
 		Uint32 mRescued{};
+		// 로고가 다 찼는지(이때부터 클릭하면 처음 화면으로), 처음 화면으로 넘어가기 시작했는지
+		bool mLogoDone{};
+		bool mReturning{};
 		FVector mAnchor{};
 		float mTime{};
 		float mZoom{1.0f};

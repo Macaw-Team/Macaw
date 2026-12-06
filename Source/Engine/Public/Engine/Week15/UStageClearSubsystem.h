@@ -25,7 +25,8 @@ namespace Engine {
 	// 종료 조건(12/7): 스테이지가 끝날 때(용암이 다 차오름, 또는 맵에 걷는 군중이 한 명도 안 남음) 구출이 0명이면 클리어가 아니라 실패(UStageFailSubsystem)다
 	// 스위치를 밟을 수 있는(우리에 갇히지 않은) 군중이 한 명도 안 남으면 용암을 기다리지 않고 바로 끝낸다: 구출이 있으면 클리어, 없으면 실패
 	// 스테이지마다 구출·추락 인원을 게임 인스턴스 세션 값에 남긴다. 다음 스테이지는 앞 스테이지 구출 인원만큼 첫 스포너에 사람을 더하고,
-	// 추락 수(UCrowdCounterWidget)는 앞 스테이지들의 합(GetCarriedFell)을 이어서 센다. 메인 메뉴로 돌아가면 모두 지운다
+	// 추락 수(UCrowdCounterWidget)는 앞 스테이지들의 합(GetCarriedFell)을 이어서 센다
+	// 남긴 값은 그 스테이지의 최근 클리어 기록이라 스테이지 선택 화면(GetStageRecord)도 보여 준다. 앞 스테이지를 다시 해 기록이 바뀌면 뒤 스테이지 기록은 지운다
 	// 카메라가 맵 전체를 비추는 궤도로 블렌드한 뒤 맵 중심을 보며 공전하고(AStageClearCameraArea가 있는 맵은 그 영역 안에서 돈다),
 	// 좌클릭·스페이스·엔터를 누르면 스테이지 선택 오버레이를 띄운다.
 	// 스테이지 선택과 전환은 오버레이(ULevelSelectOverlayWidget)가 맡는다. 메인 메뉴에서는 클리어 연출을 하지 않는다.
@@ -58,8 +59,11 @@ namespace Engine {
 		// 띄운 배너가 있으면 사라지게 한다(스테이지 위 천국 연출이 시작할 때도 부른다)
 		void DismissBanner();
 
-		// 앞(지금 판을 뺀) 스테이지들에서 추락·용암으로 잃은 인원의 합. 메인 메뉴로 돌아가면 0부터 다시 센다
+		// 앞 스테이지들(목록에서 지금 판보다 앞)에서 추락·용암으로 잃은 인원의 합
 		static Uint32 GetCarriedFell(const Engine::UWorld* World);
+
+		// LevelIndex번째 스테이지의 최근 클리어 기록(구출, 추락). 기록이 없으면 false
+		static bool GetStageRecord(const Engine::UWorld* World, Int32 LevelIndex, Uint32& OutRescued, Uint32& OutFell);
 
 		// 구출 0명으로 실패시킨다. 클리어 연출 중이면 배너를 거두고 계속 진행 입력을 막는다(천국 연출도 부른다). 실패를 시작했으면 true
 		bool FailNoRescue();
@@ -85,9 +89,10 @@ namespace Engine {
 		bool HasCrowdArrived() const;
 		// 스위치를 밟을 수 있는(갇히지 않은) 군중도, 생길 군중도, 풀려나는 중인 우리도 없는지. 군중이 한 번도 안 나온 맵(이벤트 스폰 전)은 false
 		bool IsCrowdExhausted() const;
-		// 첫 Tick에 한 번: 메인 메뉴면 남긴 값을 모두 지우고, 스테이지면 바로 앞 스테이지 구출 인원만큼 첫 스포너에 사람을 더한다
+		// 첫 Tick에 한 번: 바로 앞 스테이지 구출 인원만큼 첫 스포너에 사람을 더한다
 		void ApplyCarriedCrowd();
 		// 클리어 연출 중 이번 판의 구출·추락 인원을 세션 값에 남긴다(바뀌었을 때만 쓴다). 실패한 판은 남기지 않는다
+		// 남긴 값이 전과 달라지면 뒤 스테이지들의 기록을 지운다(앞 스테이지를 다시 해 결과가 바뀜)
 		void UpdateRescuedRecord();
 		// 플레이어 폰의 위치가 켜져 있는 골 볼륨 안에 있는지 여부
 		bool IsPlayerInGoal() const;
@@ -105,6 +110,14 @@ namespace Engine {
 		bool UpdateCrowdCamera();
 		// 휠 입력으로 클리어 카메라 거리 비율을 바꾼다. 모든 맵(구·로고, 카메라 영역, 맵 전체 공전)에 같이 쓴다
 		void UpdateCrowdZoom(float DeltaTime);
+		// 우클릭 드래그로 궤도 카메라를 수동으로 돌린다(방위·높이각). 조작 중에는 자동 공전을 멈추고, 입력이 끊기면 일정 시간 뒤 재개한다
+		void UpdateManualOrbit(float DeltaTime);
+		// 자유카메라로 넘어가는 이동 키(WASD/QE)를 이번 프레임에 새로 눌렀는지 여부
+		bool WasFreeMoveKeyDown() const;
+		// 지금 카메라 자리·방향에서 자유카메라를 시작한다
+		void EnterFreeCamera();
+		// 자유카메라: 우클릭 드래그로 시선, WASD 이동, Q/E 하강·상승, Shift 가속, 휠 앞뒤 이동, R로 공전 복귀
+		void UpdateFreeCamera(float DeltaTime);
 		// 이번 프레임에 계속 진행 입력이 들어왔는지 여부
 		bool WasContinuePressed() const;
 		// "STAGE COMPLETED" 배너를 HUD에 띄운다. HUD가 없으면 배너 없이 연출만 진행한다
@@ -151,6 +164,16 @@ namespace Engine {
 		// 클리어 카메라 거리 비율(원래 거리 = 1)과 휠로 정한 목표 비율. 모든 맵에서 쓴다
 		float mCrowdZoom{1.0f};
 		float mCrowdZoomTarget{1.0f};
+		// 수동 조작으로 자동 공전 위에 더한 방위(도)·높이각(도). 자동 공전이 재개돼도 그대로 둔다
+		float mManualYawDegrees{};
+		float mManualElevationDegrees{};
+		// 마지막 수동 조작 뒤 지난 시간(초). 시작할 때는 바로 공전하도록 충분히 크게 둔다
+		float mManualIdleSeconds{1.0e9f};
+		// 자유카메라 상태: 켜져 있으면 공전 대신 mFree*로 카메라를 둔다
+		bool mFreeCamera{};
+		FVector mFreeLocation{};
+		float mFreeYawDegrees{};
+		float mFreePitchDegrees{};
 	};
 
 }

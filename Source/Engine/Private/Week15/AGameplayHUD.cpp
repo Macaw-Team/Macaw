@@ -141,6 +141,10 @@ namespace Engine {
 	void AGameplayHUD::BeginPlay() {
 		Engine::AGameHUD::BeginPlay();
 
+		if (const Engine::UGameInstance* GameInstance{GetWorld() != nullptr ? GetWorld()->GetGameInstance() : nullptr}) {
+			mLoopAudio = CoreUObject::MakeObjectRef(GameInstance->GetSubsystem<Engine::UAudioSubsystem>());
+		}
+
 		if (Engine::UControlsBarWidget* ControlsBar{CreateAndAddWidget<Engine::UControlsBarWidget>()}) {
 			ControlsBar->SetIntroDelay(CommandListIntroDelaySeconds + ControlsBarIntroGapSeconds);
 			mControlsBar = CoreUObject::MakeObjectRef(ControlsBar);
@@ -230,10 +234,8 @@ namespace Engine {
 
 	void AGameplayHUD::EndPlay() {
 		// 반복음은 게임 인스턴스의 오디오가 들고 있어 월드가 바뀌어도 남으므로 여기서 멈춘다
-		const Engine::UWorld* World{GetWorld()};
-		const Engine::UGameInstance* GameInstance{World != nullptr ? World->GetGameInstance() : nullptr};
-
-		if (Engine::UAudioSubsystem* Audio{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UAudioSubsystem>() : nullptr}) {
+		// 장면 전환·재시작 때는 월드가 게임 인스턴스와 먼저 끊긴 뒤 불리므로 BeginPlay에서 받아 둔 오디오를 쓴다
+		if (Engine::UAudioSubsystem* Audio{mLoopAudio.Get()}) {
 			Audio->StopLoop(mCrowdWalkLoop);
 			Audio->StopLoop(mSizzleLoop);
 			Audio->StopLoop(mLavaLoop);

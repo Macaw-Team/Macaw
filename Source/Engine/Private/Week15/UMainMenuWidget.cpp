@@ -89,7 +89,7 @@ namespace Engine {
 
 		std::unique_ptr<Engine::UTextBlock> Title{CoreUObject::NewObject<Engine::UTextBlock>()};
 		Title->SetName("MainMenuTitle");
-		Title->SetText("TITLE");
+		Title->SetText("Where Do We Go?");
 		Title->SetColorAndOpacity(TextColor);
 		Title->SetHorizontalAlignment(Engine::EWidgetHorizontalAlignment::Center);
 		Title->SetVerticalAlignment(Engine::EWidgetVerticalAlignment::Center);
