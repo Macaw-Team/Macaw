@@ -14,9 +14,12 @@
 #include "Engine/GameLogic/AEscapeGrid.h"
 #include "Engine/GameLogic/UEscapeCommandSubsystem.h"
 #include "Engine/UGameInstance.h"
+#include "Engine/Week15/MenuButtonSounds.h"
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
+#include <random>
 
 using namespace Core::Literals;
 
@@ -48,6 +51,21 @@ namespace Engine {
 			{"Characters/Pup/SK_Pup/Animations/SK_Pup_Anim_Point.masset", 0.0f},
 		};
 
+		// 명령 확정 소리: 짖는 소리 중 하나를 고르되 바로 전과 같은 소리는 피함
+		void PlayCommandPlaceSound(const Engine::UWorld* World) {
+			constexpr std::size_t Count{std::size(Engine::Week15Sound::CommandPlace)};
+			static std::minstd_rand Random{std::random_device{}()};
+			static std::size_t Last{Count};
+
+			std::size_t Index{std::uniform_int_distribution<std::size_t>{0, Count - 1}(Random)};
+
+			if (Count > 1 && Index == Last) {
+				Index = (Index + 1) % Count;
+			}
+
+			Last = Index;
+			Engine::PlayWeek15Sound(World, Engine::Week15Sound::CommandPlace[Index]);
+		}
 	}
 
 	AEscapeCharacter::AEscapeCharacter() {
@@ -95,7 +113,7 @@ namespace Engine {
 
 		// 좌클릭을 누르면 미리보기 시작(명령이 있는 칸이면 해제)
 		if (Input.WasPressed(Core::EKey::MouseLeft, Core::EInputRoute::Game)) {
-			HandleArrowPress();
+			HandleArrowPress(Input);
 		}
 
 		// F: 범위 안의 루트 아이템(새 명령)을 주움
@@ -124,7 +142,20 @@ namespace Engine {
 			// 좌클릭을 떼면 확정. 떼는 입력을 놓쳐도(포커스 이동 등) 버튼이 올라가 있으면 확정
 			if (!Input.IsDown(Core::EKey::MouseLeft, Core::EInputRoute::Game)) {
 				if (Engine::AEscapeGrid* Grid{mGrid.Get()}; Grid != nullptr && !Grid->IsPendingDestroy()) {
-					Grid->ConfirmPreview();
+					// 방향을 고르지 않은 채 떼면 그때 누르고 있는 WASD 방향, 그것도 없으면 카메라 전방으로 놓음
+					if (Engine::EscapeCommand::UsesDirection(Grid->GetPreviewCommand()) && Grid->GetPreviewDirection() == Engine::EEscapeDirection::None) {
+						Engine::EEscapeDirection Direction{ResolveHeldDirection(Input)};
+
+						if (Direction == Engine::EEscapeDirection::None) {
+							Direction = ResolveCameraRelativeDirection(1.0f, 0.0f);
+						}
+
+						Grid->SetPreviewDirection(Direction != Engine::EEscapeDirection::None ? Direction : Engine::EEscapeDirection::North);
+					}
+
+					if (Grid->ConfirmPreview()) {
+						PlayCommandPlaceSound(GetWorld());
+					}
 				}
 			}
 		} else {
@@ -219,6 +250,7 @@ namespace Engine {
 		}
 
 		mSelectedCommand = Next;
+		Engine::PlayWeek15Sound(GetWorld(), Engine::Week15Sound::CommandCycle);
 
 		if (Engine::AEscapeGrid* Grid{mGrid.Get()}; Grid != nullptr && !Grid->IsPendingDestroy()) {
 			Grid->SetPreviewCommand(mSelectedCommand);
@@ -320,7 +352,7 @@ namespace Engine {
 		return true;
 	}
 
-	void AEscapeCharacter::HandleArrowPress() {
+	void AEscapeCharacter::HandleArrowPress(const Core::FInput& Input) {
 		Engine::AEscapeGrid* Grid{ResolveGrid()};
 
 		if (Grid == nullptr) {
@@ -338,7 +370,9 @@ namespace Engine {
 
 		// 명령이 있는 칸이면 해제
 		if (Grid->GetCommand(Cell) != Engine::EEscapeCommand::None) {
-			Grid->RemoveCommand(Cell);
+			if (Grid->RemoveCommand(Cell)) {
+				Engine::PlayWeek15Sound(GetWorld(), Engine::Week15Sound::CommandRemove);
+			}
 
 			return;
 		}
@@ -347,16 +381,10 @@ namespace Engine {
 			return;
 		}
 
-		// 카메라가 바라보는 수평 방향을 동서남북으로 맞춘 방향으로 미리보기 시작. 떼면 확정
-		// WASD 로 방향을 바꿀 때와 같은 카메라 기준이라 화면 위쪽이 곧 처음 방향이 됨
-		const float YawRadians{GetCameraYaw() * 3.14159265358979323846f / 180.0f};
-		const FVector Forward{std::cos(YawRadians), std::sin(YawRadians), 0.0f};
-		Engine::EEscapeDirection Direction{Engine::EscapeDirection::FromVector(Forward)};
-
-		if (Direction == Engine::EEscapeDirection::None) {
-			Direction = Engine::EEscapeDirection::North;
-		}
-
+		// 방향 전환은 누르는 순간 잡고 있던 WASD 방향(카메라 전방 = W)으로 미리보기 시작. 아무것도 안 잡고 있으면 방향 없이
+		// 사방 선택 파티클이 뜨고, 누른 채 WASD 로 방향을 고르면 그 방향 화살표로 바뀜.
+		// 떼면 확정(끝까지 방향을 고르지 않았으면 카메라 전방으로 놓임)
+		const Engine::EEscapeDirection Direction{Engine::EscapeCommand::UsesDirection(mSelectedCommand) ? ResolveHeldDirection(Input) : Engine::EEscapeDirection::None};
 		Grid->BeginPreview(Cell, mSelectedCommand, Direction);
 	}
 
@@ -376,15 +404,53 @@ namespace Engine {
 			return;
 		}
 
+		const Engine::EEscapeDirection Direction{ResolveCameraRelativeDirection(ForwardInput, RightInput)};
+
+		if (Engine::AEscapeGrid* Grid{mGrid.Get()}; Grid != nullptr && !Grid->IsPendingDestroy()) {
+			const Engine::EEscapeDirection Previous{Grid->GetPreviewDirection()};
+			Grid->SetPreviewDirection(Direction);
+
+			// 방향이 실제로 바뀌었을 때만 소리를 냄
+			if (Grid->GetPreviewDirection() != Previous) {
+				Engine::PlayWeek15Sound(GetWorld(), Engine::Week15Sound::CommandRotate);
+			}
+		}
+	}
+
+	Engine::EEscapeDirection AEscapeCharacter::ResolveCameraRelativeDirection(float ForwardInput, float RightInput) const {
+		if (std::fabs(ForwardInput) < 0.0001f && std::fabs(RightInput) < 0.0001f) {
+			return Engine::EEscapeDirection::None;
+		}
+
 		// 이동과 같은 카메라 기준 축을 사용해 화면 위쪽(W)이 화면에서도 위쪽을 가리키게 함
 		const float YawRadians{GetCameraYaw() * 3.14159265358979323846f / 180.0f};
 		const FVector Forward{std::cos(YawRadians), std::sin(YawRadians), 0.0f};
 		const FVector Right{-Forward.y, Forward.x, 0.0f};
-		const Engine::EEscapeDirection Direction{Engine::EscapeDirection::FromVector(Forward * ForwardInput + Right * RightInput)};
 
-		if (Engine::AEscapeGrid* Grid{mGrid.Get()}; Grid != nullptr && !Grid->IsPendingDestroy()) {
-			Grid->SetPreviewDirection(Direction);
+		return Engine::EscapeDirection::FromVector(Forward * ForwardInput + Right * RightInput);
+	}
+
+	Engine::EEscapeDirection AEscapeCharacter::ResolveHeldDirection(const Core::FInput& Input) const {
+		float ForwardInput{};
+		float RightInput{};
+
+		if (Input.IsDown(Core::EKey::W, Core::EInputRoute::Game)) {
+			ForwardInput += 1.0f;
 		}
+
+		if (Input.IsDown(Core::EKey::S, Core::EInputRoute::Game)) {
+			ForwardInput -= 1.0f;
+		}
+
+		if (Input.IsDown(Core::EKey::D, Core::EInputRoute::Game)) {
+			RightInput += 1.0f;
+		}
+
+		if (Input.IsDown(Core::EKey::A, Core::EInputRoute::Game)) {
+			RightInput -= 1.0f;
+		}
+
+		return ResolveCameraRelativeDirection(ForwardInput, RightInput);
 	}
 
 	void AEscapeCharacter::HandleLookInput(const Core::FInput& Input) {

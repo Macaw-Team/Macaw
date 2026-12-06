@@ -131,6 +131,10 @@ namespace Engine {
         if (!mSimulation->GetStats().mFallStarts.empty()) {
             ++mFallEventSerial;
         }
+
+        if (!mSimulation->GetStats().mBurnStarts.empty()) {
+            ++mBurnEventSerial;
+        }
     }
 
     bool UCrowdSubsystem::AddSpawn(const FVector& SpawnLocation, float SpawnRadius, Uint32 Count, Engine::ECrowdHeading Heading, Core::FString& Message, Uint32 Tag) {
@@ -229,6 +233,14 @@ namespace Engine {
 
     Uint32 UCrowdSubsystem::GetBurnedCount() const {
         return mSimulation->GetStats().mBurned;
+    }
+
+    Uint32 UCrowdSubsystem::GetBurnEventSerial() const {
+        return mBurnEventSerial;
+    }
+
+    float UCrowdSubsystem::MeasureWalkingLoudness(const FVector& Location, float Radius) const {
+        return mSimulation->MeasureWalkingLoudness(Location, Radius);
     }
 
     void UCrowdSubsystem::SetKillHeight(float Height) {

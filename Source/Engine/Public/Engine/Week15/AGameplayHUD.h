@@ -37,6 +37,7 @@ namespace Engine {
 
 	public:
 		void BeginPlay() override;
+		void EndPlay() override;
 		void Tick(float DeltaTime) override;
 
 		// 조작법 띠에 필요한 항목(ControlsKey 비트)만 띄운다. H를 누를 때까지 남으며, 이어서 부르면 항목이 더해진다
@@ -92,6 +93,11 @@ namespace Engine {
 		void UpdateLavaGauge();
 		// 배속(UFastForwardSubsystem) 중이면 빨리감기 아이콘을 띄운다
 		void UpdateFastForwardIndicator();
+		// 군중(UCrowdSubsystem)의 추락·용암 누적 값이 늘었으면 효과음을 낸다. 출구 도착 폭죽은 스테이지에서 처음 도착할 때 한 번만 낸다
+		// 한꺼번에 여럿이 생겨도 종류마다 최소 간격 안에서는 한 번만 내며, 스테이지 클리어 중에는 내지 않는다
+		void UpdateCrowdSounds(float DeltaTime);
+		// 플레이어 둘레에서 걷는 사람이 가깝고 많을수록 군중 발소리 반복음을 크게 튼다. 일시정지 중에는 줄여 끈다
+		void UpdateCrowdWalkSound(float DeltaTime);
 
 	private:
 		// 컷씬 동안 숨긴 위젯과 숨기기 전의 표시 상태
@@ -102,6 +108,21 @@ namespace Engine {
 
 		bool mCutsceneMode{};
 		Core::TArray<FHiddenWidget> mCutsceneHidden{};
+		// 군중 효과음 한 종류의 상태: 마지막으로 소리를 낸 누적 값과 다음 소리까지 남은 시간(초)
+		struct FCrowdSoundChannel {
+			Uint32 mLastValue{};
+			float mCooldown{};
+		};
+		// 처음 Tick에 군중의 현재 누적 값을 받아 두었는지. 받기 전에는 소리를 내지 않는다
+		bool mCrowdSoundsSynced{};
+		// 이 스테이지에서 처음 출구에 도착한 폭죽 소리를 냈는지(이미 도착한 사람이 있었으면 내지 않은 채로 true)
+		bool mFirstRescueHandled{};
+		// 추락과 용암에 빠짐은 같은 소리라 한 채널로 센다(같은 Tick에 겹쳐 두 번 울리지 않게)
+		FCrowdSoundChannel mSizzleSound{};
+		// 군중 발소리 반복음 번호(UAudioSubsystem). 0이면 아직 틀지 않음
+		Uint32 mCrowdWalkLoop{};
+		// 지금 반복음 볼륨. 목표 볼륨을 향해 부드럽게 따라간다
+		float mCrowdWalkVolume{};
 		// 조작법 띠(HUD가 소유)
 		CoreUObject::TObjectRef<Engine::UControlsBarWidget> mControlsBar{};
 		// 화면 위 명령 목록(HUD가 소유)

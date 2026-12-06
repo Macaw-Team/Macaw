@@ -283,6 +283,38 @@ namespace Engine {
         return Count;
     }
 
+    float FCrowdSimulation::MeasureWalkingLoudness(const FVector& Location, float Radius) const {
+        if (!(Radius > 0.0f)) {
+            return 0.0f;
+        }
+
+        const float RadiusSquared{Radius * Radius};
+        float Loudness{};
+
+        for (Uint32 Index{}; Index < mAgents.Num(); ++Index) {
+            const Engine::ECrowdAgentState State{mAgents.mState[Index]};
+            const bool Walking{State == Engine::ECrowdAgentState::Walk || State == Engine::ECrowdAgentState::StairsUp || State == Engine::ECrowdAgentState::StairsDown};
+
+            if (!Walking || mAgents.mRemove[Index] != Engine::ECrowdRemoveReason::None) {
+                continue;
+            }
+
+            const float DX{mAgents.mPosX[Index] - Location.x};
+            const float DY{mAgents.mPosY[Index] - Location.y};
+            const float DZ{mAgents.mPosZ[Index] - Location.z};
+            const float DistanceSquared{DX * DX + DY * DY + DZ * DZ};
+
+            if (DistanceSquared >= RadiusSquared) {
+                continue;
+            }
+
+            const float Near{1.0f - std::sqrt(DistanceSquared) / Radius};
+            Loudness += Near * Near;
+        }
+
+        return Loudness;
+    }
+
     bool FCrowdSimulation::FindHeadingInCell(Int32 X, Int32 Y, Int32 Z, Engine::ECrowdHeading& OutHeading) const {
         for (Uint32 Index{}; Index < mAgents.Num(); ++Index) {
             if (mAgents.mCellX[Index] == X && mAgents.mCellY[Index] == Y && mAgents.mCellZ[Index] == Z

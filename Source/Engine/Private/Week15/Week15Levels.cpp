@@ -20,6 +20,7 @@ namespace Engine::Week15 {
 			{"Maps/FlowTest0Cutscene.masset", "TUTORIAL", PlaceholderThumbnail, PlaceholderUVRect, {}},
 			{"Maps/Level01.masset", "LEVEL 1", PlaceholderThumbnail, PlaceholderUVRect, {"[VIP 이름 1]"}},
 			{"Maps/Level02.masset", "LEVEL 2", PlaceholderThumbnail, PlaceholderUVRect, {"[VIP 이름 1]"}},
+			{"Maps/Level03.masset", "LEVEL 3", PlaceholderThumbnail, PlaceholderUVRect, {"[VIP 이름 1]"}},
 			{"Maps/FlowTest0.masset", "FLOW TEST 0", PlaceholderThumbnail, PlaceholderUVRect, {"[VIP 이름 1]"}},
 			{"Maps/FlowTest1.masset", "FLOW TEST 1", PlaceholderThumbnail, PlaceholderUVRect, {"[VIP 이름 1]"}},
 			{"Maps/FlowTest2.masset", "FLOW TEST 2", PlaceholderThumbnail, PlaceholderUVRect, {"[VIP 이름 1]"}},

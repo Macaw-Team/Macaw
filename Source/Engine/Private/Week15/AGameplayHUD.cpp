@@ -4,6 +4,8 @@
 #include "CoreUObject/Reflection/Cast.h"
 #include "Engine/APawn.h"
 #include "Engine/APlayerController.h"
+#include "Engine/Audio/UAudioSubsystem.h"
+#include "Engine/Crowd/UCrowdSubsystem.h"
 #include "Engine/FWorldContext.h"
 #include "Engine/GameLogic/AEscapeCharacter.h"
 #include "Engine/GameLogic/AEscapeCommandPickup.h"
@@ -19,12 +21,15 @@
 #include "Engine/Week15/UFastForwardIndicatorWidget.h"
 #include "Engine/Week15/UFastForwardSubsystem.h"
 #include "Engine/Week15/UFallDirectionWidget.h"
+#include "Engine/Week15/MenuButtonSounds.h"
 #include "Engine/Week15/UPauseMenuWidget.h"
 #include "Engine/Week15/UPickupHelpOverlayWidget.h"
 #include "Engine/Week15/UStageClearSubsystem.h"
 #include "Engine/Week15/ALava.h"
 #include "Engine/Week15/ULavaGaugeWidget.h"
 #include "Engine/Week15/UVipStatusWidget.h"
+
+#include <algorithm>
 
 namespace Engine {
 	namespace {
@@ -119,6 +124,10 @@ namespace Engine {
 	void AGameplayHUD::Tick(float DeltaTime) {
 		Engine::AGameHUD::Tick(DeltaTime);
 
+		// 군중 효과음은 컷씬 중에도 낸다(누적 값을 계속 따라가야 컷씬이 끝날 때 한꺼번에 울리지 않는다)
+		UpdateCrowdSounds(DeltaTime);
+		UpdateCrowdWalkSound(DeltaTime);
+
 		// 컷씬 중에는 일시정지만 받는다
 		if (mCutsceneMode) {
 			HandlePauseInput();
@@ -139,6 +148,20 @@ namespace Engine {
 		UpdateLavaGauge();
 		UpdateFastForwardIndicator();
 		HandlePauseInput();
+	}
+
+	void AGameplayHUD::EndPlay() {
+		// 반복음은 게임 인스턴스의 오디오가 들고 있어 월드가 바뀌어도 남으므로 여기서 멈춘다
+		const Engine::UWorld* World{GetWorld()};
+		const Engine::UGameInstance* GameInstance{World != nullptr ? World->GetGameInstance() : nullptr};
+
+		if (Engine::UAudioSubsystem* Audio{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UAudioSubsystem>() : nullptr}) {
+			Audio->StopLoop(mCrowdWalkLoop);
+		}
+
+		mCrowdWalkLoop = 0;
+
+		Engine::AGameHUD::EndPlay();
 	}
 
 	bool AGameplayHUD::OpenCommandPlacementHelp() {
@@ -524,6 +547,85 @@ namespace Engine {
 		if (Engine::UVipStatusWidget* VipStatus{mVipStatus.Get()}) {
 			VipStatus->SetShouldShow(ShouldShow);
 		}
+	}
+
+	void AGameplayHUD::UpdateCrowdSounds(float DeltaTime) {
+		const Engine::UWorld* World{GetWorld()};
+		const Engine::UCrowdSubsystem* Crowd{World != nullptr ? World->GetSubsystem<Engine::UCrowdSubsystem>() : nullptr};
+
+		if (Crowd == nullptr) {
+			return;
+		}
+
+		const Engine::UStageClearSubsystem* StageClear{GetStageClear()};
+		const bool Muted{StageClear != nullptr && StageClear->IsStageClearActive()};
+
+		// 누적 값이 늘었고 최소 간격이 지났으면 소리를 낸다. 간격 안에 늘어난 몫은 다음 소리에 합쳐진다
+		// 군중을 지워 값이 줄었으면 소리 없이 그 값을 받는다
+		auto Update{[&](FCrowdSoundChannel& Channel, Uint32 Value, float MinInterval, const char* Path, float Volume) {
+			Channel.mCooldown = std::max(0.0f, Channel.mCooldown - DeltaTime);
+
+			if (!mCrowdSoundsSynced || Value < Channel.mLastValue || (Muted && Value != Channel.mLastValue)) {
+				Channel.mLastValue = Value;
+				return;
+			}
+
+			if (Value == Channel.mLastValue || Channel.mCooldown > 0.0f) {
+				return;
+			}
+
+			Channel.mLastValue = Value;
+			Channel.mCooldown = MinInterval;
+			Engine::PlayWeek15Sound(World, Path, Volume);
+		}};
+
+		// 출구 도착 폭죽은 스테이지에서 처음 도착할 때 한 번만 낸다
+		if (!mFirstRescueHandled && Crowd->GetArrivedCount() > 0) {
+			mFirstRescueHandled = true;
+
+			if (mCrowdSoundsSynced && !Muted) {
+				Engine::PlayWeek15Sound(World, Engine::Week15Sound::CrowdRescue, 0.7f);
+			}
+		}
+
+		Update(mSizzleSound, Crowd->GetFallEventSerial() + Crowd->GetBurnEventSerial(), 0.25f, Engine::Week15Sound::CrowdSizzle, 0.3f);
+		mCrowdSoundsSynced = true;
+	}
+
+	void AGameplayHUD::UpdateCrowdWalkSound(float DeltaTime) {
+		// 발소리가 들리는 거리(m), 최대 볼륨이 되는 발소리 크기(UCrowdSubsystem::MeasureWalkingLoudness), 최대 볼륨
+		constexpr float HearRadius{30.0f};
+		constexpr float FullLoudness{6.0f};
+		constexpr float MaxVolume{0.5f};
+		// 목표 볼륨을 따라가는 빠르기(1/초)
+		constexpr float FollowRate{4.0f};
+
+		const Engine::UWorld* World{GetWorld()};
+		const Engine::UGameInstance* GameInstance{World != nullptr ? World->GetGameInstance() : nullptr};
+		Engine::UAudioSubsystem* Audio{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UAudioSubsystem>() : nullptr};
+
+		if (Audio == nullptr) {
+			return;
+		}
+
+		float Target{};
+		const Engine::UCrowdSubsystem* Crowd{World->GetSubsystem<Engine::UCrowdSubsystem>()};
+		const Engine::APlayerController* Controller{World->GetFirstPlayerController()};
+		const Engine::APawn* Pawn{Controller != nullptr ? Controller->GetPawn() : nullptr};
+
+		if (Crowd != nullptr && Pawn != nullptr && World->GetPlayState() == Engine::EWorldPlayState::Playing) {
+			const float Loudness{Crowd->MeasureWalkingLoudness(Pawn->GetActorLocation(), HearRadius)};
+			Target = MaxVolume * std::min(1.0f, Loudness / FullLoudness);
+		}
+
+		mCrowdWalkVolume += (Target - mCrowdWalkVolume) * std::min(1.0f, std::max(0.0f, DeltaTime) * FollowRate);
+
+		// 처음 들릴 만해질 때 0 볼륨으로 틀어 두고 이후로는 볼륨만 바꾼다
+		if (mCrowdWalkLoop == 0 && Target > 0.0f) {
+			mCrowdWalkLoop = Audio->PlayLoop2D(Engine::Week15Sound::CrowdWalkLoop, 0.0f);
+		}
+
+		Audio->SetLoopVolume(mCrowdWalkLoop, mCrowdWalkVolume);
 	}
 
 	void AGameplayHUD::UpdateLevelSelectPrompt() {

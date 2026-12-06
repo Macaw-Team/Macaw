@@ -29,6 +29,16 @@ namespace Engine {
 		// 오디오 장치가 없거나 파일을 열지 못하면 false
 		bool PlaySound2D(const Core::FString& Path, float Volume = 1.0f);
 
+		// Content 기준 경로의 소리를 멈출 때까지 반복 재생하고 그 반복 소리의 번호를 돌려준다. Volume은 0~1
+		// 오디오 장치가 없거나 파일을 열지 못하면 0. 월드가 바뀌어도 멈추지 않으므로 쓰는 쪽이 StopLoop로 멈춘다
+		Uint32 PlayLoop2D(const Core::FString& Path, float Volume = 1.0f);
+
+		// 반복 소리의 볼륨을 바꾼다(0~1). 없는 번호면 아무것도 하지 않는다
+		void SetLoopVolume(Uint32 LoopId, float Volume);
+
+		// 반복 소리를 멈추고 정리한다. 없는 번호(0 포함)면 아무것도 하지 않는다
+		void StopLoop(Uint32 LoopId);
+
 		// 모든 소리에 곱해지는 마스터 볼륨(0~1). 범위를 벗어나면 잘라 넣는다
 		void SetMasterVolume(float Volume);
 		float GetMasterVolume() const;

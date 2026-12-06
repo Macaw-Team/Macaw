@@ -129,6 +129,12 @@ namespace Engine {
 		// 사라지는 연출 진행 시간(초)과 시작할 때의 등장 진행도(0~1)
 		float mRemoveElapsed{};
 		float mRemoveStartProgress{1.0f};
+
+		// 배치 미리보기 슬롯인지. 방향 전환 미리보기는 사방 선택 파티클이고, 방향을 고르면 그 방향으로 기울어짐
+		bool mPreview{};
+
+		// 지금 기울어진 각도(도). 목표 각도로 부드럽게 따라감
+		float mTilt{};
 	};
 
 	// 맵의 격자 설정을 들고, 게임 시작 시 지형을 읽어 칸 배열을 만들고, 플레이어가 놓은 명령과 화살표 파티클(컴포넌트 풀)을 관리
@@ -197,7 +203,9 @@ namespace Engine {
 		// 칸 정보가 바뀔 때 부르는 델리게이트. 이미 그 칸에 들어와 있는 엔티티가 바뀐 정보를 다시 받게 할 때 구독
 		FCellInfoChangedDelegate& GetOnCellInfoChanged();
 
-		// 배치 미리보기. 한 번에 하나만 있으며, 확정하면 미리보기 파티클을 그대로 그 칸의 파티클로 넘겨 깜빡이지 않음
+		// 배치 미리보기. 한 번에 하나만 있으며, 확정하면 미리보기 파티클을 그대로 그 칸의 파티클로 넘겨 깜빡이지 않음.
+		// 방향 전환은 미리보기 내내 사방 선택 파티클을 띄우고, 방향을 정하면 그 파티클이 그 방향으로 기울어짐.
+		// 확정하면 평평한 화살표 파티클로 바뀜. 방향 없이 확정하면 놓이지 않음
 		bool BeginPreview(const Engine::FEscapeCellIndex& Cell, Engine::EEscapeCommand Command, Engine::EEscapeDirection Direction);
 		bool HasPreview() const;
 		Engine::EEscapeCommand GetPreviewCommand() const;
@@ -259,7 +267,12 @@ namespace Engine {
 		void SetArrowSlotDirection(Int32 Slot, Engine::EEscapeDirection Direction);
 		// 명령 종류가 바뀌면 그 종류의 파티클로 바꿔 다시 재생. 등장 연출 진행은 유지
 		void SetArrowSlotCommand(Int32 Slot, Engine::EEscapeCommand Command);
-		const Core::FString& GetCommandTemplatePath(Engine::EEscapeCommand Command) const;
+		// 슬롯의 명령/방향에 맞는 파티클 템플릿으로 바꿈. 이미 같으면 그대로 둠
+		void RefreshArrowSlotTemplate(const Engine::FEscapeArrowSlot& Slot) const;
+		// 방향 전환 미리보기(또는 방향이 아직 없는 방향 전환)는 사방 선택 파티클
+		const Core::FString& GetSlotTemplatePath(const Engine::FEscapeArrowSlot& Slot) const;
+		// 슬롯이 기울어야 할 각도(도)
+		float GetArrowSlotTargetTilt(const Engine::FEscapeArrowSlot& Slot) const;
 		// 명령 종류가 있고, Turn 이면 방향도 있는지
 		static bool IsValidCommand(Engine::EEscapeCommand Command, Engine::EEscapeDirection Direction);
 		void ApplyArrowSlotTransform(const Engine::FEscapeArrowSlot& Slot) const;
@@ -305,9 +318,17 @@ namespace Engine {
 		UPROPERTY(Edit, Serialize, Category = "Commands", Meta = (AssetType = "ParticleSystem"), Getter = GetHighJumpTemplatePath, Setter = SetHighJumpTemplatePath)
 		Core::FString mHighJumpTemplatePath{"Particles/Arrow/P_HighJump.masset"};
 
-		// 화살표를 바닥 위로 띄우는 높이(m). 사람 키(약 1.8 m)보다 높게 두어 군중 위에 보이게 함
+		// 방향 전환을 놓으며 아직 방향을 고르지 않았을 때 보이는 사방 선택 파티클
+		UPROPERTY(Edit, Serialize, Category = "Commands", Meta = (AssetType = "ParticleSystem"), Getter = GetTurnSelectTemplatePath, Setter = SetTurnSelectTemplatePath)
+		Core::FString mTurnSelectTemplatePath{"Particles/Arrow/P_TurnSelect.masset"};
+
+		// 방향을 고른 사방 선택 파티클이 그 방향으로 기울어지는 각도(도). 양수면 고른 방향 쪽이 아래로 내려감
+		UPROPERTY(Edit, Serialize, Category = "Commands", Getter = GetPreviewTiltAngle, Setter = SetPreviewTiltAngle)
+		float mPreviewTiltAngle{30.0f};
+
+		// 화살표를 바닥 위로 띄우는 높이(m)
 		UPROPERTY(Edit, Serialize, Category = "Commands", Getter = GetArrowHeightOffset, Setter = SetArrowHeightOffset)
-		float mArrowHeightOffset{2.2f};
+		float mArrowHeightOffset{1.6f};
 
 		// 화살표가 칸 바닥 중심에서 커지며 떠오르는 데 걸리는 시간(초). 0 이면 연출 없이 바로 표시
 		UPROPERTY(Edit, Serialize, Category = "Commands", Getter = GetArrowAppearDuration, Setter = SetArrowAppearDuration)
@@ -343,6 +364,12 @@ namespace Engine {
 
 		const Core::FString& GetHighJumpTemplatePath() const;
 		bool SetHighJumpTemplatePath(const Core::FString& Path);
+
+		const Core::FString& GetTurnSelectTemplatePath() const;
+		bool SetTurnSelectTemplatePath(const Core::FString& Path);
+
+		float GetPreviewTiltAngle() const;
+		bool SetPreviewTiltAngle(float Angle);
 	};
 
 }
