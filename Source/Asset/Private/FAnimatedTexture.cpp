@@ -118,7 +118,8 @@ namespace Asset {
             const Uint8* Source{Decoded.mPixels.data() + FrameBytes * Index};
             auto Frame{CoreUObject::NewObject<Asset::UTexture2D>()};
 
-            if (!Frame->SetPixels(Decoded.mWidth, Decoded.mHeight, Asset::ETextureFormat::RGBA8, Core::TArray<Uint8>{Source, Source + FrameBytes})) {
+            // UI는 선형이 아닌 화면 값 공간에 그려지므로 sRGB 디코딩 없이 원본 색 그대로 샘플링한다
+            if (!Frame->SetSRGB(false) || !Frame->SetPixels(Decoded.mWidth, Decoded.mHeight, Asset::ETextureFormat::RGBA8, Core::TArray<Uint8>{Source, Source + FrameBytes})) {
                 Error = "Cannot create a texture for a GIF frame";
                 return false;
             }
