@@ -45,6 +45,13 @@ namespace Asset {
 
     bool FAnimatedTexture::LoadFromGif(const std::filesystem::path& Path, Core::FString& Error) {
         Core::LoadingStatus::ReportFile("Importing", Path);
+
+        Asset::FDecodedGif Decoded{};
+
+        return DecodeGif(Path, Decoded, Error) && LoadFromDecoded(Decoded, Error);
+    }
+
+    bool FAnimatedTexture::DecodeGif(const std::filesystem::path& Path, Asset::FDecodedGif& Decoded, Core::FString& Error) {
         Error.clear();
 
         std::error_code Code{};
@@ -77,27 +84,50 @@ namespace Asset {
         }
 
         const std::size_t FrameBytes{static_cast<std::size_t>(Width) * static_cast<std::size_t>(Height) * STBI_rgb_alpha};
-        Core::TArray<std::unique_ptr<Asset::UTexture2D>> Frames{};
-        Core::TArray<float> EndSeconds{};
+        Asset::FDecodedGif Result{};
+        Result.mWidth = static_cast<Uint32>(Width);
+        Result.mHeight = static_cast<Uint32>(Height);
+        Result.mFrameCount = static_cast<Uint32>(FrameCount);
+        Result.mPixels.assign(Pixels.get(), Pixels.get() + FrameBytes * static_cast<std::size_t>(FrameCount));
         float Elapsed{};
 
         for (int Index{}; Index < FrameCount; ++Index) {
-            const stbi_uc* Source{Pixels.get() + FrameBytes * static_cast<std::size_t>(Index)};
+            const int Delay{Delays != nullptr && Delays.get()[Index] > 0 ? Delays.get()[Index] : DefaultDelayMilliseconds};
+            Elapsed += static_cast<float>(Delay) / 1000.0f;
+            Result.mEndSeconds.push_back(Elapsed);
+        }
+
+        Decoded = std::move(Result);
+
+        return true;
+    }
+
+    bool FAnimatedTexture::LoadFromDecoded(const Asset::FDecodedGif& Decoded, Core::FString& Error) {
+        Error.clear();
+
+        const std::size_t FrameBytes{static_cast<std::size_t>(Decoded.mWidth) * static_cast<std::size_t>(Decoded.mHeight) * STBI_rgb_alpha};
+
+        if (Decoded.mFrameCount == 0 || Decoded.mEndSeconds.size() != Decoded.mFrameCount || Decoded.mPixels.size() != FrameBytes * Decoded.mFrameCount) {
+            Error = "The decoded GIF is invalid";
+            return false;
+        }
+
+        Core::TArray<std::unique_ptr<Asset::UTexture2D>> Frames{};
+
+        for (Uint32 Index{}; Index < Decoded.mFrameCount; ++Index) {
+            const Uint8* Source{Decoded.mPixels.data() + FrameBytes * Index};
             auto Frame{CoreUObject::NewObject<Asset::UTexture2D>()};
 
-            if (!Frame->SetPixels(static_cast<Uint32>(Width), static_cast<Uint32>(Height), Asset::ETextureFormat::RGBA8, Core::TArray<Uint8>{Source, Source + FrameBytes})) {
+            if (!Frame->SetPixels(Decoded.mWidth, Decoded.mHeight, Asset::ETextureFormat::RGBA8, Core::TArray<Uint8>{Source, Source + FrameBytes})) {
                 Error = "Cannot create a texture for a GIF frame";
                 return false;
             }
 
-            const int Delay{Delays != nullptr && Delays.get()[Index] > 0 ? Delays.get()[Index] : DefaultDelayMilliseconds};
-            Elapsed += static_cast<float>(Delay) / 1000.0f;
             Frames.push_back(std::move(Frame));
-            EndSeconds.push_back(Elapsed);
         }
 
         mFrames = std::move(Frames);
-        mEndSeconds = std::move(EndSeconds);
+        mEndSeconds = Decoded.mEndSeconds;
 
         return true;
     }
@@ -120,6 +150,22 @@ namespace Asset {
 
     Index_t FAnimatedTexture::GetFrameCount() const {
         return static_cast<Index_t>(mFrames.size());
+    }
+
+    FAnimatedTextureLoad::FAnimatedTextureLoad() = default;
+
+    FAnimatedTextureLoad::~FAnimatedTextureLoad() = default;
+
+    bool FAnimatedTextureLoad::IsDecoded() const {
+        return mFinished || mDecodeDone.load(std::memory_order_acquire);
+    }
+
+    std::shared_ptr<const Asset::FAnimatedTexture> FAnimatedTextureLoad::GetResult() const {
+        return mResult;
+    }
+
+    bool FAnimatedTextureLoad::IsFinished() const {
+        return mFinished;
     }
 
 }

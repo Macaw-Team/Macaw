@@ -40,6 +40,7 @@ namespace Asset {
     class USkeleton;
     class UTexture2D;
     class FAnimatedTexture;
+    class FAnimatedTextureLoad;
     class UMaterial;
     class UMaterialInstance;
     class ULevelSequence;
@@ -259,6 +260,22 @@ namespace Asset {
          * @return 캐시와 함께 소유하는 움직이는 텍스처이며, 로드에 실패하면 nullptr입니다.
          */
         std::shared_ptr<const Asset::FAnimatedTexture> LoadAnimatedTexture(const std::filesystem::path& Path, Core::FString& Error);
+
+        /**
+         * @brief GIF를 워커 스레드에서 디코딩하기 시작합니다. 캐시에 있으면 기다림 없이 바로 끝난 로드를 반환합니다.
+         * @param[in] Path 불러올 콘텐츠 안의 GIF 파일 경로입니다.
+         * @param[out] Error 경로를 풀지 못했을 때 실패 원인을 받을 오류 문자열입니다.
+         * @return 진행 중인 로드이며, 경로를 풀지 못하면 nullptr입니다. TryFinishLoadAnimatedTexture로 마무리해야 합니다.
+         */
+        std::shared_ptr<Asset::FAnimatedTextureLoad> BeginLoadAnimatedTexture(const std::filesystem::path& Path, Core::FString& Error);
+
+        /**
+         * @brief 디코딩이 끝난 로드를 마무리해 텍스처를 만들고 캐시에 보관합니다. 메인 스레드에서 불러야 합니다.
+         * @param[in,out] Load BeginLoadAnimatedTexture가 반환한 로드입니다.
+         * @param[out] Error 실패 원인을 받을 오류 문자열입니다.
+         * @return 아직 디코딩 중이면 false이고, 마무리됐으면(성공이든 실패든) true입니다. 결과는 Load.GetResult()입니다.
+         */
+        bool TryFinishLoadAnimatedTexture(Asset::FAnimatedTextureLoad& Load, Core::FString& Error);
 
         /**
          * @brief 텍스처 에셋을 캐시에서 조회하거나 파일에서 로드하여 보관합니다.
