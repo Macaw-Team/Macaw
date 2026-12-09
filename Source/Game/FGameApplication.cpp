@@ -179,6 +179,10 @@ namespace Game {
             return false;
         }
 
+        // 에디터 Play 창처럼 VSync 없이 그린다. VSync를 켜면 프레임이 주사율 간격을 조금만 넘겨도 다음 주사까지 기다려 크게 떨어진다
+        // 창 모드에서만 적용되며, 장치가 화면 찢김을 지원하지 않으면 VSync가 그대로 켜져 있다
+        mRenderer.SetAllowTearing(true);
+
         const Core::FString& Startup{mProject.GetStartupScene()};
 
         MACAW_LOG(LogGame, Log, "Loading game startup scene '{}'.", Startup);

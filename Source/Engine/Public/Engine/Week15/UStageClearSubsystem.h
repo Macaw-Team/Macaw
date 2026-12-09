@@ -46,7 +46,8 @@ namespace Engine {
 		// 제한 시간이 남은 채 클리어해 용암이 다 차오르기를 기다리는 중인지 여부
 		bool IsAwaitingLava() const;
 
-		// 용암을 기다리기 시작한 뒤 흐른 실제 시간(초). 기다리는 중이 아니면 0. UFastForwardSubsystem이 오래 걸리면 배속을 올린다
+		// 용암을 기다리는 동안 마지막으로 진전이 있은 뒤(대기 시작 또는 마지막 탈출) 흐른 실제 시간(초). 기다리는 중이 아니면 0
+		// UFastForwardSubsystem이 이 시간이 길어지면(끼인 사람, 같은 길을 계속 도는 사람) 배속을 올린다. 사람이 계속 탈출하는 동안은 올리지 않는다
 		float GetAwaitingLavaSeconds() const;
 
 		// 클리어 연출을 시작한다. 실제 시작은 다음 서브시스템 Tick에서 이뤄지므로 콜백에서 불러도 된다
@@ -142,8 +143,10 @@ namespace Engine {
 		bool mAwaitingLava{};
 		// 군중이 다 사라진 것을 이미 처리했다
 		bool mExhaustHandled{};
-		// 용암을 기다린 실제 시간(초)
+		// 용암을 기다리며 마지막 진전(대기 시작 또는 탈출) 뒤 흐른 실제 시간(초)
 		float mAwaitingLavaSeconds{};
+		// 지난 Tick의 탈출 인원. 늘어나면 mAwaitingLavaSeconds를 0으로 되돌린다
+		Uint32 mAwaitingArrivedCount{};
 		// 구출 0명으로 실패시켰다. 계속 진행 입력을 받지 않는다
 		bool mNoRescueFailed{};
 		// 아직 구출이 없어 "STAGE COMPLETED" 배너를 첫 구출 때까지 미뤘다

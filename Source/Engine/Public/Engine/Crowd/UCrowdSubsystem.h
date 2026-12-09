@@ -192,6 +192,13 @@ namespace Engine {
          */
         void SetSubstepLimit(Uint32 Limit);
 
+        /**
+         * @brief 배속 따라잡기: 군중 시간을 받은 DeltaTime의 Scale배로 흘리고, 한 프레임을 최소 Substeps번까지 나눠 돌립니다.
+         * @details 월드 배속 상한(20배)을 넘는 용암 대기 배속(UFastForwardSubsystem)에서 군중이 용암보다 느려지지 않게 씁니다.
+         *          SetSubstepLimit과 따로 들고 있다가 둘 중 큰 값으로 나눠 돌리므로 천국 전환의 설정을 덮어쓰지 않습니다. Scale 1, Substeps 1이면 끕니다.
+         */
+        void SetCatchUp(float Scale, Uint32 Substeps);
+
         /** @brief 하늘에서 내려오는 빛줄기(빛 안개 + 금빛 알갱이)를 Base 위에 둡니다. 군중을 멈출 때까지 계속 뿌립니다. */
         void AddLightColumn(const FVector& Base, float Height, float Radius);
          
@@ -215,6 +222,9 @@ namespace Engine {
         Uint32 mBurnEventSerial{};                                      ///< GetBurnEventSerial()이 돌려주는 번호
         Uint32 mNextAgentTag{1};                                        ///< AllocateAgentTag()가 다음에 줄 번호
         Uint32 mNextHoldGroup{1};                                       ///< AllocateHoldGroup()이 다음에 줄 번호
+        Uint32 mSubstepLimit{1};                                        ///< SetSubstepLimit()으로 받은 나눠 돌리기 횟수
+        Uint32 mCatchUpSubsteps{1};                                     ///< SetCatchUp()으로 받은 나눠 돌리기 횟수
+        float mCatchUpScale{1.0f};                                      ///< SetCatchUp()으로 받은 군중 시간 배율
     };
 
 }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Core/ReflectionMacros.h"
+#include "Core/Types.h"
 #include "Engine/Subsystem/UWorldSubsystem.h"
 
 #include "UFastForwardSubsystem.generated.h"
@@ -21,9 +22,12 @@ namespace Engine {
 		static constexpr float LavaRushScale{4.0f};
 		// 클리어 후 용암을 기다리는데 맵에 남은 군중이 없을 때의 배속 배율
 		static constexpr float LavaRushEmptyScale{16.0f};
-		// 용암을 기다린 지 실제 LavaRushLateDelaySeconds가 지나도 안 끝나면(끼인 사람, 같은 길을 계속 도는 사람) 이 배율로 용암을 빨리 채운다
+		// 용암을 기다리는 동안 실제 LavaRushLateDelaySeconds 넘게 아무도 탈출하지 않으면(끼인 사람, 같은 길을 계속 도는 사람) 이 배율로 용암을 빨리 채운다
+		// 마지막 스테이지(Week15::GetLevels()의 마지막 항목)에만 쓴다. 다른 스테이지는 LavaRushScale을 유지한다
 		static constexpr float LavaRushLateScale{100.0f};
 		static constexpr float LavaRushLateDelaySeconds{8.0f};
+		// 용암 대기 배속 중 군중을 한 프레임에 나눠 돌리는 최대 횟수. 군중 한 프레임 시간 제한(0.5초)에 걸려 용암보다 느려지지 않게 한다
+		static constexpr Uint32 LavaRushCrowdSubsteps{40};
 
 		UFastForwardSubsystem();
 		~UFastForwardSubsystem() override;
@@ -44,11 +48,15 @@ namespace Engine {
 		void SetScale(float Scale);
 		// 월드 배속 상한(20배)을 넘는 용암 대기 배속은 스테이지 타이머를 직접 앞당겨 채운다
 		void AdvanceLavaBeyondCap(float DeltaTime);
+		// 용암 대기 배속 중에는 군중도 용암과 같은 배율로 움직이게 한다(월드 배속 상한을 넘는 몫과 한 프레임 시간 제한을 메운다)
+		void PaceCrowd();
 
 	private:
 		float mScale{1.0f};
 		// 배속을 켜기 전의 TimeDilation. 끌 때 이 값으로 되돌린다
 		float mBaseTimeDilation{1.0f};
+		// 군중에 배속 따라잡기를 걸어 두었는지 여부. 용암 대기 배속이 끝나면 풀어 준다
+		bool mCrowdPaced{};
 	};
 
 }

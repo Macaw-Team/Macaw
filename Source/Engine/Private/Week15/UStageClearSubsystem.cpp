@@ -112,6 +112,7 @@ namespace Engine {
 		mAwaitingLava = false;
 		mExhaustHandled = false;
 		mAwaitingLavaSeconds = 0.0f;
+		mAwaitingArrivedCount = 0;
 		mNoRescueFailed = false;
 		mBannerPending = false;
 		mRecordedRescued = ~0u;
@@ -148,6 +149,17 @@ namespace Engine {
 		ApplyCarriedCrowd();
 
 		mAwaitingLavaSeconds = mAwaitingLava ? mAwaitingLavaSeconds + Step : 0.0f;
+
+		// 기다리는 동안 누가 새로 탈출했으면 아직 군중이 오고 있는 것이므로 늦은 배속(LavaRushLateScale)까지 남은 시간을 처음부터 다시 잰다
+		if (const Engine::UCrowdSubsystem* AwaitCrowd{TickWorld != nullptr ? TickWorld->GetSubsystem<Engine::UCrowdSubsystem>() : nullptr}) {
+			const Uint32 Arrived{AwaitCrowd->GetArrivedCount()};
+
+			if (mAwaitingLava && Arrived > mAwaitingArrivedCount) {
+				mAwaitingLavaSeconds = 0.0f;
+			}
+
+			mAwaitingArrivedCount = Arrived;
+		}
 
 		if (mAwaitingLava) {
 			const Engine::AStageTimer* Timer{Engine::AStageTimer::FindInWorld(GetWorld())};

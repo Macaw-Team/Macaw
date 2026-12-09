@@ -19,6 +19,9 @@
 #include "Engine/EWorldType.h"
 #include "Engine/UWorld.h"
 
+#include <algorithm>
+#include <cmath>
+
 namespace Engine {
 
     /** @brief 이 파일에서만 쓰는 보조 함수입니다. */
@@ -106,6 +109,9 @@ namespace Engine {
         if (World == nullptr) {
             return;
         }
+
+        // 배속 따라잡기(SetCatchUp): 월드 배속 상한을 넘는 몫만큼 군중 시간을 더 흘립니다.
+        DeltaTime *= mCatchUpScale;
 
         // 천국 같은 연출 맵: 격자·플레이어 없이 로고·구만 돌립니다.
         if (mSimulation->IsShowcase() && !mSimulation->IsRunning()) {
@@ -375,7 +381,14 @@ namespace Engine {
     }
 
     void UCrowdSubsystem::SetSubstepLimit(Uint32 Limit) {
-        mSimulation->SetSubstepLimit(Limit);
+        mSubstepLimit = std::max(Limit, 1u);
+        mSimulation->SetSubstepLimit(std::max(mSubstepLimit, mCatchUpSubsteps));
+    }
+
+    void UCrowdSubsystem::SetCatchUp(float Scale, Uint32 Substeps) {
+        mCatchUpScale = std::isfinite(Scale) ? std::max(Scale, 1.0f) : 1.0f;
+        mCatchUpSubsteps = std::max(Substeps, 1u);
+        mSimulation->SetSubstepLimit(std::max(mSubstepLimit, mCatchUpSubsteps));
     }
 
     void UCrowdSubsystem::AddLightColumn(const FVector& Base, float Height, float Radius) {

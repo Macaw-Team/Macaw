@@ -1,0 +1,254 @@
+{
+  "title": "AEscapeGrid 중심 · 군중 탈출 게임 로직 관계 (Week15 현재)",
+  "layout": {
+    "colWidth": 320,
+    "rowHeight": 110
+  },
+  "groups": [
+    {
+      "id": "engine",
+      "title": "엔진 기반 클래스",
+      "band": "top"
+    },
+    {
+      "id": "play",
+      "title": "플레이어 (컨트롤러 · 폰 · 체크포인트)",
+      "band": "mid"
+    },
+    {
+      "id": "grid",
+      "title": "AEscapeGrid 액터 (레벨에 배치 · 런타임 데이터 소유)",
+      "band": "mid"
+    },
+    {
+      "id": "asset",
+      "title": "에셋 (Content/Particles/Arrow)"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "pc",
+      "name": "APlayerController",
+      "desc": "플레이어 입력 · 빙의",
+      "col": 0,
+      "row": 0,
+      "group": "engine"
+    },
+    {
+      "id": "tc",
+      "name": "ATestCharacter",
+      "desc": "3인칭 캐릭터 (이동 · 카메라)",
+      "col": 1.5,
+      "row": 0,
+      "group": "engine"
+    },
+    {
+      "id": "actor",
+      "name": "AActor",
+      "desc": "레벨에 놓이는 객체 공통 부모",
+      "col": 3.4,
+      "row": 0,
+      "group": "engine"
+    },
+    {
+      "id": "shape",
+      "name": "UShapeComponent",
+      "desc": "디버그 선을 그리는 셰이프",
+      "col": 5.0,
+      "row": 0,
+      "group": "engine"
+    },
+    {
+      "id": "ctrl",
+      "name": "AEscapeController",
+      "desc": "낙하 시 체크포인트로 리스폰\nRespawnZ",
+      "col": 0,
+      "row": 2.1,
+      "group": "play",
+      "link": "Source/Engine/Public/Engine/GameLogic/AEscapeController.h"
+    },
+    {
+      "id": "ch",
+      "name": "AEscapeCharacter",
+      "desc": "명령 선택(E/Q) · 배치(좌클릭)\nmSelectedCommand",
+      "col": 1.5,
+      "row": 2.1,
+      "group": "play",
+      "link": "Source/Engine/Public/Engine/GameLogic/AEscapeCharacter.h"
+    },
+    {
+      "id": "cp",
+      "name": "AEscapeCheckpoint",
+      "desc": "밟으면 리스폰 지점 갱신\nAActor 상속 · Order",
+      "col": 0,
+      "row": 3.9,
+      "group": "play",
+      "link": "Source/Engine/Public/Engine/GameLogic/AEscapeCheckpoint.h"
+    },
+    {
+      "id": "grid",
+      "name": "AEscapeGrid",
+      "desc": "지형 스캔 · 명령 배치 · 파티클 풀\nCellSize · ShowDebugGrid",
+      "col": 3.4,
+      "row": 2.1,
+      "group": "grid",
+      "strong": true,
+      "link": "Source/Engine/Public/Engine/GameLogic/AEscapeGrid.h"
+    },
+    {
+      "id": "dbg",
+      "name": "UEscapeGridDebugComponent",
+      "desc": "소유 격자를 디버그 선으로 그림",
+      "col": 5.0,
+      "row": 2.1,
+      "group": "grid",
+      "link": "Source/Engine/Public/Engine/GameLogic/UEscapeGridDebugComponent.h"
+    },
+    {
+      "id": "cell",
+      "name": "FEscapeGridCell",
+      "desc": "칸 1개의 지형 + 명령\nmWalkable · mHeight",
+      "col": 2.8,
+      "row": 3.9,
+      "group": "grid"
+    },
+    {
+      "id": "slot",
+      "name": "FEscapeArrowSlot",
+      "desc": "파티클 1개 슬롯 (재사용)\nmInUse · mCommand",
+      "col": 4.35,
+      "row": 3.9,
+      "group": "grid"
+    },
+    {
+      "id": "psc",
+      "name": "UParticleSystemComponent",
+      "desc": "명령 아이콘 파티클\n격자 컴포넌트 목록이 소유",
+      "col": 5.9,
+      "row": 3.9,
+      "group": "grid"
+    },
+    {
+      "id": "cmd",
+      "name": "EEscapeCommand",
+      "desc": "None · Turn · Jump · HighJump",
+      "col": 2.8,
+      "row": 5.4,
+      "group": "grid",
+      "link": "Source/Engine/Public/Engine/GameLogic/EEscapeCommand.h"
+    },
+    {
+      "id": "dir",
+      "name": "EEscapeDirection",
+      "desc": "None · North · East · South · West",
+      "col": 4.35,
+      "row": 5.4,
+      "group": "grid",
+      "link": "Source/Engine/Public/Engine/GameLogic/EEscapeDirection.h"
+    },
+    {
+      "id": "ps",
+      "name": "P_Arrow / P_Jump / P_HighJump",
+      "desc": "명령별 파티클 시스템",
+      "col": 7.5,
+      "row": 3.9,
+      "group": "asset"
+    }
+  ],
+  "edges": [
+    {
+      "from": "pc",
+      "to": "ctrl",
+      "kind": "inherit"
+    },
+    {
+      "from": "tc",
+      "to": "ch",
+      "kind": "inherit"
+    },
+    {
+      "from": "actor",
+      "to": "grid",
+      "kind": "inherit"
+    },
+    {
+      "from": "shape",
+      "to": "dbg",
+      "kind": "inherit"
+    },
+    {
+      "from": "ctrl",
+      "to": "ch",
+      "kind": "ref",
+      "label": "mSpawnedPawn"
+    },
+    {
+      "from": "ctrl",
+      "to": "cp",
+      "kind": "ref",
+      "label": "mActiveCheckpoint"
+    },
+    {
+      "from": "ch",
+      "to": "grid",
+      "kind": "ref",
+      "label": "mGrid"
+    },
+    {
+      "from": "grid",
+      "to": "dbg",
+      "kind": "own",
+      "label": "DebugGrid"
+    },
+    {
+      "from": "grid",
+      "to": "cell",
+      "kind": "own",
+      "label": "mCells[]",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "from": "grid",
+      "to": "slot",
+      "kind": "own",
+      "label": "mArrowSlots[]",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "from": "cell",
+      "to": "slot",
+      "kind": "ref",
+      "label": "mArrowSlot (인덱스)"
+    },
+    {
+      "from": "slot",
+      "to": "psc",
+      "kind": "ref",
+      "label": "mComponent"
+    },
+    {
+      "from": "psc",
+      "to": "ps",
+      "kind": "ref",
+      "label": "TemplatePath"
+    },
+    {
+      "from": "cell",
+      "to": "cmd",
+      "kind": "own",
+      "label": "mCommand"
+    },
+    {
+      "from": "cell",
+      "to": "dir",
+      "kind": "own",
+      "label": "mDirection",
+      "fromSide": "bottom",
+      "fromAt": 0.85,
+      "toSide": "top",
+      "bend": 0.35
+    }
+  ]
+}

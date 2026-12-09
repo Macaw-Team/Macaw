@@ -13,7 +13,9 @@
 #include "Engine/Week15/AStageTimer.h"
 #include "Engine/Week15/UHeavenTransitionSubsystem.h"
 #include "Engine/Week15/UStageClearSubsystem.h"
+#include "Engine/Week15/Week15Levels.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace Engine {
@@ -38,11 +40,42 @@ namespace Engine {
 
 		SetScale(ChooseScale());
 		AdvanceLavaBeyondCap(DeltaTime);
+		PaceCrowd();
+	}
+
+	void UFastForwardSubsystem::PaceCrowd() {
+		const bool LavaRush{mScale == LavaRushScale || mScale == LavaRushEmptyScale || mScale == LavaRushLateScale};
+
+		if (!LavaRush && !mCrowdPaced) {
+			return;
+		}
+
+		Engine::UWorld* World{GetWorld()};
+		Engine::UCrowdSubsystem* Crowd{World != nullptr ? World->GetSubsystem<Engine::UCrowdSubsystem>() : nullptr};
+
+		if (Crowd == nullptr) {
+			mCrowdPaced = false;
+			return;
+		}
+
+		if (!LavaRush) {
+			Crowd->SetCatchUp(1.0f, 1);
+			mCrowdPaced = false;
+			return;
+		}
+
+		// 월드에 적용된 배속(상한 20배)이 원하는 배속보다 작으면 모자란 배율만큼 군중 시간을 더 흘린다(용암 타이머도 같은 몫을 앞당긴다)
+		const Engine::UWorldSettings* WorldSettings{World->GetWorldSettings()};
+		const float Applied{WorldSettings != nullptr ? WorldSettings->GetTimeDilation() : 0.0f};
+		const float CatchUp{Applied > 0.0f ? std::max(1.0f, mBaseTimeDilation * mScale / Applied) : 1.0f};
+
+		Crowd->SetCatchUp(CatchUp, LavaRushCrowdSubsteps);
+		mCrowdPaced = true;
 	}
 
 	void UFastForwardSubsystem::AdvanceLavaBeyondCap(float DeltaTime) {
 		// 월드 배속은 UWorldSettings에서 20배로 묶인다. 용암 대기 마지막 배속(LavaRushLateScale)은 그보다 크므로
-		// 모자란 만큼은 스테이지 타이머만 앞당겨 용암을 채운다(군중·물리는 20배 그대로라 한 프레임에 크게 튀지 않는다)
+		// 모자란 만큼은 스테이지 타이머만 앞당겨 용암을 채운다(군중은 PaceCrowd가 같은 몫만큼 나눠 돌려 따라오게 한다. 물리는 20배 그대로다)
 		if (mScale != LavaRushLateScale || !std::isfinite(DeltaTime) || DeltaTime <= 0.0f) {
 			return;
 		}
@@ -117,8 +150,11 @@ namespace Engine {
 				return 1.0f;
 			}
 
-			// 오래 기다려도 안 끝나면(끼인 사람, 같은 길을 계속 도는 사람) 용암을 빨리 채운다
-			if (StageClear->GetAwaitingLavaSeconds() >= LavaRushLateDelaySeconds) {
+			// 오래 기다려도 안 끝나면(끼인 사람, 같은 길을 계속 도는 사람) 용암을 빨리 채운다. 마지막 스테이지에만 쓴다
+			const Int32 LevelIndex{Engine::Week15::FindCurrentLevelIndex(World)};
+			const bool LastLevel{LevelIndex >= 0 && LevelIndex == static_cast<Int32>(Engine::Week15::GetLevels().size()) - 1};
+
+			if (LastLevel && StageClear->GetAwaitingLavaSeconds() >= LavaRushLateDelaySeconds) {
 				return LavaRushLateScale;
 			}
 
