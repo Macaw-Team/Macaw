@@ -51,7 +51,8 @@ FLevelEditorToolkit::FLevelEditorToolkit(FEditorContext* Context, FEditorViewpor
 	  mWorldPartitionWidget{Context, PlaySession},
 	  mConsoleWidget{Context},
 	  mSequencerWidget{Context},
-	  mAnimGraphWidget{Context} {
+	  mAnimGraphWidget{Context},
+	  mBatBakeWidget{Context} {
 }
 
 FLevelEditorToolkit::~FLevelEditorToolkit() {
@@ -138,6 +139,8 @@ void FLevelEditorToolkit::RegisterTabs() {
     mTabs.RegisterWidget("Console", "Output Log", mConsoleWidget, EEditorDockRegion::Bottom, EEditorTabRole::Drawer, true, "Output Log###Console");
     mTabs.RegisterWidget("Sequencer", "Sequencer", mSequencerWidget);
     mTabs.RegisterWidget("AnimGraph", "Anim Graph", mAnimGraphWidget);
+    mTabs.RegisterWidget("Knobs", "Knobs", mKnobsWidget, EEditorDockRegion::Details, EEditorTabRole::Panel, true);
+    mTabs.RegisterWidget("BatBake", "BAT Bake", mBatBakeWidget, EEditorDockRegion::Details, EEditorTabRole::Panel, true);
     mTabs.RegisterTabSpawner("Content", "Content Browser", [this]() {
         return std::make_unique<FContentBrowserWidget>(mContext, mPlatform, *mAssetCatalog, *mThumbnails, mUIScale, *mWorkspace, *mImports, *mAssetEditorSubsystem);
     },
@@ -151,11 +154,15 @@ void FLevelEditorToolkit::RegisterTabs() {
     mTabs.FindTab("Console")->SetIcon(EEditorIcon::Log);
     mTabs.FindTab("Sequencer")->SetIcon(EEditorIcon::Sequence);
     mTabs.FindTab("AnimGraph")->SetIcon(EEditorIcon::Component);
+    mTabs.FindTab("Knobs")->SetIcon(EEditorIcon::Settings);
+    mTabs.FindTab("BatBake")->SetIcon(EEditorIcon::Settings);
     mTabs.FindTab("Content")->SetIcon(EEditorIcon::Folder);
     mTabs.SetDefaultVisible("PlaceActors", false);
 	mTabs.SetDefaultVisible("WorldPartition", false);
     mTabs.SetDefaultVisible("Sequencer", false);
     mTabs.SetDefaultVisible("AnimGraph", false);
+    mTabs.SetDefaultVisible("Knobs", false);
+    mTabs.SetDefaultVisible("BatBake", false);
 }
 
 void FLevelEditorToolkit::ConnectServices() {
@@ -163,7 +170,7 @@ void FLevelEditorToolkit::ConnectServices() {
         mSequencerWidget.SetActor(Actor);
         mTabs.TryInvokeTab("Sequencer");
     });
-    mViewport->SetPlayInputCaptureHandlers([this](const FVector2& Origin, const FVector2& Size) {
+    mViewport->SetPlayInputCaptureHandlers([this](const FVector2& Origin, const FVector2& Size, bool ShowCursor) {
         POINT Minimum{static_cast<LONG>(Origin.x), static_cast<LONG>(Origin.y)};
         POINT Maximum{static_cast<LONG>(Origin.x + Size.x), static_cast<LONG>(Origin.y + Size.y)};
         if ((ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable) != 0) {
@@ -171,7 +178,7 @@ void FLevelEditorToolkit::ConnectServices() {
             ScreenToClient(mPlatform->GetWindowHandle(), &Maximum);
         }
         const RECT Bounds{Minimum.x, Minimum.y, Maximum.x, Maximum.y};
-        return mPlatform->CaptureMouse(Bounds);
+        return mPlatform->CaptureMouse(Bounds, ShowCursor);
     },
         [this]() {
             mPlatform->ReleaseMouseCapture();
@@ -208,6 +215,7 @@ void FLevelEditorToolkit::ConnectServices() {
     });
     mDetailsWidget.SetAssetServices(mAssetCatalog.get(), mThumbnails.get());
 	mWorldSettingsWidget.SetAssetServices(mAssetCatalog.get(), mThumbnails.get());
+    mBatBakeWidget.SetAssetServices(mAssetCatalog.get(), mThumbnails.get());
     mDetailsWidget.SetAssetNavigation([this]() {
         return mBrowser->GetSelectedPath();
     },
@@ -309,6 +317,7 @@ void FLevelEditorToolkit::Shutdown() {
     mDetailsWidget.SetAnimGraphOpener({});
     mDetailsWidget.SetAssetServices(nullptr, nullptr);
 	mWorldSettingsWidget.SetAssetServices(nullptr, nullptr);
+    mBatBakeWidget.SetAssetServices(nullptr, nullptr);
     mDetailsWidget.SetAssetNavigation({}, {});
     if (mPlatform != nullptr && mPlatform->GetWindowHandle() != nullptr) {
         DragAcceptFiles(mPlatform->GetWindowHandle(), FALSE);

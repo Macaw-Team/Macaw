@@ -1,0 +1,73 @@
+{
+    "Version": 1,
+    "MeshPath": "Characters/SK_AdultFemale_Regular_Skirt/SK_AdultFemale_Regular_Skirt.masset",
+    "SkeletonPath": "Characters/SK_AdultFemale_Regular_Skirt/SK_AdultFemale_Regular_Skirt_Skeleton.masset",
+    "BoneCount": 20,
+    "Width": 60,
+    "Height": 243,
+    "Clips": [
+        {
+            "Name": "Idle",
+            "AnimationPath": "Characters/SK_AdultFemale_Regular_Skirt/Animations/SK_AdultFemale_Regular_Skirt_Anim_Idle.masset",
+            "StartRow": 0,
+            "FrameCount": 120,
+            "FrameRate": 30.0,
+            "Looping": true,
+            "NativeSpeed": 0.0
+        },
+        {
+            "Name": "Walk",
+            "AnimationPath": "Characters/SK_AdultFemale_Regular_Skirt/Animations/SK_AdultFemale_Regular_Skirt_Anim_Walk.masset",
+            "StartRow": 120,
+            "FrameCount": 30,
+            "FrameRate": 30.0,
+            "Looping": true,
+            "NativeSpeed": 0.0
+        },
+        {
+            "Name": "Run",
+            "AnimationPath": "Characters/SK_AdultFemale_Regular_Skirt/Animations/AdultFemale_Anim_Run_Anim.masset",
+            "StartRow": 150,
+            "FrameCount": 18,
+            "FrameRate": 30.0,
+            "Looping": true,
+            "NativeSpeed": 0.0
+        },
+        {
+            "Name": "Jump_Start",
+            "AnimationPath": "Characters/SK_AdultFemale_Regular_Skirt/Animations/AdultFemale_Anim_Jump_Start_Anim.masset",
+            "StartRow": 168,
+            "FrameCount": 12,
+            "FrameRate": 30.0,
+            "Looping": false,
+            "NativeSpeed": 0.0
+        },
+        {
+            "Name": "Jump_Loop",
+            "AnimationPath": "Characters/SK_AdultFemale_Regular_Skirt/Animations/AdultFemale_Anim_Jump_Loop_Anim.masset",
+            "StartRow": 180,
+            "FrameCount": 24,
+            "FrameRate": 30.0,
+            "Looping": true,
+            "NativeSpeed": 0.0
+        },
+        {
+            "Name": "Jump_End",
+            "AnimationPath": "Characters/SK_AdultFemale_Regular_Skirt/Animations/AdultFemale_Anim_Jump_End_Anim.masset",
+            "StartRow": 204,
+            "FrameCount": 15,
+            "FrameRate": 30.0,
+            "Looping": false,
+            "NativeSpeed": 0.0
+        },
+        {
+            "Name": "Fall",
+            "AnimationPath": "Characters/SK_AdultFemale_Regular_Skirt/Animations/AdultFemale_Anim_Fall_Anim.masset",
+            "StartRow": 219,
+            "FrameCount": 24,
+            "FrameRate": 30.0,
+            "Looping": true,
+            "NativeSpeed": 0.0
+        }
+    ]
+}

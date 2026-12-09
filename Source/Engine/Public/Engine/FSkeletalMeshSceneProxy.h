@@ -56,6 +56,13 @@ namespace Engine {
         Core::FRevision GetPoseRevision() const;
 
         /**
+         * @brief 프록시를 다시 만들지 않고 스키닝 행렬 스냅샷과 변경 번호를 교체합니다. 기존 배열 용량을 재사용합니다.
+         * @param[in] SkinMatrices 새 포즈의 스키닝 행렬입니다.
+         * @param[in] PoseRevision 새 포즈의 변경 번호입니다.
+         */
+        void SetPose(const Core::TArray<FMatrix>& SkinMatrices, Core::FRevision PoseRevision);
+
+        /**
          * @brief 천 섹션을 그리는 데 필요한 시뮬레이션 결과를 프록시에 복사합니다.
          * @param[in] SimData 천 에셋 번호별 시뮬레이션 결과입니다.
          * @param[in] BlendWeight 스키닝 위치에서 천 위치로 보간할 가중치입니다.

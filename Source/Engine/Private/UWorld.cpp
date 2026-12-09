@@ -116,6 +116,11 @@ namespace Engine {
 		mPendingTransitionRequest = Request;
 		mHasPendingTransitionRequest = true;
 
+		// 다시 하기(Week15 UStageFailSubsystem)가 지금 장면 경로를 알 수 있게 세션 값으로 남긴다. 게임 인스턴스는 레벨 전환을 가로질러 유지된다
+		if (mGameInstance != nullptr) {
+			mGameInstance->SetSessionValue("Engine.CurrentScenePath", Request.mTargetScenePath);
+		}
+
 		return true;
 	}
 
@@ -1332,6 +1337,9 @@ namespace Engine {
 			mSubsystems.TickWorldSubsystems(DeltaTime.GetBase());
 		}
 
+		// 다음 프레임에 Input이 오지 않아도 지난 입력의 누름 전이가 반복되지 않도록 비웁니다.
+		mHasFrameInput = false;
+
 		return Ticked;
     }
 
@@ -1440,12 +1448,26 @@ namespace Engine {
      * @brief 뷰포트 입력을 받아 프레임 시간에 따라 액터의 동작을 갱신합니다.
      */
     bool Engine::UWorld::Input(const Core::FInput& Input, float DeltaTime) {
-        if ((mWorldType != Engine::EWorldType::Game && mWorldType != Engine::EWorldType::PIE) || mPlayState != Engine::EWorldPlayState::Playing || IsDispatching() || !CanBeginActor() || !std::isfinite(DeltaTime) || DeltaTime < 0.0f) {
+        const bool Paused{mPlayState == Engine::EWorldPlayState::Paused};
+
+        if ((mWorldType != Engine::EWorldType::Game && mWorldType != Engine::EWorldType::PIE) || (mPlayState != Engine::EWorldPlayState::Playing && !Paused) || IsDispatching() || !CanBeginActor() || !std::isfinite(DeltaTime) || DeltaTime < 0.0f) {
             return false;
         }
 
-        if (mLuaRuntime != nullptr) {
+        if (!Paused && mLuaRuntime != nullptr) {
             mLuaRuntime->SetFrameInput(Input);
+        }
+
+        if (mFrameInput == nullptr) {
+            mFrameInput = std::make_unique<Core::FInput>();
+        }
+
+        *mFrameInput = Input;
+        mHasFrameInput = true;
+
+        // 일시정지 중에는 입력을 저장만 해서 일시정지 Tick(HUD 등)이 GetFrameInput으로 읽게 하고 액터에는 전달하지 않는다
+        if (Paused) {
+            return false;
         }
 
 		if (Engine::APlayerController* Controller{GetFirstPlayerController()}) {
@@ -1529,6 +1551,10 @@ namespace Engine {
         }
 
         return true;
+    }
+
+    const Core::FInput* Engine::UWorld::GetFrameInput() const {
+        return mHasFrameInput ? mFrameInput.get() : nullptr;
     }
 
     /**

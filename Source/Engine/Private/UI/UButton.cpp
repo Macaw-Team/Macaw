@@ -35,6 +35,14 @@ namespace Engine {
 		return mOnClicked;
 	}
 
+	UButton::FOnHoverChangedDelegate& UButton::GetOnHovered() {
+		return mOnHovered;
+	}
+
+	UButton::FOnHoverChangedDelegate& UButton::GetOnUnhovered() {
+		return mOnUnhovered;
+	}
+
 	void UButton::SetNormalColor(const FVector4& Color) {
 		if (Color.IsFinite()) {
 			mNormalColor = Color;
@@ -93,14 +101,28 @@ namespace Engine {
 
 	bool UButton::HandlePointerMove(const Engine::FWidgetRect& AllocatedRect, const FVector2& PointerPosition) {
 		if (!IsHitTestable()) {
-			mHovered = false;
+			SetHovered(false);
 
 			return false;
 		}
 
-		mHovered = AllocatedRect.Contains(PointerPosition.x, PointerPosition.y);
+		SetHovered(AllocatedRect.Contains(PointerPosition.x, PointerPosition.y));
 
 		return mHovered;
+	}
+
+	void UButton::SetHovered(bool Hovered) {
+		if (mHovered == Hovered) {
+			return;
+		}
+
+		mHovered = Hovered;
+
+		if (mHovered) {
+			mOnHovered.Broadcast();
+		} else {
+			mOnUnhovered.Broadcast();
+		}
 	}
 
 	bool UButton::HandlePointerDown(const Engine::FWidgetRect& AllocatedRect, const FVector2& PointerPosition) {

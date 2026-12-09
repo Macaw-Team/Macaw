@@ -115,6 +115,16 @@ namespace Engine {
         bool mReceivesDecals{true};
 
         /**
+         * @brief 카메라를 가려 비워 그릴 정도입니다. 0이면 불투명, 1에 가까울수록 화면 격자 무늬로 더 많은 픽셀을 버립니다.
+         */
+        float mOcclusionFade{};
+
+        /**
+         * @brief 플레이어처럼 외곽선과 가려진 부분 실루엣을 덧그릴 프리미티브인지 여부입니다.
+         */
+        bool mRenderOutline{};
+
+        /**
          * @brief 파티클 컴포넌트가 매 Tick 만든 그리기 데이터이며 파티클이 아니면 비어 있습니다.
          */
         std::shared_ptr<const Engine::FParticleRenderData> mParticles{};

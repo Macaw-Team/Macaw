@@ -197,6 +197,12 @@ namespace Asset {
             }
         }
 
+        // Diffuse에 텍스처가 연결되어 있으면 Diffuse 색상은 DCC 툴이 남긴 표시용 값이므로 버리고 텍스처만 씁니다(언리얼 FBX 임포트와 같은 규칙).
+        // 색상을 곱하면 텍스처 전체가 그 색으로 물듭니다. 불투명도(A)는 유지합니다.
+        if (BaseColorTexture.GetSource() != Asset::EMeshImportTextureSource::None) {
+            BaseColor = {1.0f, 1.0f, 1.0f, BaseColor.w};
+        }
+
         // NaN이나 무한대가 섞인 색상은 렌더링 결과를 망가뜨리므로 임포트를 실패시킵니다.
         if (!BaseColor.IsFinite()) {
             Error = "The FBX material contains an invalid color: " + Name;

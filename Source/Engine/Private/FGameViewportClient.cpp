@@ -13,6 +13,7 @@
 #include "Engine/Engine.h"
 #include "Engine/FWorldContext.h"
 #include "Engine/Subsystem/ULoadingScreenSubsystem.h"
+#include "Engine/Subsystem/UScreenTransitionSubsystem.h"
 #include "Engine/UGameInstance.h"
 #include "Engine/ULevel.h"
 #include "Engine/UWorld.h"
@@ -98,6 +99,11 @@ namespace Engine {
 		mShowWorldPartitionCells = Enabled;
 	}
 
+	void Engine::FGameViewportClient::SetPointerArea(const FVector2& Origin, const FVector2& DisplaySize) {
+		mPointerOrigin = Origin;
+		mPointerDisplaySize = DisplaySize;
+	}
+
     /**
      * @brief 게임 뷰포트가 연결된 월드에 프레임 입력을 전달합니다.
      */
@@ -111,7 +117,12 @@ namespace Engine {
 			const bool RouteUI{Hud != nullptr && mLastViewportSize.x > 0.0f && mLastViewportSize.y > 0.0f && (Controller == nullptr || Controller->ShouldShowMouseCursor() || Controller->GetInputMode() != Engine::EPlayerInputMode::GameOnly)};
 
 			if (RouteUI) {
-				const FVector2 Pointer{Input.GetMousePosition(Core::EInputRoute::Application)};
+				// 입력 좌표를 뷰포트 표시 영역 기준으로 옮기고 렌더 해상도에 맞춰 배율 적용
+				const FVector2 Mouse{Input.GetMousePosition(Core::EInputRoute::Application)};
+				const bool Scaled{mPointerDisplaySize.x > 0.0f && mPointerDisplaySize.y > 0.0f};
+				const FVector2 Pointer{
+					(Mouse.x - mPointerOrigin.x) * (Scaled ? mLastViewportSize.x / mPointerDisplaySize.x : 1.0f),
+					(Mouse.y - mPointerOrigin.y) * (Scaled ? mLastViewportSize.y / mPointerDisplaySize.y : 1.0f)};
 				Hud->HandlePointerMove(Pointer, mLastViewportSize);
 
 				if (Input.WasPressed(Core::EKey::MouseLeft, Core::EInputRoute::Application)) {
@@ -230,6 +241,12 @@ namespace Engine {
 
 		if (LoadingScreen != nullptr) {
 			LoadingScreen->CollectLoadingDrawCommands(mWidgetDrawList, ViewportSize);
+		}
+
+		const Engine::UScreenTransitionSubsystem* ScreenTransition{GameInstance != nullptr ? GameInstance->GetSubsystem<Engine::UScreenTransitionSubsystem>() : nullptr};
+
+		if (ScreenTransition != nullptr) {
+			ScreenTransition->CollectTransitionDrawCommands(mWidgetDrawList, ViewportSize);
 		}
 
 		if (!mWidgetDrawList.IsEmpty()) {

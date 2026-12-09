@@ -35,6 +35,7 @@ namespace Engine {
     class UVehicleMovementComponent;
     struct FHitResult;
     struct FPrimitiveSceneProxy;
+    class FSceneInterface;
 
     /**
      * @brief 렌더링과 충돌에 쓰이는 기하 형태를 가진 컴포넌트의 기반 클래스입니다.
@@ -117,6 +118,11 @@ namespace Engine {
         void MarkRenderTransformDirty();
 
         /**
+         * @brief 포즈만 바뀌었음을 표시하고 갱신을 예약합니다. 파생 클래스가 포즈 전용 갱신을 지원하지 않으면 프록시를 다시 만듭니다.
+         */
+        void MarkRenderPoseDirty();
+
+        /**
          * @brief 누적된 렌더 상태 또는 변환 변경을 연결된 장면에 반영합니다.
          */
         void SendRenderUpdates();
@@ -144,6 +150,13 @@ namespace Engine {
          * @return 현재 상태를 담은 프록시입니다.
          */
         virtual std::unique_ptr<Engine::FPrimitiveSceneProxy> CreateSceneProxy() const;
+
+        /**
+         * @brief 프록시를 다시 만들지 않고 포즈 변경을 장면에 반영합니다.
+         * @param[in] Scene 반영할 렌더 장면입니다.
+         * @return 반영했으면 true이며 false이면 호출자가 프록시를 다시 만듭니다. 기본 구현은 항상 false입니다.
+         */
+        virtual bool SendRenderPose(Engine::FSceneInterface& Scene);
 
         /**
          * @brief 월드 공간의 축 정렬 경계 상자를 반환합니다.
@@ -236,6 +249,27 @@ namespace Engine {
          * @param HiddenInGame 게임 중 숨기려면 true입니다.
          */
         void SetHiddenInGame(bool HiddenInGame);
+
+        /**
+         * @brief 카메라를 가려 비워 그리는 정도를 반환합니다. 0이면 불투명입니다.
+         */
+        float GetOcclusionFade() const;
+
+        /**
+         * @brief 카메라를 가려 비워 그리는 정도를 바꿉니다. 프록시를 다시 만들지 않고 렌더 장면 값만 바꿔 매 프레임 불러도 가볍습니다.
+         * @param Fade 0이면 불투명, 1에 가까울수록 화면 격자 무늬로 더 많은 픽셀을 버립니다. 0~1로 자릅니다.
+         */
+        void SetOcclusionFade(float Fade);
+
+        /**
+         * @brief 외곽선과 가려진 부분 실루엣을 덧그리는지 반환합니다.
+         */
+        bool IsOutlineEnabled() const;
+
+        /**
+         * @brief 외곽선과 가려진 부분 실루엣을 덧그릴지 바꿉니다. 플레이어 위치 표시용입니다.
+         */
+        void SetOutlineEnabled(bool Enabled);
 
         /**
          * @brief 컴포넌트 겹침 시작 이벤트를 반환합니다.
@@ -444,6 +478,11 @@ namespace Engine {
         void InitializeSceneProxy(Engine::FPrimitiveSceneProxy& Proxy) const;
 
         /**
+         * @brief 가림 페이드와 외곽선 값을 이미 만든 렌더 프록시에 보냅니다.
+         */
+        void SendHighlightToScene() const;
+
+        /**
          * @brief 바디 셋업의 형상으로 월드 물리 장면에 바디를 만듭니다.
          * @note 바디를 여러 개 만드는 하위 클래스는 재정의하고, 바디 하나로 충분할 때 이 구현을 호출합니다.
          */
@@ -500,6 +539,11 @@ namespace Engine {
         bool mRenderTransformDirty{};
 
         /**
+         * @brief 포즈 전용 갱신이 필요한지 여부입니다.
+         */
+        bool mRenderPoseDirty{};
+
+        /**
          * @brief 월드 갱신 큐에 이미 등록되었는지 여부입니다.
          */
         bool mQueued{};
@@ -508,6 +552,16 @@ namespace Engine {
          * @brief 렌더 장면에 프록시가 생성되었는지 여부입니다.
          */
         bool mRenderStateCreated{};
+
+        /**
+         * @brief 카메라 가림 페이드 정도(런타임 전용, 저장하지 않음)입니다. 0이면 불투명입니다.
+         */
+        float mOcclusionFade{};
+
+        /**
+         * @brief 외곽선 표시 여부(런타임 전용, 저장하지 않음)입니다.
+         */
+        bool mOutlineEnabled{};
 
         /**
          * @brief 기본 UV에 곱할 셀 크기입니다.

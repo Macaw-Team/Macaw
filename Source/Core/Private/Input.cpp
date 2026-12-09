@@ -116,6 +116,14 @@ namespace Core {
     }
 
     /**
+     * @brief 버튼 상태는 두고 이번 프레임의 마우스 이동량과 위치 차이 누적을 초기화합니다.
+     */
+    void FInput::ResetMouseMotion() {
+        mMouseReady = false;
+        mMouseDelta = {};
+    }
+
+    /**
      * @brief 게임 입력을 전환하고 전환 당시 눌린 키가 해제될 때까지 게임 전달을 막습니다.
      */
     void FInput::SetGameInputEnabled(bool Enabled) {

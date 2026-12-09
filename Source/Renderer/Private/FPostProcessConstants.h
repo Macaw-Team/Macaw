@@ -12,7 +12,7 @@
 namespace Renderer {
 
     /**
-     * @brief 후처리 픽셀 셰이더와 공유하는 256바이트 상수 버퍼입니다.
+     * @brief 후처리 픽셀 셰이더와 공유하는 288바이트 상수 버퍼입니다.
      */
     struct alignas(16) FPostProcessConstants {
     public:
@@ -65,8 +65,18 @@ namespace Renderer {
          * @brief 초점 평면 거리(m), 무한대의 착란원 반경 K(px), 전경(착란원 상한)·배경 블러의 최대 탐색 반경(px)입니다.
          */
         FVector4 mDepthOfFieldParameters{};
+
+        /**
+         * @brief 블룸 임계값 X와 소프트 니 폭 Y입니다.
+         */
+        FVector4 mBloomParameters{};
+
+        /**
+         * @brief 최종 패스에서 첫 블룸 레벨(RGB)에 곱하는 세기·틴트·레벨 정규화 값입니다. 0이면 합성하지 않습니다.
+         */
+        FVector4 mBloomComposite{};
     };
 
-    static_assert(sizeof(Renderer::FPostProcessConstants) == 256);
+    static_assert(sizeof(Renderer::FPostProcessConstants) == 288);
 
 }

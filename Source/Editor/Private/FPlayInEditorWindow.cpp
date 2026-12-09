@@ -144,7 +144,7 @@ namespace Editor {
         return mPlatform.IsRunning() && !mCloseRequested;
     }
 
-    bool FPlayInEditorWindow::IsInputCaptured() {
+    bool FPlayInEditorWindow::IsInputCaptured(bool ShowCursor) {
         const Core::FInput& Input{mPlatform.GetInput()};
 
         if (!Input.IsFocused() || (Input.IsDown(Core::EKey::Shift) && Input.WasPressed(Core::EKey::F1))) {
@@ -155,7 +155,7 @@ namespace Editor {
 
         if (mInputCaptured) {
             const RECT Bounds{0, 0, static_cast<LONG>(mPlatform.GetWidth()), static_cast<LONG>(mPlatform.GetHeight())};
-            mInputCaptured = mPlatform.CaptureMouse(Bounds);
+            mInputCaptured = mPlatform.CaptureMouse(Bounds, ShowCursor);
         } else {
             mPlatform.ReleaseMouseCapture();
         }

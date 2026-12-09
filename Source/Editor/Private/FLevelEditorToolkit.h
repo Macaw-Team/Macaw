@@ -19,6 +19,8 @@
 #include "Editor/Widget/FPlaceActorsWidget.h"
 #include "Editor/Widget/FSequencerWidget.h"
 #include "Editor/Widget/FAnimGraphWidget.h"
+#include "Widget/FKnobsWidget.h"
+#include "Editor/Widget/FBatBakeWidget.h"
 #include "FEditorViewportLayout.h"
 #include <memory>
 
@@ -223,6 +225,16 @@ namespace Editor {
          * @brief 애니메이션 그래프 디버그 위젯입니다.
          */
         Editor::FAnimGraphWidget mAnimGraphWidget;
+
+        /**
+         * @brief 코드에 선언된 임시 노브를 조정하는 위젯입니다.
+         */
+        Editor::FKnobsWidget mKnobsWidget;
+
+        /**
+         * @brief 스켈레톤의 클립 목록을 BAT로 굽고 저장하는 위젯입니다.
+         */
+        Editor::FBatBakeWidget mBatBakeWidget;
 
         /**
          * @brief 에셋 검색과 선택에 사용하는 공유 카탈로그입니다.

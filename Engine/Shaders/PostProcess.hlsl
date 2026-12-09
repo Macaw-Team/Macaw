@@ -4,7 +4,7 @@
  */
 
 /**
- * @brief FPostProcessConstants와 같은 256바이트 레이아웃으로 픽셀 셰이더 b0에 전달하는 상수입니다.
+ * @brief FPostProcessConstants와 같은 288바이트 레이아웃으로 픽셀 셰이더 b0에 전달하는 상수입니다.
  */
 cbuffer PostProcessConstants : register(b0) {
     /**
@@ -56,6 +56,16 @@ cbuffer PostProcessConstants : register(b0) {
      * @brief 초점 평면 거리(m), 무한대의 착란원 반경 K(px), 전경(착란원 상한)·배경 블러의 최대 탐색 반경(px)입니다.
      */
     float4 DepthOfFieldParameters;
+
+    /**
+     * @brief 블룸 임계값 X, 소프트 니 폭 Y, 블러 확인 보기에서 나눌 레벨 수 Z입니다.
+     */
+    float4 BloomParameters;
+
+    /**
+     * @brief 블룸 텍스처 RGB에 곱해 장면에 더하는 값입니다. 0이면 합성하지 않습니다.
+     */
+    float4 BloomComposite;
 };
 
 /**
@@ -67,6 +77,11 @@ Texture2D<float4> SceneColor : register(t0);
  * @brief D3D 0~1 범위의 장치 깊이를 기록한 장면 깊이 텍스처입니다.
  */
 Texture2D<float> SceneDepth : register(t1);
+
+/**
+ * @brief 모든 레벨을 합친 절반 해상도 블룸입니다. 최종 패스에서만 바인딩하며 없으면 0으로 읽힙니다.
+ */
+Texture2D<float4> Bloom : register(t2);
 
 /**
  * @brief 입력 컬러와 FXAA 주변 표본에 사용하는 선형 필터·Clamp 샘플러입니다.
@@ -201,16 +216,23 @@ float Luminance(float3 Color) {
 }
 
 /**
+ * @brief HDR 장면 컬러를 화면에 표시되는 0~1 범위로 제한해 읽습니다. FXAA는 화면에 보이는 대비를 기준으로 판정합니다.
+ */
+float4 SampleDisplayRange(float2 UV) {
+    return saturate(SceneColor.SampleLevel(LinearClamp, UV, 0.0f));
+}
+
+/**
  * @brief 대각선 이웃의 휘도로 가장자리 방향을 구해 제한된 방향 필터로 계단 현상을 완화합니다.
  * @param[in] UV 필터를 적용할 장면 텍스처 좌표입니다.
  * @return 대비가 낮으면 원본, 가장자리이면 필터 결과와 원본 알파를 반환합니다.
  */
 float4 ApplyFXAA(float2 UV) {
-    float4 Center = {SceneColor.SampleLevel(LinearClamp, UV, 0.0f)};
-    float3 NorthWest = {SceneColor.SampleLevel(LinearClamp, UV + float2(-1.0f, -1.0f) * ScreenSize.zw, 0.0f).rgb};
-    float3 NorthEast = {SceneColor.SampleLevel(LinearClamp, UV + float2(1.0f, -1.0f) * ScreenSize.zw, 0.0f).rgb};
-    float3 SouthWest = {SceneColor.SampleLevel(LinearClamp, UV + float2(-1.0f, 1.0f) * ScreenSize.zw, 0.0f).rgb};
-    float3 SouthEast = {SceneColor.SampleLevel(LinearClamp, UV + float2(1.0f, 1.0f) * ScreenSize.zw, 0.0f).rgb};
+    float4 Center = {SampleDisplayRange(UV)};
+    float3 NorthWest = {SampleDisplayRange(UV + float2(-1.0f, -1.0f) * ScreenSize.zw).rgb};
+    float3 NorthEast = {SampleDisplayRange(UV + float2(1.0f, -1.0f) * ScreenSize.zw).rgb};
+    float3 SouthWest = {SampleDisplayRange(UV + float2(-1.0f, 1.0f) * ScreenSize.zw).rgb};
+    float3 SouthEast = {SampleDisplayRange(UV + float2(1.0f, 1.0f) * ScreenSize.zw).rgb};
     float LumaCenter = {Luminance(Center.rgb)};
     float LumaNorthWest = {Luminance(NorthWest)};
     float LumaNorthEast = {Luminance(NorthEast)};
@@ -227,8 +249,8 @@ float4 ApplyFXAA(float2 UV) {
     float Reduction = {max((LumaNorthWest + LumaNorthEast + LumaSouthWest + LumaSouthEast) * (0.25f * 0.125f), 1.0f / 128.0f)};
     float Reciprocal = {rcp(min(abs(Direction.x), abs(Direction.y)) + Reduction)};
     Direction = clamp(Direction * Reciprocal, -8.0f, 8.0f) * ScreenSize.zw;
-    float3 First = {0.5f * (SceneColor.SampleLevel(LinearClamp, UV + Direction * (-1.0f / 6.0f), 0.0f).rgb + SceneColor.SampleLevel(LinearClamp, UV + Direction * (1.0f / 6.0f), 0.0f).rgb)};
-    float3 Second = {First * 0.5f + 0.25f * (SceneColor.SampleLevel(LinearClamp, UV + Direction * -0.5f, 0.0f).rgb + SceneColor.SampleLevel(LinearClamp, UV + Direction * 0.5f, 0.0f).rgb)};
+    float3 First = {0.5f * (SampleDisplayRange(UV + Direction * (-1.0f / 6.0f)).rgb + SampleDisplayRange(UV + Direction * (1.0f / 6.0f)).rgb)};
+    float3 Second = {First * 0.5f + 0.25f * (SampleDisplayRange(UV + Direction * -0.5f).rgb + SampleDisplayRange(UV + Direction * 0.5f).rgb)};
     float LumaSecond = {Luminance(Second)};
 
     return float4(LumaSecond < LumaMinimum || LumaSecond > LumaMaximum ? First : Second, Center.a);
@@ -245,6 +267,13 @@ float3 LinearToSRGB(float3 Color) {
     float3 High = {1.055f * pow(Clamped, 1.0f / 2.4f) - 0.055f};
 
     return lerp(High, Low, step(Clamped, 0.0031308f));
+}
+
+/**
+ * @brief 선형 HDR 장면 색에 블룸을 더합니다. sRGB 인코딩 전에 적용해야 합니다.
+ */
+float4 AddBloom(float4 Color, float2 UV) {
+    return float4(Color.rgb + Bloom.SampleLevel(LinearClamp, UV, 0.0f).rgb * BloomComposite.rgb, Color.a);
 }
 
 /**
@@ -270,7 +299,7 @@ float4 PixelMain(FVertexOutput Input) : SV_TARGET {
     }
 
     if (Settings.x == 3.0f) {
-        float4 Antialiased = {ApplyFXAA(Input.mUV)};
+        float4 Antialiased = {AddBloom(ApplyFXAA(Input.mUV), Input.mUV)};
 
         return Settings.y == 1.0f ? float4(LinearToSRGB(Antialiased.rgb), Antialiased.a) : Antialiased;
     }
@@ -319,5 +348,12 @@ float4 PixelMain(FVertexOutput Input) : SV_TARGET {
 		return float4(FinalColor, 1.0f);
 	}
 
-    return Settings.y == 1.0f ? float4(LinearToSRGB(Color.rgb), Color.a) : Color;
+    // 블룸 블러 확인 보기
+    if (Settings.x == 6.0f) {
+        return float4(LinearToSRGB(Color.rgb / BloomParameters.z), 1.0f);
+    }
+
+    const float4 Composited = {AddBloom(Color, Input.mUV)};
+
+    return Settings.y == 1.0f ? float4(LinearToSRGB(Composited.rgb), Composited.a) : Composited;
 }

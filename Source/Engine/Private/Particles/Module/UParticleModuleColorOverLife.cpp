@@ -36,6 +36,14 @@ namespace Engine {
         mAlphaOverLife.Bake();
     }
 
+    Engine::FVectorDistribution& Engine::UParticleModuleColorOverLife::GetColorOverLife() {
+        return mColorOverLife;
+    }
+
+    Engine::FFloatDistribution& Engine::UParticleModuleColorOverLife::GetAlphaOverLife() {
+        return mAlphaOverLife;
+    }
+
     FVector4 Engine::UParticleModuleColorOverLife::Evaluate(Engine::FParticleEmitterInstance& Owner, float RelativeTime) const {
         const FVector Color{mColorOverLife.GetValue(RelativeTime, Owner.mRandomStream)};
         float Alpha{mAlphaOverLife.GetValue(RelativeTime, Owner.mRandomStream)};

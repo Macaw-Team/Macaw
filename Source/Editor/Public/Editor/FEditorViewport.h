@@ -162,7 +162,25 @@ namespace Editor {
          * @param[in] Capture 뷰포트 위치·크기로 플랫폼 캡처를 요청하는 콜백입니다.
          * @param[in] Release 플랫폼 입력 캡처를 해제하는 콜백입니다.
          */
-        void SetPlayInputCaptureHandlers(std::function<bool(const FVector2&, const FVector2&)> Capture, std::function<void()> Release);
+        void SetPlayInputCaptureHandlers(std::function<bool(const FVector2&, const FVector2&, bool)> Capture, std::function<void()> Release);
+
+        /**
+         * @brief PIE 입력 캡처 중 커서를 보이고 자유롭게 둘지 지정합니다.
+         * @param[in] Visible 플레이어 컨트롤러가 커서 표시를 요청하면 true입니다.
+         */
+        void SetPlayCursorVisible(bool Visible);
+
+        /**
+         * @brief 마지막으로 그린 뷰포트 이미지의 좌측 상단 좌표를 입력 좌표계 기준으로 반환합니다.
+         * @return 뷰포트 이미지 원점입니다.
+         */
+        const FVector2& GetImageOrigin() const;
+
+        /**
+         * @brief 마지막으로 그린 뷰포트 이미지의 표시 크기를 반환합니다.
+         * @return 뷰포트 이미지 크기이며 아직 그리지 않았으면 0입니다.
+         */
+        const FVector2& GetImageSize() const;
 
         /**
          * @brief 입력, 크기 변경과 피킹 요청을 연결하는 장면 뷰포트를 반환합니다.
@@ -212,9 +230,14 @@ namespace Editor {
         bool mPlayInputPending{};
 
         /**
-         * @brief 뷰포트 영역의 플랫폼 입력 캡처를 요청하는 콜백입니다.
+         * @brief PIE 입력 캡처 중 커서를 보이고 자유롭게 둘지 나타냅니다.
          */
-        std::function<bool(const FVector2&, const FVector2&)> mCapturePlayInput{};
+        bool mPlayCursorVisible{};
+
+        /**
+         * @brief 뷰포트 영역과 커서 표시 여부로 플랫폼 입력 캡처를 요청하는 콜백입니다.
+         */
+        std::function<bool(const FVector2&, const FVector2&, bool)> mCapturePlayInput{};
 
         /**
          * @brief 플랫폼 마우스 캡처를 해제하는 콜백입니다.

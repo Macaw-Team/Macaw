@@ -36,6 +36,11 @@ namespace Engine {
         bool mFXAA{true};
 
         /**
+         * @brief 현재 뷰의 밝은 영역에서 번지는 블룸을 장면에 합성할지 나타냅니다.
+         */
+        bool mBloom{true};
+
+        /**
          * @brief 효과의 활성 여부와 독립적으로 에디터의 안개 아이콘을 표시할지 나타냅니다.
          */
         bool mFogIcons{true};

@@ -23,6 +23,7 @@
 #include "Engine/UWorld.h"
 #include "Engine/Particles/ParticleAssets.h"
 #include "Engine/UI/WidgetAssets.h"
+#include "Engine/GameLogic/EscapeCharacterSettingsAssets.h"
 #include "Serialization/JsonArchive.h"
 #include "Asset/MaterialGraph/FMaterialGraph.h"
 #include "Asset/UMaterial.h"
@@ -1200,6 +1201,10 @@ void FContentBrowserWidget::DrawContentContextMenu(const std::filesystem::path& 
 		CreateWidgetAsset();
 	}
 
+	if (ImGui::MenuItem("New Escape Character Settings", nullptr, false, CanEdit)) {
+		CreateEscapeSettingsAsset();
+	}
+
     if (ImGui::MenuItem("New Lua Script", nullptr, false, CanEdit)) {
         CreateLuaScript();
     }
@@ -1230,6 +1235,13 @@ void FContentBrowserWidget::DrawContentContextMenu(const std::filesystem::path& 
         if (ImGui::MenuItem("Physics Asset Editor")) {
             mAssetEditors.OpenContentAsset(mSelectedContentPath, Asset::EAssetType::PhysicsAsset);
         }
+
+        // 정점·인덱스·스킨 가중치만 교체합니다. 머티리얼·스켈레톤·애니메이션을 다루지 않는 이유는 FAssetManager::ReImportSkeletalMesh 주석에 있습니다.
+        if (ImGui::MenuItem("ReImport (Only Mesh)...", nullptr, false, CanEdit)) {
+            mImports.RequestReimportMesh(mSelectedContentPath);
+        }
+
+        ImGui::SetItemTooltip("Replaces only the vertices, indices and skin weights of this skeletal mesh from a source file (FBX).\nMaterials, skeleton and animations are NOT reimported yet: the existing ones are kept as they are.\nThe bone order must match the existing skeleton.");
     }
 
     if (!mSelectedContentPath.empty()) {
@@ -2229,6 +2241,21 @@ void FContentBrowserWidget::CreateWidgetAsset() {
 	mRefreshContent = true;
 	mSelectedContentPath = Path;
 	mAssetEditors.OpenContentAsset(Path, Asset::EAssetType::Widget);
+}
+
+void FContentBrowserWidget::CreateEscapeSettingsAsset() {
+	Core::FString Error{};
+	std::filesystem::path Path{};
+
+	if (Engine::CreateEscapeCharacterSettings(*mContext->GetProject()->GetAssets(), mContentDirectory, "EscapeSettings", Path, Error) == nullptr) {
+		mContext->AddLog(Error.empty() ? "Cannot create the escape settings asset" : Error);
+
+		return;
+	}
+
+	mRefreshContent = true;
+	mSelectedContentPath = Path;
+	mAssetEditors.OpenContentAsset(Path, Asset::EAssetType::EscapeSettings);
 }
 
 void FContentBrowserWidget::CreateLuaScript() {

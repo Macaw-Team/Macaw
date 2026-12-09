@@ -110,13 +110,23 @@ namespace Renderer {
             Elements.insert(Elements.end(), {{"NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 1, 0, D3D11_INPUT_PER_VERTEX_DATA, 0}, {"TANGENT", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 12, D3D11_INPUT_PER_VERTEX_DATA, 0}, {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 2, 0, D3D11_INPUT_PER_VERTEX_DATA, 0}, {"COLOR", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 3, 0, D3D11_INPUT_PER_VERTEX_DATA, 0}});
         }
 
-        if (mInstanced) {
+        // BAT 배치는 본 입력과 인스턴스 입력을 함께 씁니다. 일반 스켈레탈 메시는 인스턴싱하지 않으므로 매크로로 구분합니다.
+        const bool BatSkinned{std::ranges::any_of(Description.mMacros, [](const RenderCore::FShaderMacro& Macro) {
+            return Macro.mName == "MacawBatSkinned";
+        })};
+
+        if (mInstanced || BatSkinned) {
             for (UINT Row{}; Row < 4; ++Row) {
                 Elements.push_back({"INSTANCE_WORLD", Row, DXGI_FORMAT_R32G32B32A32_FLOAT, 4, static_cast<UINT>(offsetof(Renderer::FObjectConstants, mWorld)) + Row * 16, D3D11_INPUT_PER_INSTANCE_DATA, 1});
 
                 if (!DepthOnly || (ShadowMeshNormals && Row < 3)) {
                     Elements.push_back({"INSTANCE_INVERSE", Row, DXGI_FORMAT_R32G32B32A32_FLOAT, 4, static_cast<UINT>(offsetof(Renderer::FObjectConstants, mWorldInverse)) + Row * 16, D3D11_INPUT_PER_INSTANCE_DATA, 1});
                 }
+            }
+
+            if (BatSkinned) {
+                Elements.push_back({"INSTANCE_BAT", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 4, static_cast<UINT>(offsetof(Renderer::FMeshInstanceData, mBat)), D3D11_INPUT_PER_INSTANCE_DATA, 1});
+                Elements.push_back({"INSTANCE_BAT", 1, DXGI_FORMAT_R32G32B32A32_FLOAT, 4, static_cast<UINT>(offsetof(Renderer::FMeshInstanceData, mBatPrev)), D3D11_INPUT_PER_INSTANCE_DATA, 1});
             }
 
             if (!DepthOnly) {

@@ -32,6 +32,10 @@ namespace Engine {
         mLifeMultiplier.Bake();
     }
 
+    Engine::FVectorDistribution& Engine::UParticleModuleSizeMultiplyLife::GetLifeMultiplier() {
+        return mLifeMultiplier;
+    }
+
     void Engine::UParticleModuleSizeMultiplyLife::Apply(Engine::FParticleEmitterInstance& Owner, Engine::FBaseParticle& Particle) const {
         const FVector Scale{mLifeMultiplier.GetValue(Particle.mRelativeTime, Owner.mRandomStream)};
 

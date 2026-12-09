@@ -125,6 +125,31 @@ void FAssetImportController::RequestImport(const Core::TArray<std::filesystem::p
     mPendingImports.push_back(std::move(Batch));
 }
 
+void FAssetImportController::RequestReimportMesh(const std::filesystem::path& MeshPath) {
+    if (!mContext->CanEditWorld() || MeshPath.empty()) {
+        return;
+    }
+
+    Core::TStaticArray<wchar_t, 32768> Buffer{};
+    OPENFILENAMEW Dialog{};
+    Dialog.lStructSize = sizeof(Dialog);
+    Dialog.hwndOwner = mPlatform->GetWindowHandle();
+    Dialog.lpstrTitle = L"ReImport (Only Mesh) - choose the source file";
+    Dialog.lpstrFilter = L"Mesh Sources\0*.fbx;*.obj;*.gltf;*.glb\0";
+    Dialog.lpstrFile = Buffer.data();
+    Dialog.nMaxFile = static_cast<DWORD>(Buffer.size());
+    Dialog.Flags = OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
+
+    if (!GetOpenFileNameW(&Dialog)) {
+        return;
+    }
+
+    FImportBatch Batch{MeshPath.parent_path()};
+    Batch.mReimportTarget = MeshPath;
+    Batch.mFiles.push_back({std::filesystem::path{Buffer.data()}, Batch.mDirectory});
+    mPendingImports.push_back(std::move(Batch));
+}
+
 void FAssetImportController::CollectImportFiles(FImportBatch& Batch, const std::filesystem::path& Source) {
     std::error_code Code{};
     const auto Status{std::filesystem::status(Source, Code)};
@@ -197,8 +222,16 @@ void FAssetImportController::DrawImportOptions() {
     }};
 
     constexpr std::size_t ListedSources{8};
+    const bool Reimport{!mPendingImports.front().mReimportTarget.empty()};
 
-    ImGui::TextUnformatted(Files.size() == 1 ? "Importing 1 file:" : ("Importing " + std::to_string(Files.size()) + " files:").c_str());
+    if (Reimport) {
+        ImGui::TextUnformatted("ReImport (Only Mesh)");
+        ImGui::TextDisabled("Target: %s", Core::FilePath::ToGenericUtf8(mPendingImports.front().mReimportTarget).c_str());
+        ImGui::TextWrapped("Replaces vertices, indices and skin weights only. Materials, skeleton and animations are not touched.");
+        ImGui::Spacing();
+    }
+
+    ImGui::TextUnformatted(Reimport ? "Source file:" : Files.size() == 1 ? "Importing 1 file:" : ("Importing " + std::to_string(Files.size()) + " files:").c_str());
 
     for (Index_t Index{}; Index < std::min(Files.size(), ListedSources); ++Index) {
         ImGui::BulletText("%s", Core::FilePath::ToUtf8(Files[Index].mSource.filename()).c_str());
@@ -232,6 +265,23 @@ void FAssetImportController::DrawImportOptions() {
     ImGui::SetItemTooltip("Pitch, Yaw, Roll 순서의 각도(도)입니다.");
     ImGui::DragFloat("Import Uniform Scale", &mImportOption.mImportUniformScale, 0.01f, 0.001f, 1000.0f, "%.3f");
 
+    // ReImport(Only Mesh)는 변환과 노멀 방식만 의미가 있습니다. 나머지 옵션은 FAssetManager::ReImportSkeletalMesh가 덮어씁니다.
+    if (Reimport) {
+        static constexpr Core::TStaticArray<const char*, 3> ReimportNormalMethods{"Compute Normals", "Import Normals", "Import Normals and Tangents"};
+        int ReimportNormalMethod{static_cast<int>(mImportOption.mNormalImportMethod)};
+
+        ImGui::SeparatorText("Mesh");
+
+        if (ImGui::Combo("Normal Import Method", &ReimportNormalMethod, ReimportNormalMethods.data(), static_cast<int>(ReimportNormalMethods.size()))) {
+            mImportOption.mNormalImportMethod = static_cast<Asset::ENormalImportMethod>(ReimportNormalMethod);
+        }
+
+        ImGui::Checkbox("Combine Meshes", &mImportOption.mCombineMeshes);
+        ImGui::SetItemTooltip("ReImport는 메시가 하나여야 합니다. 원본에 메시 노드가 여러 개이면 켜 두세요.");
+        ImGui::TextDisabled("Use the same transform options as the first import, or the mesh will not match the BAT and animations.");
+    }
+
+    if (!Reimport) {
     ImGui::SeparatorText("Mesh");
     ImGui::Checkbox("Import Mesh", &mImportOption.mImportMesh);
     ImGui::SetItemTooltip("메시와 재질을 가져옵니다.\n끄면 스켈레톤이나 애니메이션만 가져옵니다.");
@@ -290,6 +340,7 @@ void FAssetImportController::DrawImportOptions() {
     ImGui::Checkbox("Remove Redundant Keys", &mImportOption.mRemoveRedundantKeys);
     ImGui::SetItemTooltip("값이 변하지 않는 위치, 회전, 스케일 채널은 키 하나만 저장합니다.");
     ImGui::EndDisabled();
+    }
 
     if (std::any_of(Files.begin(), Files.end(), [](const FImportFile& File) {
             return !Asset::IMeshImporter::IsSupported(File.mSource);
@@ -303,7 +354,7 @@ void FAssetImportController::DrawImportOptions() {
 
     ImGui::BeginDisabled(!Valid);
 
-    if (ImGui::Button("Import")) {
+    if (ImGui::Button(Reimport ? "ReImport" : "Import")) {
         auto Batch{std::move(mPendingImports.front())};
 
         Finish();
@@ -349,6 +400,21 @@ void FAssetImportController::ImportFiles(FImportBatch Batch, const Asset::FAsset
     for (const auto& File : Batch.mFiles) {
         std::filesystem::path Target{};
         Core::FString Error{};
+
+        if (!Batch.mReimportTarget.empty()) {
+            // ReImport(Only Mesh): 같은 경로·같은 GUID의 메시 에셋을 그 자리에서 교체합니다.
+            if (!Assets->ReImportSkeletalMesh(File.mSource, Batch.mReimportTarget, Option, Error)) {
+                AddImportFailure(Batch, File.mSource, Error);
+
+                continue;
+            }
+
+            ++Imported;
+            LastImported = Batch.mReimportTarget;
+            mContext->AddLog("ReImported mesh " + Core::FilePath::ToGenericUtf8(Batch.mReimportTarget) + " (re-open the BAT window / world to see it)");
+
+            continue;
+        }
 
         if (!Assets->ImportAsset(File.mSource, File.mDirectory, Option, Target, Error)) {
             AddImportFailure(Batch, File.mSource, Error);

@@ -1,0 +1,519 @@
+/**
+ * @file FCrowdEscapeGround.cpp
+ * @brief 팀원의 격자 액터(AEscapeGrid)로 군중의 질문에 답합니다.
+ * @ingroup Engine
+ */
+
+#include "Crowd/FCrowdEscapeGround.h"
+#include "Engine/GameLogic/AEscapeGrid.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace Engine {
+
+    /** @brief 이 파일에서만 쓰는 보조 함수입니다. */
+    namespace {
+
+        /** @brief 격자 방향을 군중 방향으로 바꿉니다. 두 쪽 모두 동 = +X, 북 = +Y입니다. */
+        bool ToCrowdHeading(Engine::EEscapeDirection Direction, Engine::ECrowdHeading& OutHeading) {
+            switch (Direction) {
+            case Engine::EEscapeDirection::East:
+                OutHeading = Engine::ECrowdHeading::East;
+                return true;
+            case Engine::EEscapeDirection::North:
+                OutHeading = Engine::ECrowdHeading::North;
+                return true;
+            case Engine::EEscapeDirection::West:
+                OutHeading = Engine::ECrowdHeading::West;
+                return true;
+            case Engine::EEscapeDirection::South:
+                OutHeading = Engine::ECrowdHeading::South;
+                return true;
+            default:
+                return false;
+            }
+        }
+
+        /** @brief 이웃 칸 방향과 그쪽 변 비트입니다. */
+        struct FSide {
+            Engine::EEscapeNeighbor mNeighbor;
+            Uint8 mEdge;
+        };
+
+        constexpr FSide Sides[]{
+            {Engine::EEscapeNeighbor::East, CrowdEdge::East},
+            {Engine::EEscapeNeighbor::North, CrowdEdge::North},
+            {Engine::EEscapeNeighbor::West, CrowdEdge::West},
+            {Engine::EEscapeNeighbor::South, CrowdEdge::South},
+        };
+
+        /** @brief 바닥 중심이 골 범위 안에 있는지 봅니다. 높이는 발이 볼륨 바닥에 살짝 못 미쳐도 받습니다. */
+        bool IsInsideGoal(const FVector& Floor, const Engine::FCrowdGoalBox& Goal) {
+            constexpr float HeightTolerance{0.5f};
+            return Floor.x >= Goal.mMinX && Floor.x <= Goal.mMaxX && Floor.y >= Goal.mMinY && Floor.y <= Goal.mMaxY
+                && Floor.z >= Goal.mMinZ - HeightTolerance && Floor.z <= Goal.mMaxZ;
+        }
+    }
+
+    /** @brief 격자의 칸 찾기를 구운 표로 옮길 때 쓰는 값입니다. */
+    namespace {
+        // AEscapeGrid.cpp의 LayerTolerance, FootSnapRatio와 같은 값이어야 합니다. 격자가 이 값을 바꾸면 여기도 바꿉니다.
+        constexpr float GridLayerTolerance{0.1f};   ///< 발이 바닥면에 딱 붙어 있어도 아래층으로 내려가지 않게 더하는 여유(m)
+        constexpr float GridFootSnapRatio{0.25f};   ///< 빈 칸에 있는 발을 바로 아래 칸 바닥에 선 것으로 볼 최대 높이 차(층 높이 비율)
+    }
+
+    FCrowdEscapeGround::FCrowdEscapeGround(const FVector& SpawnLocation, float SpawnRadius)
+        : mSpawnLocation{SpawnLocation}
+        , mSpawnRadius{std::max(SpawnRadius, 0.0f)} {
+    }
+
+    bool FCrowdEscapeGround::NeedsPrepare(const Engine::AEscapeGrid* Grid) const {
+        if (Grid == nullptr || !Grid->HasCells()) {
+            return false;
+        }
+
+        // 다른 격자이거나, 같은 격자라도 크기가 바뀌었으면(칸을 다시 만든 경우) 다시 굽습니다.
+        return !mReady || Grid != mGrid || Grid->GetGridWidth() != mWidth || Grid->GetGridHeight() != mHeight || Grid->GetGridDepth() != mDepth;
+    }
+
+    bool FCrowdEscapeGround::Bind(const Engine::AEscapeGrid* Grid, const Core::TArray<Engine::FCrowdGoalBox>& Goals) {
+        if (Grid == nullptr || !Grid->HasCells()) {
+            mGrid = Grid;
+            mReady = false;
+            return false;
+        }
+
+        if (!NeedsPrepare(Grid)) {
+            return false;
+        }
+
+        const bool WasReady{mReady};
+        mGrid = Grid;
+        Prepare(Goals);
+        mReady = true;
+
+        return !WasReady;
+    }
+
+    bool FCrowdEscapeGround::IsReady() const {
+        return mReady && mGrid != nullptr;
+    }
+
+    void FCrowdEscapeGround::Prepare(const Core::TArray<Engine::FCrowdGoalBox>& Goals) {
+        mWidth = mGrid->GetGridWidth();
+        mHeight = mGrid->GetGridHeight();
+        mDepth = mGrid->GetGridDepth();
+
+        const std::size_t Count{static_cast<std::size_t>(mWidth) * static_cast<std::size_t>(mHeight) * static_cast<std::size_t>(mDepth)};
+        mCells.assign(Count, FCellData{});
+        mOriginX = mGrid->GetGridOrigin().x;
+        mOriginY = mGrid->GetGridOrigin().y;
+        mOriginZ = mGrid->GetGridOrigin().z;
+        mCellSize = mGrid->GetCellSize();
+        mLayerHeight = mGrid->GetLayerHeight();
+        mMaxStepHeight = mGrid->GetMaxStepHeight();
+        mWalkableCount = 0;
+        mExitCount = 0;
+
+        for (Int32 Z{}; Z < mDepth; ++Z) {
+            for (Int32 Y{}; Y < mHeight; ++Y) {
+                for (Int32 X{}; X < mWidth; ++X) {
+                    const Engine::FEscapeCellIndex Index{X, Y, Z};
+                    const Engine::FEscapeGridCell* Data{mGrid->GetCell(Index)};
+
+                    std::size_t Slot{};
+                    ToIndex(X, Y, Z, Slot);
+
+                    // 바닥 모양을 굽습니다. 걸을 수 없는 칸도 막힌 칸(mSolid)인지는 칸 찾기에 쓰이므로 담습니다.
+                    FCellData& Baked{mCells[Slot]};
+                    Baked.mHeight = GetLayerBottom(Z);
+
+                    if (Data != nullptr) {
+                        Baked.mSolid = Data->mSolid;
+                        Baked.mWalkable = Data->mWalkable;
+
+                        if (Data->mWalkable) {
+                            const FVector Rise{Engine::EscapeDirection::ToVector(Data->mRiseDirection)};
+                            Baked.mHeight = Data->mHeight;
+                            Baked.mStairs = Data->mStairs;
+                            Baked.mRise = Data->mRise;
+                            Baked.mRiseX = Rise.x;
+                            Baked.mRiseY = Rise.y;
+                            Baked.mFlowX = Data->mFlow.x;
+                            Baked.mFlowY = Data->mFlow.y;
+                            Baked.mCrowdStairs = Data->mStairs && ToCrowdHeading(Data->mRiseDirection, Baked.mRiseHeading);
+                        }
+                    }
+
+                    if (Data == nullptr || !Data->mWalkable) {
+                        continue;
+                    }
+
+                    ++mWalkableCount;
+
+                    // 칸 중심 바닥에 선 사람이 보는 네 이웃 중 "벽"인 쪽을 막습니다.
+                    // 진행 방향은 현재 칸의 종류에만 쓰이고 이웃 판정에는 쓰이지 않아 아무 방향이나 넘깁니다.
+                    const FVector Floor{mGrid->GetCellCenter(Index)};
+                    Engine::FEscapeNeighborhood Neighborhood{};
+
+                    if (mGrid->QueryNeighborhood(Floor, Engine::ECrowdHeading::East, Neighborhood)) {
+                        for (const FSide& Side : Sides) {
+                            if (Neighborhood.Get(Side.mNeighbor).mType == Engine::EEscapeTileType::Wall) {
+                                Baked.mBlocked |= Side.mEdge;
+                            }
+                        }
+                    }
+
+                    for (const Engine::FCrowdGoalBox& Goal : Goals) {
+                        if (IsInsideGoal(Floor, Goal)) {
+                            Baked.mExit = true;
+                            ++mExitCount;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    bool FCrowdEscapeGround::ToIndex(Int32 X, Int32 Y, Int32 Z, std::size_t& OutIndex) const {
+        if (X < 0 || Y < 0 || Z < 0 || X >= mWidth || Y >= mHeight || Z >= mDepth) {
+            return false;
+        }
+
+        OutIndex = (static_cast<std::size_t>(Z) * static_cast<std::size_t>(mHeight) + static_cast<std::size_t>(Y)) * static_cast<std::size_t>(mWidth) + static_cast<std::size_t>(X);
+        return OutIndex < mCells.size();
+    }
+
+    Engine::FEscapeCellIndex FCrowdEscapeGround::ToCellIndex(float X, float Y, float Z) const {
+        // 발이 바닥면에 딱 붙어 있어도 아래층으로 내려가지 않도록 여유를 더합니다.
+        return {
+            static_cast<Int32>(std::floor((X - mOriginX) / mCellSize)),
+            static_cast<Int32>(std::floor((Y - mOriginY) / mCellSize)),
+            static_cast<Int32>(std::floor((Z - mOriginZ + GridLayerTolerance) / mLayerHeight)),
+        };
+    }
+
+    bool FCrowdEscapeGround::IsWalkableAt(Int32 X, Int32 Y, Int32 Z) const {
+        const FCellData* Data{GetCellData({X, Y, Z})};
+        return Data != nullptr && Data->mWalkable;
+    }
+
+    Uint8 FCrowdEscapeGround::GetBlockedAt(Int32 X, Int32 Y, Int32 Z) const {
+        const FCellData* Data{GetCellData({X, Y, Z})};
+        return Data != nullptr ? Data->mBlocked : Uint8{0};
+    }
+
+    Engine::FCrowdCell FCrowdEscapeGround::MakeCell(const Engine::FEscapeCellIndex& Index, bool Valid) const {
+        // 격자의 GetCellCenter와 같은 계산입니다. 격자 밖 칸도 번호와 중심은 채웁니다.
+        const FCellData* Data{GetCellData(Index)};
+        const FCellData* Walkable{Valid && Data != nullptr && Data->mWalkable ? Data : nullptr};
+
+        Engine::FCrowdCell Cell{};
+        Cell.mX = Index.mX;
+        Cell.mY = Index.mY;
+        Cell.mZ = Index.mZ;
+        Cell.mCenterX = mOriginX + (static_cast<float>(Index.mX) + 0.5f) * mCellSize;
+        Cell.mCenterY = mOriginY + (static_cast<float>(Index.mY) + 0.5f) * mCellSize;
+        Cell.mCenterZ = Data != nullptr ? Data->mHeight : GetLayerBottom(Index.mZ);
+        Cell.mHalfSize = mCellSize * 0.5f;
+        Cell.mExists = Walkable != nullptr;
+
+        if (Walkable != nullptr) {
+            // 계단 칸이면 올라가는 방향을 함께 실어 보냅니다. 군중은 이것으로 계단 오르기/내려가기 상태를 고릅니다.
+            Cell.mStairs = Walkable->mCrowdStairs;
+            Cell.mRiseHeading = Walkable->mRiseHeading;
+            // 컨베이어 흐름. 격자가 게임 시작 때 AEscapeConveyor가 덮는 칸마다 mFlow를 적어 둡니다.
+            Cell.mFlowX = Walkable->mFlowX;
+            Cell.mFlowY = Walkable->mFlowY;
+        }
+
+        return Cell;
+    }
+
+    const FCrowdEscapeGround::FCellData* FCrowdEscapeGround::GetCellData(const Engine::FEscapeCellIndex& Index) const {
+        std::size_t Slot{};
+        return ToIndex(Index.mX, Index.mY, Index.mZ, Slot) && Slot < mCells.size() ? &mCells[Slot] : nullptr;
+    }
+
+    float FCrowdEscapeGround::GetLayerBottom(Int32 Z) const {
+        return mOriginZ + static_cast<float>(Z) * mLayerHeight;
+    }
+
+    float FCrowdEscapeGround::GetFloorHeight(const Engine::FEscapeCellIndex& Index, float X, float Y) const {
+        const FCellData* Data{GetCellData(Index)};
+
+        if (Data == nullptr || !Data->mWalkable) {
+            return GetLayerBottom(Index.mZ);
+        }
+
+        if (!Data->mStairs) {
+            return Data->mHeight;
+        }
+
+        // 올라가는 방향 축으로 칸 중심에서 떨어진 비율(-0.5 ~ 0.5)만큼 오릅니다.
+        const float CenterX{mOriginX + (static_cast<float>(Index.mX) + 0.5f) * mCellSize};
+        const float CenterY{mOriginY + (static_cast<float>(Index.mY) + 0.5f) * mCellSize};
+        const float Ratio{std::clamp(((X - CenterX) * Data->mRiseX + (Y - CenterY) * Data->mRiseY) / mCellSize, -0.5f, 0.5f)};
+
+        return Data->mHeight + Data->mRise * Ratio;
+    }
+
+    const Engine::FEscapeGridCell* FCrowdEscapeGround::GetLiveCell(const Engine::FCrowdCell& Cell) const {
+        return IsReady() ? mGrid->GetCell({Cell.mX, Cell.mY, Cell.mZ}) : nullptr;
+    }
+
+    Engine::FCrowdCell FCrowdEscapeGround::FindCell(float X, float Y, float Z) const {
+        if (!IsReady()) {
+            return {};
+        }
+
+        // 격자가 발 높이로 층을 고르고, 계단 꼭대기처럼 아래 칸 바닥에 선 경우도 맞춰 줍니다.
+        Engine::FEscapeCellIndex Index{};
+        const bool Valid{LocateCell(X, Y, Z, Index)};
+
+        return MakeCell(Index, Valid);
+    }
+
+    bool FCrowdEscapeGround::IsWalkable(float X, float Y, float Z) const {
+        if (!IsReady()) {
+            return false;
+        }
+
+        // FindCell(...).mExists와 같은 답입니다. 칸 모양을 만들지 않고 걸을 수 있는지만 봅니다.
+        Engine::FEscapeCellIndex Index{};
+        const bool Valid{LocateCell(X, Y, Z, Index)};
+        const FCellData* Data{Valid ? GetCellData(Index) : nullptr};
+
+        return Data != nullptr && Data->mWalkable;
+    }
+
+    bool FCrowdEscapeGround::IsInsideTerrain(float X, float Y, float Z) const {
+        if (!IsReady()) {
+            return false;
+        }
+
+        // 바닥 윗면보다 이만큼 아래여야 옆면에 박힌 것으로 봅니다. 계단 위로 뛰거나 바닥에 막 내려앉는 사람은 막지 않습니다.
+        constexpr float SideTolerance{0.3f};
+        const Engine::FEscapeCellIndex Index{ToCellIndex(X, Y, Z)};
+
+        // 맵 밖은 둘레 벽으로 봅니다. 공중에서 맵 밖으로 나가지 않고 가장자리를 따라 떨어집니다.
+        if (Index.mX < 0 || Index.mY < 0 || Index.mX >= mWidth || Index.mY >= mHeight) {
+            return true;
+        }
+
+        // 격자 위아래는 막을 지형이 없습니다.
+        if (Index.mZ < 0 || Index.mZ >= mDepth) {
+            return false;
+        }
+
+        const FCellData* Data{GetCellData(Index)};
+
+        if (Data == nullptr) {
+            return false;
+        }
+
+        if (Data->mSolid) {
+            return true;
+        }
+
+        return Data->mWalkable && Z < GetFloorHeight(Index, X, Y) - SideTolerance;
+    }
+
+    float FCrowdEscapeGround::GetGroundHeight(float X, float Y, float Z) const {
+        if (!IsReady()) {
+            return Z;
+        }
+
+        Engine::FEscapeCellIndex Index{};
+        LocateCell(X, Y, Z, Index);
+
+        const float Height{GetFloorHeight(Index, X, Y)};
+        const FCellData* Data{GetCellData(Index)};
+
+        // 계단 칸은 격자가 칸 중심의 경사로 높이를 이어서, 층진 계단 메시에서는 칸 끝 높이가 옆 칸과 어긋납니다(예: 첫 칸 -0.6~2.0m, 둘째 칸 1.6~4.2m).
+        // 그 칸의 층 안(층 바닥 ~ 층 바닥 + 층 높이)으로 묶으면 0~2m, 2~4m로 끊김 없이 이어지고, 발이 층 밖으로 나가 떨어지는 일이 없습니다.
+        if (Data != nullptr && Data->mWalkable && Data->mStairs) {
+            const float LayerBottom{GetLayerBottom(Index.mZ)};
+            return std::clamp(Height, LayerBottom, LayerBottom + mLayerHeight);
+        }
+
+        return Height;
+    }
+
+    bool FCrowdEscapeGround::LocateCell(float X, float Y, float Z, Engine::FEscapeCellIndex& OutIndex) const {
+        // 격자의 WorldToCell과 같은 계산을 구운 표로 합니다.
+        OutIndex = ToCellIndex(X, Y, Z);
+
+        const FCellData* Data{GetCellData(OutIndex)};
+
+        // 바닥 없는 칸이면 바로 아래 칸 바닥에 서 있는지 봅니다(계단 꼭대기 근처는 발이 위층 칸에 걸침).
+        if (Data == nullptr || (!Data->mSolid && !Data->mWalkable)) {
+            const Engine::FEscapeCellIndex Below{OutIndex.mX, OutIndex.mY, OutIndex.mZ - 1};
+            const FCellData* BelowData{GetCellData(Below)};
+
+            if (BelowData != nullptr && BelowData->mWalkable && Z - GetFloorHeight(Below, X, Y) <= mLayerHeight * GridFootSnapRatio) {
+                OutIndex = Below;
+                Data = BelowData;
+            }
+        }
+
+        const bool Valid{Data != nullptr};
+
+        if (Valid && Data->mWalkable) {
+            return true;
+        }
+
+        // 발이 막힌 칸이나 빈 칸(층 바닥보다 살짝 아래)에 잡혔으면 바로 위 칸을 봅니다.
+        // 위 칸 바닥이 발보다 반 층 이내로 높을 때만 올려 줍니다. 벽 속으로 밀린 사람을 벽 위로 올리지 않게 합니다.
+        const Engine::FEscapeCellIndex Above{OutIndex.mX, OutIndex.mY, OutIndex.mZ + 1};
+        const FCellData* AboveData{GetCellData(Above)};
+
+        if (AboveData != nullptr && AboveData->mWalkable && GetFloorHeight(Above, X, Y) - Z <= mLayerHeight * 0.5f) {
+            OutIndex = Above;
+            return true;
+        }
+
+        return Valid;
+    }
+
+    Uint8 FCrowdEscapeGround::GetBlockedEdges(const Engine::FCrowdCell& Cell) const {
+        return IsReady() ? GetBlockedAt(Cell.mX, Cell.mY, Cell.mZ) : Uint8{0};
+    }
+
+    Engine::FCrowdCellInfo FCrowdEscapeGround::GetCellInfo(const Engine::FCrowdCell& Cell, Engine::ECrowdHeading Heading) const {
+        Engine::FCrowdCellInfo Info{};
+        const FCellData* Baked{IsReady() ? GetCellData({Cell.mX, Cell.mY, Cell.mZ}) : nullptr};
+
+        if (Baked == nullptr || !Baked->mWalkable) {
+            return Info;
+        }
+
+        Info.mExit = Baked->mExit;
+
+        // 플레이어가 놓은 명령이 먼저입니다. 게임 중에 놓고 지우는 것이 다음에 들어서는 사람부터 바로 보이도록 격자에서 바로 읽습니다.
+        const Engine::FEscapeGridCell* Live{GetLiveCell(Cell)};
+        const Engine::EEscapeCommand Command{Live != nullptr ? Live->mCommand : Engine::EEscapeCommand::None};
+
+        switch (Command) {
+        case Engine::EEscapeCommand::Turn: {
+            Engine::ECrowdHeading Next{};
+
+            if (ToCrowdHeading(Live->mDirection, Next)) {
+                Info.mCommand = CrowdHeading::ToCommand(Next);
+                return Info;
+            }
+
+            break;
+        }
+        case Engine::EEscapeCommand::Jump:
+            // 점프: 1칸을 건너뜁니다.
+            Info.mCommand = Engine::ECrowdCommand::Jump;
+            return Info;
+        case Engine::EEscapeCommand::HighJump:
+            // 높이 점프: 2칸을 건너뜁니다.
+            Info.mCommand = Engine::ECrowdCommand::HighJump;
+            return Info;
+        default:
+            break;
+        }
+
+        // 계단은 계단 방향으로만 걷습니다. 옆으로 걷던 사람이 밀려 들어오면 오르는 방향으로 꺾습니다.
+        if (Baked->mCrowdStairs) {
+            const Engine::ECrowdHeading Rise{Baked->mRiseHeading};
+
+            if (Heading != Rise && Heading != CrowdHeading::Back(Rise)) {
+                Info.mCommand = CrowdHeading::ToCommand(Rise);
+                return Info;
+            }
+        }
+
+        // 벽 앞에서는 꺾지 않습니다. 앞 변이 벽이면 그 자리에 멈춰 섭니다(막힘 대기). 뒤에서 밀려 오는 사람에게 밀려 가장자리 밖으로 떨어질 수 있습니다.
+        return Info;
+    }
+
+    Core::TArray<Engine::FCrowdCell> FCrowdEscapeGround::GetSpawnCells() const {
+        return GetSpawnCellsAt(mSpawnLocation, mSpawnRadius);
+    }
+
+    Core::TArray<Engine::FCrowdCell> FCrowdEscapeGround::GetSpawnCellsAt(const FVector& Location, float Radius) const {
+        Core::TArray<Engine::FCrowdCell> Result{};
+        const float SpawnRadius{std::max(Radius, 0.0f)};
+
+        if (!IsReady()) {
+            return Result;
+        }
+
+        // 스포너가 선 칸은 반경과 상관없이 넣습니다.
+        // 스포너가 바닥보다 떠 있으면(에디터에서 놓을 때 흔함) 같은 X·Y 칸 줄을 아래로 내려가며 처음 만나는 걸을 수 있는 칸에 세웁니다.
+        // 막힌(Solid) 칸을 만나면 그 아래는 다른 층이므로 멈춥니다. 반경 안 칸의 높이 비교도 이렇게 찾은 바닥 높이로 합니다.
+        Engine::FEscapeCellIndex Home{ToCellIndex(Location.x, Location.y, Location.z)};
+        float SpawnZ{Location.z};
+        Home.mZ = std::clamp(Home.mZ, 0, std::max(mDepth - 1, 0));
+
+        for (; Home.mZ >= 0; --Home.mZ) {
+            const FCellData* Data{GetCellData(Home)};
+
+            if (Data == nullptr || Data->mSolid) {
+                break;
+            }
+
+            if (Data->mWalkable) {
+                const Engine::FCrowdCell Cell{MakeCell(Home, true)};
+                Result.push_back(Cell);
+                SpawnZ = Cell.mCenterZ;
+                break;
+            }
+        }
+
+        if (SpawnRadius <= 0.0f) {
+            return Result;
+        }
+
+        // 반경 안에서 스포너와 높이가 비슷한(한 걸음 안) 칸을 더합니다. 다른 층의 칸은 넣지 않습니다.
+        const float RadiusSquared{SpawnRadius * SpawnRadius};
+        const float MaxStep{mMaxStepHeight};
+
+        for (Int32 Z{}; Z < mDepth; ++Z) {
+            for (Int32 Y{}; Y < mHeight; ++Y) {
+                for (Int32 X{}; X < mWidth; ++X) {
+                    const Engine::FEscapeCellIndex Index{X, Y, Z};
+
+                    if (Index == Home) {
+                        continue;
+                    }
+
+                    const FCellData* Data{GetCellData(Index)};
+
+                    if (Data == nullptr || !Data->mWalkable || Data->mStairs) {
+                        continue;
+                    }
+
+                    const Engine::FCrowdCell Cell{MakeCell(Index, true)};
+                    const float DX{Cell.mCenterX - Location.x};
+                    const float DY{Cell.mCenterY - Location.y};
+
+                    if (DX * DX + DY * DY <= RadiusSquared && std::abs(Cell.mCenterZ - SpawnZ) <= MaxStep) {
+                        Result.push_back(Cell);
+                    }
+                }
+            }
+        }
+
+        return Result;
+    }
+
+    float FCrowdEscapeGround::GetLowestHeight() const {
+        return IsReady() ? mOriginZ : 0.0f;
+    }
+
+    Uint32 FCrowdEscapeGround::GetWalkableCount() const {
+        return mWalkableCount;
+    }
+
+    Uint32 FCrowdEscapeGround::GetExitCount() const {
+        return mExitCount;
+    }
+
+}

@@ -1,5 +1,6 @@
 #include "MaterialGraphShader.h"
 
+#include <algorithm>
 #include <bit>
 #include <charconv>
 #include <format>
@@ -71,6 +72,8 @@ namespace {
             return std::format("GraphParameters[{}]", Operation.mArgument);
         case EMaterialExpression::TextureCoordinate:
             return "Input.mUV";
+        case EMaterialExpression::Time:
+            return "GraphFrame.x";
         case EMaterialExpression::TextureSample:
             return TextureSample(Operation);
         case EMaterialExpression::Add:
@@ -116,6 +119,10 @@ Core::FString Renderer::MaterialGraphShader::Generate(const FMaterialGraphProgra
 
     if (!Program.mParameters.empty()) {
         Source += std::format("cbuffer MaterialGraphParameters : register(b{}) {{ float4 GraphParameters[{}]; }};\n", FMaterialGraph::ParameterSlot, FMaterialGraph::MaxParameters);
+    }
+
+    if (std::ranges::find(Program.mOperations, EMaterialExpression::Time, &FMaterialGraphOperation::mType) != Program.mOperations.end()) {
+        Source += std::format("cbuffer MaterialGraphFrame : register(b{}) {{ float4 GraphFrame; }};\n", FMaterialGraph::FrameSlot);
     }
 
     for (Index_t Index{}; Index < Program.mTextures.size(); ++Index) {

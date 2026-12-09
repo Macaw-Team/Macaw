@@ -12,6 +12,9 @@
 #include "FPhysicsAssetEditorToolkit.h"
 #include "FParticleEditorToolkit.h"
 #include "FWidgetEditorToolkit.h"
+#include "FEscapeSettingsEditorToolkit.h"
+#include "Engine/GameLogic/EscapeCharacterSettingsAssets.h"
+#include "Engine/GameLogic/UEscapeCharacterSettings.h"
 #include "FPhysicsAssetEditing.h"
 #include "PhysicsRuntime/UPhysicsAsset.h"
 #include "Asset/FAssetFile.h"
@@ -682,6 +685,14 @@ void FAssetEditorManager::OpenContentAsset(const std::filesystem::path& Path, As
 
 			if (WidgetEditor->Open(*WidgetAsset, Error)) {
 				Toolkit = std::move(WidgetEditor);
+			}
+		}
+	} else if (Type == Asset::EAssetType::EscapeSettings) {
+		if (Engine::UEscapeCharacterSettings* Settings{Engine::LoadEscapeCharacterSettings(*Assets, Path, Error)}) {
+			std::unique_ptr<FEscapeSettingsEditorToolkit> SettingsEditor{std::make_unique<FEscapeSettingsEditorToolkit>(*mContext, Path, mMessages)};
+
+			if (SettingsEditor->Open(*Settings, Error)) {
+				Toolkit = std::move(SettingsEditor);
 			}
 		}
     } else if (Type == Asset::EAssetType::PhysicsAsset) {

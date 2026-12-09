@@ -23,7 +23,7 @@ namespace {
     constexpr char TexturePinType[]{"Texture2D"};
     constexpr Uint32 TexturePinColor{0xffd7bb78u};
     constexpr Core::TStaticArray<Uint32, FMaterialExpression::MaxInputs> TextureSampleInputOrder{0, FMaterialExpression::TextureInputIndex, 1, 2, 3};
-    constexpr Core::TStaticArray<FExpressionDefinition, 10> Expressions{{
+    constexpr Core::TStaticArray<FExpressionDefinition, 11> Expressions{{
         {"Constant", "Values", 0, 1},
         {"Scalar Parameter", "Parameters", 0, 1},
         {"Vector Parameter", "Parameters", 0, 3},
@@ -33,7 +33,8 @@ namespace {
         {"Multiply", "Math", 2, 1},
         {"Component Mask", "Math", 1, 1},
         {"Texture Object", "Textures", 0, 1},
-        {"Texture Object Parameter", "Parameters", 0, 1}
+        {"Texture Object Parameter", "Parameters", 0, 1},
+        {"Time", "Values", 0, 1}
     }};
     constexpr Core::TStaticArray<const char*, 16> Masks{"", "R", "G", "RG", "B", "RB", "GB", "RGB", "A", "RA", "GA", "RGA", "BA", "RBA", "GBA", "RGBA"};
     constexpr Core::TStaticArray<const char*, 4> Components{"Float", "Float2", "Float3", "Float4"};
@@ -161,7 +162,7 @@ namespace {
         } else if (TextureObject) {
             Node.mPins.push_back({{1}, EPinDirection::Output, "Texture", TexturePinType, {}, TexturePinColor});
         } else {
-            const char* Type{Expression.mType == EMaterialExpression::Constant ? Components[Expression.mComponents - 1] : Expression.mType == EMaterialExpression::ScalarParameter ? "Float" : Expression.mType == EMaterialExpression::TextureCoordinate ? "Float2" : "Number"};
+            const char* Type{Expression.mType == EMaterialExpression::Constant ? Components[Expression.mComponents - 1] : Expression.mType == EMaterialExpression::ScalarParameter || Expression.mType == EMaterialExpression::Time ? "Float" : Expression.mType == EMaterialExpression::TextureCoordinate ? "Float2" : "Number"};
             Node.mPins.push_back({{1}, EPinDirection::Output, "Value", Type});
         }
 

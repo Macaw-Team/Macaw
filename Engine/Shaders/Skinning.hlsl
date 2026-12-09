@@ -86,5 +86,73 @@ void SkinVertex(inout float3 Position, inout float3 Normal, inout float4 Tangent
     // 접선은 표면을 따라가므로 위치 행렬로 변환하고, 거울 변환이면 종법선이 뒤집히지 않도록 W 부호를 반전합니다.
     Tangent = float4(mul(Tangent.xyz, (float3x3)Transform), Tangent.w * (determinant((float3x3)Transform) < 0.0f ? -1.0f : 1.0f));
 }
+
+#ifdef MacawBatSkinned
+/**
+ * @brief 스켈레톤의 모든 클립 프레임을 담은 본 행렬 텍스처(BAT)입니다.
+ * @details 가로는 본 번호 * 3 + 열 번호, 세로는 클립 프레임입니다. 텍셀 j는 스킨 행렬의 열 j를 (M(0,j), M(1,j), M(2,j), M(3,j))로 담습니다.
+ */
+Texture2D<float4> BatTexture : register(t14);
+
+/**
+ * @brief BAT에서 읽은 두 프레임을 보간한 행렬 열을 가중치로 섞어 정점을 변형합니다.
+ * @param Position 입출력 위치입니다. 바인드 위치를 현재 메시 공간 위치로 바꿉니다.
+ * @param Normal 입출력 법선입니다.
+ * @param Tangent 입출력 접선과 부호입니다.
+ * @param BoneIndices 본 번호입니다.
+ * @param Weights 본 영향입니다.
+ * @param Bat 인스턴스의 (앞쪽 행, 뒤쪽 행, 보간 비율, 예약)입니다.
+ * @param BatPrev 클립이 바뀌는 중일 때 이전 클립의 (앞쪽 행, 뒤쪽 행, 보간 비율, 이전 클립 가중치)입니다. 가중치가 0이면 읽지 않습니다.
+ * @details 크로스페이드: 이전·현재 클립의 행렬 열을 가중치로 섞습니다. 가중치는 인스턴스 단위로 같아서 분기가 갈라지지 않고, 전환 중인 인스턴스만 텍셀을 두 배 읽습니다.
+ * @details 스킨 행렬은 이동과 회전뿐이라 법선과 접선은 같은 열의 3x3 부분으로 변환합니다. 굽기 단계가 직교성을 검증합니다.
+ */
+void SkinVertexBat(inout float3 Position, inout float3 Normal, inout float4 Tangent, uint4 BoneIndices, float4 Weights, float4 Bat, float4 BatPrev) {
+    const float Total = {dot(Weights, float4(1.0f, 1.0f, 1.0f, 1.0f))};
+
+    if (Total <= 0.0f) {
+        return;
+    }
+
+    const int RowA = {(int)(Bat.x + 0.5f)};
+    const int RowB = {(int)(Bat.y + 0.5f)};
+    float4 Column0 = {(float4)0};
+    float4 Column1 = {(float4)0};
+    float4 Column2 = {(float4)0};
+
+    [unroll]
+    for (uint Slot = {0}; Slot < 4; ++Slot) {
+        const float Weight = {Weights[Slot] / Total};
+
+        if (Weight <= 0.0f) {
+            continue;
+        }
+
+        const int X = {(int)BoneIndices[Slot] * 3};
+
+        const float4 Current0 = {lerp(BatTexture.Load(int3(X, RowA, 0)), BatTexture.Load(int3(X, RowB, 0)), Bat.z)};
+        const float4 Current1 = {lerp(BatTexture.Load(int3(X + 1, RowA, 0)), BatTexture.Load(int3(X + 1, RowB, 0)), Bat.z)};
+        const float4 Current2 = {lerp(BatTexture.Load(int3(X + 2, RowA, 0)), BatTexture.Load(int3(X + 2, RowB, 0)), Bat.z)};
+
+        if (BatPrev.w > 0.0f) {
+            const int PrevA = {(int)(BatPrev.x + 0.5f)};
+            const int PrevB = {(int)(BatPrev.y + 0.5f)};
+
+            Column0 += lerp(Current0, lerp(BatTexture.Load(int3(X, PrevA, 0)), BatTexture.Load(int3(X, PrevB, 0)), BatPrev.z), BatPrev.w) * Weight;
+            Column1 += lerp(Current1, lerp(BatTexture.Load(int3(X + 1, PrevA, 0)), BatTexture.Load(int3(X + 1, PrevB, 0)), BatPrev.z), BatPrev.w) * Weight;
+            Column2 += lerp(Current2, lerp(BatTexture.Load(int3(X + 2, PrevA, 0)), BatTexture.Load(int3(X + 2, PrevB, 0)), BatPrev.z), BatPrev.w) * Weight;
+        } else {
+            Column0 += Current0 * Weight;
+            Column1 += Current1 * Weight;
+            Column2 += Current2 * Weight;
+        }
+    }
+
+    const float4 Point = {float4(Position, 1.0f)};
+
+    Position = float3(dot(Point, Column0), dot(Point, Column1), dot(Point, Column2));
+    Normal = float3(dot(Normal, Column0.xyz), dot(Normal, Column1.xyz), dot(Normal, Column2.xyz));
+    Tangent = float4(float3(dot(Tangent.xyz, Column0.xyz), dot(Tangent.xyz, Column1.xyz), dot(Tangent.xyz, Column2.xyz)), Tangent.w);
+}
+#endif
 #endif
 #endif

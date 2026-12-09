@@ -156,9 +156,10 @@ namespace Platform {
         /**
          * @brief 클라이언트 영역 내 지정한 범위에 게임 마우스 입력을 캡처합니다.
          * @param[in] Bounds 클라이언트 좌표 기준 대상 사각형입니다.
+         * @param[in] ShowCursor true이면 커서를 숨기거나 가두지 않고 자유롭게 둡니다.
          * @return 마우스 캡처에 성공하면 true입니다.
          */
-        bool CaptureMouse(const RECT& Bounds);
+        bool CaptureMouse(const RECT& Bounds, bool ShowCursor = false);
 
         /**
          * @brief 게임 마우스 입력 캡처를 해제하고 커서 상태를 복원합니다.

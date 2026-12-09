@@ -6,6 +6,7 @@
 
 #include "Core/Types.h"
 #include "Core/Stats.h"
+#include "Core/StatCapture.h"
 #include "Core/Memory.h"
 
 #include <algorithm>
@@ -238,6 +239,8 @@ namespace Core {
         std::sort(mSnapshots.begin(), mSnapshots.end(), [](const Core::FStatSnapshot& First, const Core::FStatSnapshot& Second) {
             return First.GetGroup() != Second.GetGroup() ? First.GetGroup() < Second.GetGroup() : First.GetName() < Second.GetName();
         });
+
+        Core::FStatCapture::Get().OnFrameEnd(mSnapshots);
 
         ++mFrameNumber;
         mInFrame = false;

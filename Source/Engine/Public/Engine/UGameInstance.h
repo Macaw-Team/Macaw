@@ -59,6 +59,10 @@ namespace Engine {
 		void RemoveSessionValue(const Core::FString& Key);
 		void ClearSessionValues();
 
+		// 게임 종료 요청을 기록하며 실제 종료는 게임 루프나 PIE 세션이 이 상태를 보고 처리
+		void RequestQuit();
+		bool IsQuitRequested() const;
+
 		// 타입별 게임 인스턴스 서브시스템 조회
 		template <typename T>
 			requires std::derived_from<T, Engine::UGameInstanceSubsystem>
@@ -71,6 +75,7 @@ namespace Engine {
 		Core::FString mPlayerStartTagOverride{};
 		Core::TMap<Core::FString, Core::FString> mSessionValues{};
 		bool mInitialized{};
+		bool mQuitRequested{};
 	};
 
 	template <typename T>

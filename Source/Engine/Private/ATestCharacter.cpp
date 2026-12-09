@@ -51,8 +51,9 @@ namespace Engine {
 		}
 
 		if (Engine::USpringArmComponent* Boom{GetCameraBoom()}) {
-			Boom->SetTargetArmLength(mCameraDistance);
-			Boom->SetTargetOffset({0.0f, 0.0f, mCameraTargetHeight});
+			// 새로 배치하거나 스폰한 캐릭터의 기본값. 이후에는 CameraBoom 프로퍼티에서 조절
+			Boom->SetTargetArmLength(4.0f);
+			Boom->SetTargetOffset({0.0f, 0.0f, 0.5f});
 		}
 
 		ApplyDefaultCharacterAssets();
@@ -69,9 +70,10 @@ namespace Engine {
 		ApplyDefaultCharacterAssets();
 
 		if (Engine::USpringArmComponent* Boom{GetCameraBoom()}) {
-			Boom->SetTargetArmLength(mCameraDistance);
-			Boom->SetTargetOffset({0.0f, 0.0f, mCameraTargetHeight});
-			Boom->SetControlRotation(FRotator{-12.0f, FRotator{GetActorTransform().mRotation}.yaw, 0.0f});
+			// 웅크릴 때 기준이 되는 서 있는 상태의 카메라 높이는 CameraBoom 의 값을 사용
+			mStandingCameraTargetHeight = Boom->GetTargetOffset().z;
+			mCameraCrouchApplied = false;
+			Boom->SetControlRotation(FRotator{Boom->ClampPitch(Boom->GetInitialPitch()), FRotator{GetActorTransform().mRotation}.yaw, 0.0f});
 			Boom->UpdateDesiredArmLocation(0.0f);
 		}
 
@@ -111,9 +113,20 @@ namespace Engine {
 			return;
 		}
 
-		if (Engine::USpringArmComponent* Boom{GetCameraBoom()}) {
-			const float TargetZ{mCrouching ? (mCameraTargetHeight * 0.45f) : mCameraTargetHeight};
-			Boom->SetTargetOffset({0.0f, 0.0f, TargetZ});
+		// 웅크리기 상태가 바뀔 때만 카메라 높이를 바꿔, 평소에는 CameraBoom 의 TargetOffset 을 그대로 둠
+		if (Engine::USpringArmComponent* Boom{GetCameraBoom()}; Boom != nullptr && mCrouching != mCameraCrouchApplied) {
+			if (!mCrouching) {
+				FVector Offset{Boom->GetTargetOffset()};
+				Offset.z = mStandingCameraTargetHeight;
+				Boom->SetTargetOffset(Offset);
+			} else {
+				mStandingCameraTargetHeight = Boom->GetTargetOffset().z;
+				FVector Offset{Boom->GetTargetOffset()};
+				Offset.z = mStandingCameraTargetHeight * 0.45f;
+				Boom->SetTargetOffset(Offset);
+			}
+
+			mCameraCrouchApplied = mCrouching;
 		}
 
 		UpdateAnimationParameters();
@@ -179,8 +192,7 @@ namespace Engine {
 		const bool Sprinting{Input.IsDown(Core::EKey::Shift, Core::EInputRoute::Game) || Input.IsDown(Core::EKey::LeftShift, Core::EInputRoute::Game) || Input.IsDown(Core::EKey::RightShift, Core::EInputRoute::Game)};
 
 		if (Engine::UCharacterMovementComponent* Movement{GetCharacterMovement()}) {
-			const float TargetSpeed{mCrouching ? mCrouchSpeed : (Sprinting ? mSprintSpeed : mJogSpeed)};
-			Movement->SetMaxWalkSpeed(TargetSpeed);
+			Movement->SetMaxWalkSpeed(ResolveMaxWalkSpeed(mCrouching, Sprinting));
 		}
 
 		if (HasMoveInput && !mDancing) {
@@ -316,40 +328,8 @@ namespace Engine {
 		return true;
 	}
 
-	float ATestCharacter::GetCameraDistance() const {
-		return mCameraDistance;
-	}
-
-	bool ATestCharacter::SetCameraDistance(float Distance) {
-		if (!std::isfinite(Distance) || Distance < 0.5f) {
-			return false;
-		}
-
-		mCameraDistance = Distance;
-
-		if (Engine::USpringArmComponent* Boom{GetCameraBoom()}) {
-			Boom->SetTargetArmLength(mCameraDistance);
-		}
-
-		return true;
-	}
-
-	float ATestCharacter::GetCameraTargetHeight() const {
-		return mCameraTargetHeight;
-	}
-
-	bool ATestCharacter::SetCameraTargetHeight(float Height) {
-		if (!std::isfinite(Height)) {
-			return false;
-		}
-
-		mCameraTargetHeight = Height;
-
-		if (Engine::USpringArmComponent* Boom{GetCameraBoom()}) {
-			Boom->SetTargetOffset({0.0f, 0.0f, mCameraTargetHeight});
-		}
-
-		return true;
+	float ATestCharacter::ResolveMaxWalkSpeed(bool Crouching, bool SprintPressed) const {
+		return Crouching ? mCrouchSpeed : (SprintPressed ? mSprintSpeed : mJogSpeed);
 	}
 
 	float ATestCharacter::GetLookSensitivity() const {

@@ -9,7 +9,7 @@ namespace Engine {
 
 	// 스켈레탈 메시, 애님 그래프, 스프링 암 카메라가 기본 연결된 테스트 플레이어 캐릭터
 	UCLASS()
-	class ATestCharacter final : public Engine::ACharacter {
+	class ATestCharacter : public Engine::ACharacter {
 		GENERATED_BODY()
 
 	public:
@@ -41,17 +41,16 @@ namespace Engine {
 		float GetCrouchSpeed() const;
 		bool SetCrouchSpeed(float Speed);
 
-		float GetCameraDistance() const;
-		bool SetCameraDistance(float Distance);
-
-		float GetCameraTargetHeight() const;
-		bool SetCameraTargetHeight(float Height);
-
 		float GetLookSensitivity() const;
 		bool SetLookSensitivity(float Sensitivity);
 
 		bool ShouldAutoActivateCamera() const;
 		bool SetAutoActivateCamera(bool AutoActivate);
+
+	protected:
+		// 이번 입력 프레임의 최대 걷기 속도. 기본은 웅크리기 > Shift(Sprint) > Jog 순으로 고른다
+		// 파생 캐릭터가 이동 속도 규칙을 바꾸려면 재정의한다
+		virtual float ResolveMaxWalkSpeed(bool Crouching, bool SprintPressed) const;
 
 	private:
 		void ApplyDefaultCharacterAssets();
@@ -76,12 +75,6 @@ namespace Engine {
 		UPROPERTY(Edit, Serialize, Category = "Character Movement", Getter = GetCrouchSpeed, Setter = SetCrouchSpeed)
 		float mCrouchSpeed{1.5f};
 
-		UPROPERTY(Edit, Serialize, Category = "Camera", Getter = GetCameraDistance, Setter = SetCameraDistance)
-		float mCameraDistance{4.0f};
-
-		UPROPERTY(Edit, Serialize, Category = "Camera", Getter = GetCameraTargetHeight, Setter = SetCameraTargetHeight)
-		float mCameraTargetHeight{0.5f};
-
 		UPROPERTY(Edit, Serialize, Category = "Camera", Getter = GetLookSensitivity, Setter = SetLookSensitivity)
 		float mLookSensitivity{0.18f};
 
@@ -90,6 +83,9 @@ namespace Engine {
 
 		bool mCrouching{};
 		bool mDancing{};
+		// 웅크리기 전 CameraBoom TargetOffset 높이(런타임 전용)
+		float mStandingCameraTargetHeight{0.5f};
+		bool mCameraCrouchApplied{};
 	};
 
 }

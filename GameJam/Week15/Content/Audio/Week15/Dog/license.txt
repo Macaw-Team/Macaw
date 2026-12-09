@@ -1,0 +1,3 @@
+dog_bark_01.wav, dog_bark_02.wav, dog_bark_03.wav
+"Dog barking mono" by HaelDB (CC0) 의 dog_barking_mono.wav 에서 짖음 세 번을 잘라 음량을 맞춘 것
+https://opengameart.org/content/dog-barking-mono

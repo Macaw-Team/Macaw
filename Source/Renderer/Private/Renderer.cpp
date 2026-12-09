@@ -5,6 +5,7 @@
  */
 
 #include "Core/Types.h"
+#include "RenderCore/FBloomSettings.h"
 #include "Renderer/Renderer.h"
 #include "Asset/FAssetManager.h"
 #include "RendererStats.h"
@@ -38,6 +39,7 @@
 #include "FOpaqueMeshPass.h"
 #include "FTranslucencyMeshPass.h"
 #include "FDecalPass.h"
+#include "FPlayerOutlinePass.h"
 #include "FDeferredLightingPass.h"
 #include "FMaterialPipeline.h"
 #include "MaterialGraph/MaterialGraphShader.h"
@@ -54,10 +56,12 @@
 #include "FSpriteRenderer.h"
 #include "FParticleRenderer.h"
 #include "Engine/Particles/FParticleRenderData.h"
+#include "Engine/FBatRenderData.h"
 #include "Engine/EditorMesh.h"
 #include "Core/Math/FVector4.h"
 
 #include <d3dcompiler.h>
+#include <DirectXPackedVector.h>
 #include <dxgi1_5.h>
 #include <algorithm>
 #include <span>
@@ -109,6 +113,7 @@ namespace Renderer {
      * @brief 프로젝트 콘텐츠의 셰이더 경로와 컴파일 캐시 경로를 설정합니다.
      */
     void Renderer::FRenderer::SetProjectPaths(const Asset::FAssetManager& Assets, const std::filesystem::path& CacheDirectory, bool ForwardShading) {
+        mPipelineCache.clear();
         mMaterialPipelines.clear();
         mShaderInstances.clear();
         mAssets = &Assets;
@@ -238,6 +243,8 @@ namespace Renderer {
         mOverlayBlend.Reset();
         mAdditiveBlend.Reset();
         mViewBuffer.Reset();
+        mMaterialGraphFrameBuffer.Reset();
+        mOcclusionFadeBuffer.Reset();
         mLandscapeLodBuffer.Reset();
         mLandscapeBrushBuffer.Reset();
         mLandscapeWeightmapBuffer.Reset();
@@ -251,7 +258,9 @@ namespace Renderer {
         mLandscapeRenderSystem.reset();
         mTranslucencyMeshPass.reset();
         mDecalPass.reset();
+        mPlayerOutlinePass.reset();
         mDeferredLightingPass.reset();
+        mPipelineCache.clear();
         mMaterialPipelines.clear();
         mShaderInstances.clear();
         mLightingResources.reset();
@@ -439,11 +448,46 @@ namespace Renderer {
         static Core::FStat Uploads{"render", "Object uploads"};
         static Core::FStat GpuBytes{"memory", "GPU buffers/target estimate (last view)", Core::EStatUnit::Bytes, Core::EStatMode::Gauge};
         const Core::FScopedStatTimer StatTimer{RenderTime};
+
+        // 이 뷰를 그리는 동안 같은 인자의 파이프라인 조회를 캐시합니다. 가장 바깥 호출이 끝나면 비웁니다.
+        struct FPipelineCacheScope {
+            Uint32& mDepth;
+            std::unordered_map<FPipelineCacheKey, Renderer::FMaterialPipeline*, FPipelineCacheKeyHash>& mCache;
+
+            FPipelineCacheScope(Uint32& Depth, std::unordered_map<FPipelineCacheKey, Renderer::FMaterialPipeline*, FPipelineCacheKeyHash>& Cache) : mDepth{Depth}, mCache{Cache} {
+                if (mDepth++ == 0) {
+                    mCache.clear();
+                }
+            }
+
+            ~FPipelineCacheScope() {
+                if (--mDepth == 0) {
+                    mCache.clear();
+                }
+            }
+        };
+        const FPipelineCacheScope PipelineCacheScope{mPipelineCacheDepth, mPipelineCache};
+        mOutlineMaskDrawn = false;
+
+        // 머티리얼 그래프 Time 표현식용 시간. 이 뷰의 모든 패스가 같은 값을 쓰도록 픽셀 셰이더 슬롯에 한 번 묶어 둠
+        if (mMaterialGraphFrameBuffer.IsCreated()) {
+            const float Seconds{std::chrono::duration<float>(std::chrono::steady_clock::now() - mMaterialGraphStartTime).count()};
+            mMaterialGraphFrameBuffer.Update(mContext.Get(), FVector4{std::fmod(Seconds, Asset::FMaterialGraph::TimeWrapSeconds), 0.0f, 0.0f, 0.0f});
+            mMaterialGraphFrameBuffer.Bind(mContext.Get(), RenderCore::EShaderStage::Pixel, Asset::FMaterialGraph::FrameSlot);
+        }
+
         const RenderCore::FRenderStats PreviousStats{mStats};
         Engine::FSceneViewFamily Family{RequestedFamily};
         const bool PhysicsBodies{Family.mViewMode == Engine::EViewMode::PhysicsBodies};
 
         if (mForwardShading && Engine::RequiresDeferredShading(Family.mViewMode)) {
+            Family.mViewMode = Engine::EViewMode::Lit_Phong;
+        }
+
+        // 블룸 확인 보기는 장면을 Lit과 똑같이 그리고 후처리의 출력만 바꿉니다.
+        const Engine::EViewMode RequestedViewMode{Family.mViewMode};
+
+        if (RequestedViewMode == Engine::EViewMode::BloomBrightPass || RequestedViewMode == Engine::EViewMode::BloomBlur) {
             Family.mViewMode = Engine::EViewMode::Lit_Phong;
         }
 
@@ -457,6 +501,7 @@ namespace Renderer {
             Family.mShowFlags.mFog = false;
             Family.mShowFlags.mDepthOfField = false;
             Family.mShowFlags.mFXAA = false;
+            Family.mShowFlags.mBloom = false;
             Family.mGridSpacing = 0.0f;
             Family.mBackgroundOverlay = nullptr;
             Family.mCheckerboardBackground = false;
@@ -576,8 +621,13 @@ namespace Renderer {
         }
 
         FinishLighting();
-        mStats.mDrawCalls += mPostProcessResources->Render(mContext.Get(), *Target, Family, Scene->GetHeightFogs());
+        mStats.mDrawCalls += mPostProcessResources->Render(mContext.Get(), *Target, Family, Scene->GetHeightFogs(), RenderCore::FBloomSettings{}, RequestedViewMode);
         RenderTarget = Target->GetRenderTargetView();
+
+        // 플레이어 외곽선과 벽 뒤 실루엣은 후처리(톤·FXAA)가 끝난 화면 위에 덧그려 색이 흐려지지 않게 합니다
+        if (mOutlineMaskDrawn && mPlayerOutlinePass != nullptr && !Visualization) {
+            mStats.mDrawCalls += mPlayerOutlinePass->Composite(mContext.Get(), RenderTarget, Target->GetSceneDepth()->GetShaderResourceView(), SceneTarget.mViewport);
+        }
 
         if (DrawGrid && DepthVisualization) {
             Renderer::FPassTarget OutputTarget{SceneTarget};
@@ -701,7 +751,7 @@ namespace Renderer {
 		mContext->PSSetShaderResources(0u, 8u, NullSRVs);
 		mContext->OMSetRenderTargets(1u, &RenderTarget, nullptr);
 
-		const Uint32 UIDrawCalls{mGameUIRenderer->Render(mDevice.Get(), mContext.Get(), DrawList, ViewportSize, mTextRenderer.get(), mOverlayBlend.Get(), mDepthDisabled.Get())};
+		const Uint32 UIDrawCalls{mGameUIRenderer->Render(mDevice.Get(), mContext.Get(), DrawList, ViewportSize, Native->GetOutputColor(), mTextRenderer.get(), mOverlayBlend.Get(), mDepthDisabled.Get())};
 		mStats.mDrawCalls += UIDrawCalls;
 
 		if (mStats.mGpuBytes == 0) {
@@ -850,6 +900,7 @@ namespace Renderer {
         mShadowSettings = Settings;
     }
 
+
     /**
      * @brief 변경된 셰이더를 다시 컴파일하고 필요한 GPU 셰이더를 갱신합니다.
      */
@@ -865,6 +916,9 @@ namespace Renderer {
         if (mDevice == nullptr) {
             return false;
         }
+
+        // 파이프라인을 지우거나 다시 만들 수 있으므로 저장된 포인터를 먼저 버립니다.
+        mPipelineCache.clear();
 
         Core::TArray<CoreUObject::TObjectRef<RenderCore::UShader>> ChangedShaders{};
         Core::FString Diagnostics{};
@@ -1004,6 +1058,15 @@ namespace Renderer {
 			return false;
 		}
 
+		{
+			// UI 배경 흐림은 축소·가우시안 두 픽셀 셰이더가 같은 전체 화면 정점 셰이더를 쓴다
+			decltype(PixelCode) GaussianCode{};
+
+			if (!Compile("GameUIBlur.hlsl", "FullscreenVertex", "vs_5_0", VertexCode) || !Compile("GameUIBlur.hlsl", "DownsamplePixel", "ps_5_0", PixelCode) || !Compile("GameUIBlur.hlsl", "GaussianPixel", "ps_5_0", GaussianCode) || !mGameUIRenderer->CreateBlurShaders(mDevice.Get(), VertexCode->GetByteCode(), PixelCode->GetByteCode(), GaussianCode->GetByteCode())) {
+				return false;
+			}
+		}
+
         if (!Compile("Sprite.hlsl", "VertexMain", "vs_5_0", VertexCode) || !Compile("Sprite.hlsl", "PixelMain", "ps_5_0", PixelCode) || !mSpriteRenderer->CreateShaders(mDevice.Get(), VertexCode->GetByteCode(), PixelCode->GetByteCode())) {
             return false;
         }
@@ -1047,8 +1110,29 @@ namespace Renderer {
             }
         }
 
+        // 블룸 셰이더를 갖고 있지 않은 기존 프로젝트도 열 수 있습니다.
+        if (std::filesystem::is_regular_file(mShaderDirectory / "Bloom.hlsl", ShaderFileError)) {
+            CoreUObject::TObjectRef<RenderCore::UShader> BrightPassCode{};
+            CoreUObject::TObjectRef<RenderCore::UShader> DownsampleCode{};
+            CoreUObject::TObjectRef<RenderCore::UShader> UpsampleCode{};
+
+            if (!Compile("Bloom.hlsl", "BrightPassMain", "ps_5_0", BrightPassCode) ||
+                !Compile("Bloom.hlsl", "DownsampleMain", "ps_5_0", DownsampleCode) ||
+                !Compile("Bloom.hlsl", "UpsampleMain", "ps_5_0", UpsampleCode) ||
+                !mPostProcessResources->CreateBloomShaders(mDevice.Get(), BrightPassCode->GetByteCode(), DownsampleCode->GetByteCode(), UpsampleCode->GetByteCode())) {
+                return false;
+            }
+        }
+
         if (mDecalPass != nullptr && (!Compile("Decal.hlsl", "VertexMain", "vs_5_0", VertexCode) || !Compile("Decal.hlsl", "PixelMain", "ps_5_0", PixelCode) || !mDecalPass->CreateShaders(mDevice.Get(), VertexCode->GetByteCode(), PixelCode->GetByteCode()))) {
             return false;
+        }
+
+        // 외곽선 셰이더가 없거나 실패해도 장면은 그대로 그립니다
+        if (mPlayerOutlinePass != nullptr && std::filesystem::is_regular_file(mShaderDirectory / "PlayerOutline.hlsl", ShaderFileError)) {
+            if (!Compile("PlayerOutline.hlsl", "VertexMain", "vs_5_0", VertexCode) || !Compile("PlayerOutline.hlsl", "PixelMain", "ps_5_0", PixelCode) || !mPlayerOutlinePass->CreateShaders(mDevice.Get(), VertexCode->GetByteCode(), PixelCode->GetByteCode())) {
+                Core::ErrorHandler::Report("Renderer", "PlayerOutline.hlsl failed to compile; outlines are not drawn", Core::ErrorHandler::EErrorLevel::Warning);
+            }
         }
 
         if (mDeferredLightingPass != nullptr) {
@@ -1167,6 +1251,14 @@ namespace Renderer {
             return false;
         }
 
+        // 외곽선은 꾸밈이라 만들지 못해도 렌더러는 계속 씁니다
+        mPlayerOutlinePass = std::make_unique<Renderer::FPlayerOutlinePass>();
+
+        if (!mPlayerOutlinePass->Initialize(mDevice.Get())) {
+            Core::ErrorHandler::Report("Renderer", "Player outline pass allocation failed; outlines are not drawn", Core::ErrorHandler::EErrorLevel::Warning);
+            mPlayerOutlinePass.reset();
+        }
+
         if (!mForwardShading) {
             mDecalPass = std::make_unique<Renderer::FDecalPass>();
             mDeferredLightingPass = std::make_unique<Renderer::FDeferredLightingPass>();
@@ -1233,6 +1325,16 @@ namespace Renderer {
         if (!mViewBuffer.Create(mDevice.Get(), BufferError)) {
             Core::ErrorHandler::Fatal("Renderer", "View buffer allocation failed");
         }
+
+        if (!mMaterialGraphFrameBuffer.Create(mDevice.Get(), BufferError)) {
+            return false;
+        }
+
+        if (!mOcclusionFadeBuffer.Create(mDevice.Get(), BufferError)) {
+            return false;
+        }
+
+        mMaterialGraphStartTime = std::chrono::steady_clock::now();
 
         if (!mLineViewBuffer.Create(mDevice.Get(), BufferError)) {
             return false;
@@ -1497,9 +1599,34 @@ namespace Renderer {
     }
 
     /**
-     * @brief 머티리얼별 GPU 파이프라인을 반환합니다.
+     * @brief 머티리얼별 GPU 파이프라인을 반환합니다. 뷰 렌더링 중에는 같은 인자의 반복 조회를 캐시에서 바로 답합니다.
      */
     Renderer::FMaterialPipeline* Renderer::FRenderer::GetMaterialPipeline(const Asset::UMaterial& Material, Engine::EViewMode Mode, Engine::EVertexFactoryType FactoryType, bool ReceiveShadows, bool Cloth, bool LandscapeHoles, Core::FString* Error) {
+        // 진단 문자열이 필요한 호출과 뷰 렌더링 밖의 호출은 캐시를 거치지 않습니다.
+        if (mPipelineCacheDepth == 0 || Error != nullptr) {
+            return FindOrCreateMaterialPipeline(Material, Mode, FactoryType, ReceiveShadows, Cloth, LandscapeHoles, Error);
+        }
+
+        const FPipelineCacheKey Key{&Material, static_cast<Uint32>(Mode) | (static_cast<Uint32>(FactoryType) << 8) | (ReceiveShadows ? 1u << 16 : 0u) | (Cloth ? 1u << 17 : 0u) | (LandscapeHoles ? 1u << 18 : 0u)};
+
+        if (const auto Cached{mPipelineCache.find(Key)}; Cached != mPipelineCache.end()) {
+            return Cached->second;
+        }
+
+        Renderer::FMaterialPipeline* Pipeline{FindOrCreateMaterialPipeline(Material, Mode, FactoryType, ReceiveShadows, Cloth, LandscapeHoles, Error)};
+
+        // 실패(nullptr)는 셰이더가 준비되면 달라질 수 있으므로 저장하지 않습니다.
+        if (Pipeline != nullptr) {
+            mPipelineCache.emplace(Key, Pipeline);
+        }
+
+        return Pipeline;
+    }
+
+    /**
+     * @brief 캐시 키 문자열을 만들어 파이프라인을 찾고 없으면 만듭니다.
+     */
+    Renderer::FMaterialPipeline* Renderer::FRenderer::FindOrCreateMaterialPipeline(const Asset::UMaterial& Material, Engine::EViewMode Mode, Engine::EVertexFactoryType FactoryType, bool ReceiveShadows, bool Cloth, bool LandscapeHoles, Core::FString* Error) {
         const Renderer::FVertexFactory& VertexFactory{Renderer::FVertexFactory::Get(FactoryType)};
         const bool Skinned{VertexFactory.IsSkinned()};
         const bool Instanced{VertexFactory.IsInstanced()};
@@ -1598,6 +1725,11 @@ namespace Renderer {
 
         if (ParticleMesh) {
             VertexDescription.mMacros.push_back({"MACAW_PARTICLE_COLOR", "1"});
+        }
+
+        // BAT 인스턴싱은 스키닝 입력과 인스턴스 입력을 함께 쓰므로 입력 레이아웃이 알아볼 수 있게 매크로로 표시합니다.
+        if (VertexFactory.IsBatSkinned()) {
+            VertexDescription.mMacros.push_back({"MacawBatSkinned", "1"});
         }
 
         if (PixelMode == Engine::EViewMode::Lit_Gouraud) {
@@ -1733,6 +1865,30 @@ namespace Renderer {
     }
 
     Renderer::FMaterialPipeline* Renderer::FRenderer::GetDepthPipeline(Engine::EVertexFactoryType FactoryType, bool Cloth, bool LandscapeHoles, ELandscapeDebugMode DebugMode, bool TwoSided) {
+        if (mPipelineCacheDepth == 0) {
+            return FindOrCreateDepthPipeline(FactoryType, Cloth, LandscapeHoles, DebugMode, TwoSided);
+        }
+
+        // 머티리얼이 없는 깊이 파이프라인은 포인터 대신 널을 쓰고 인자만 묶어 구분합니다.
+        const FPipelineCacheKey Key{nullptr, static_cast<Uint32>(FactoryType) | (Cloth ? 1u << 8 : 0u) | (LandscapeHoles ? 1u << 9 : 0u) | (TwoSided ? 1u << 10 : 0u) | (static_cast<Uint32>(DebugMode) << 11)};
+
+        if (const auto Cached{mPipelineCache.find(Key)}; Cached != mPipelineCache.end()) {
+            return Cached->second;
+        }
+
+        Renderer::FMaterialPipeline* Pipeline{FindOrCreateDepthPipeline(FactoryType, Cloth, LandscapeHoles, DebugMode, TwoSided)};
+
+        if (Pipeline != nullptr) {
+            mPipelineCache.emplace(Key, Pipeline);
+        }
+
+        return Pipeline;
+    }
+
+    /**
+     * @brief 깊이 전용 파이프라인을 키 문자열로 찾고 없으면 만듭니다.
+     */
+    Renderer::FMaterialPipeline* Renderer::FRenderer::FindOrCreateDepthPipeline(Engine::EVertexFactoryType FactoryType, bool Cloth, bool LandscapeHoles, ELandscapeDebugMode DebugMode, bool TwoSided) {
         const Renderer::FVertexFactory& VertexFactory{Renderer::FVertexFactory::Get(FactoryType)};
         const bool Skinned{VertexFactory.IsSkinned()};
         const bool Instanced{VertexFactory.IsInstanced()};
@@ -1758,7 +1914,7 @@ namespace Renderer {
         }
 
         const EMeshPass Pass{LandscapeDebug ? EMeshPass::LandscapeDebug : EMeshPass::ShadowDepth};
-        Core::FString Key{Core::FString{VertexFactory.GetDepthShader()} + "|Depth" + (Skinned ? "|Skinned" : "") + (Cloth ? "|Cloth" : "") + (LandscapeHoles ? "|LandscapeHoles" : "")};
+        Core::FString Key{Core::FString{VertexFactory.GetDepthShader()} + "|Depth" + (VertexFactory.IsBatSkinned() ? "|BatSkinned" : Skinned ? "|Skinned" : "") + (Cloth ? "|Cloth" : "") + (LandscapeHoles ? "|LandscapeHoles" : "")};
         if (LandscapeDebug) {
             Key += '|';
             Key += PixelEntry;
@@ -1777,7 +1933,12 @@ namespace Renderer {
         RenderCore::FShaderDescription Description{};
         Description.mSourcePath = mShaderDirectory / VertexFactory.GetDepthShader();
         Description.mIncludeDirectories = {Description.mSourcePath.parent_path(), mShaderDirectory};
-        if (Skinned || Instanced) {
+        if (VertexFactory.IsBatSkinned()) {
+            // 깊이 셰이더도 본체와 같이 BAT로 변형해 그림자 모양을 맞춥니다.
+            Description.mMacros.push_back({"MacawSkinned", "1"});
+            Description.mMacros.push_back({"MacawInstanced", "1"});
+            Description.mMacros.push_back({"MacawBatSkinned", "1"});
+        } else if (Skinned || Instanced) {
             Description.mMacros.push_back({Skinned ? "MacawSkinned" : "MacawInstanced", "1"});
         }
 
@@ -1885,47 +2046,66 @@ namespace Renderer {
         const Uint32 Width{Target.GetSizeX()};
         const Uint32 Height{Target.GetSizeY()};
 
-        if (Width == 0 || Height == 0 || Target.GetTexture() == nullptr || Target.GetFormat() != Asset::ETextureFormat::RGBA8) {
+        if (Width == 0 || Height == 0 || Target.GetTexture() == nullptr || (Target.GetFormat() != Asset::ETextureFormat::RGBA8 && Target.GetFormat() != Asset::ETextureFormat::RGBA16Float)) {
             return false;
         }
 
+        // CopyResource는 포맷이 같아야 하므로 대상 포맷(RGBA8 캡처 또는 HDR 장면 컬러)에 맞춰 만듭니다.
+        const bool Float{Target.GetFormat() == Asset::ETextureFormat::RGBA16Float};
+        const DXGI_FORMAT Format{Float ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM};
         D3D11_TEXTURE2D_DESC Cached{};
 
         if (mCheckerboardBackground != nullptr) {
             mCheckerboardBackground->GetDesc(&Cached);
         }
 
-        if (Cached.Width != Width || Cached.Height != Height) {
-            using FPixel = Core::TStaticArray<Uint8, 4>;
-
-            constexpr Uint32 Squares{8};
-            constexpr FPixel Dark{21, 27, 36, 255};
-            constexpr FPixel Light{31, 39, 50, 255};
-            Core::TArray<FPixel> Pixels{static_cast<std::size_t>(Width) * Height};
-
-            for (Uint32 Y{}; Y < Height; ++Y) {
-                const Uint32 Row{Y * Squares / Height};
-
-                for (Uint32 X{}; X < Width; ++X) {
-                    const Uint32 Column{X * Squares / Width};
-                    Pixels[static_cast<std::size_t>(Y) * Width + X] = (Row + Column) % 2 == 0 ? Dark : Light;
-                }
-            }
-
+        if (Cached.Width != Width || Cached.Height != Height || Cached.Format != Format) {
             D3D11_TEXTURE2D_DESC Description{};
             Description.Width = Width;
             Description.Height = Height;
             Description.MipLevels = 1;
             Description.ArraySize = 1;
-            Description.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+            Description.Format = Format;
             Description.SampleDesc.Count = 1;
             Description.Usage = D3D11_USAGE_IMMUTABLE;
             Description.BindFlags = D3D11_BIND_SHADER_RESOURCE;
 
-            const D3D11_SUBRESOURCE_DATA Data{Pixels.data(), static_cast<UINT>(Width * sizeof(FPixel)), 0};
             Microsoft::WRL::ComPtr<ID3D11Texture2D> Background{};
+            const auto Create{[&]<typename FPixel>(const FPixel& Dark, const FPixel& Light) {
+                constexpr Uint32 Squares{8};
+                Core::TArray<FPixel> Pixels{static_cast<std::size_t>(Width) * Height};
 
-            if (FAILED(mDevice->CreateTexture2D(&Description, &Data, Background.GetAddressOf()))) {
+                for (Uint32 Y{}; Y < Height; ++Y) {
+                    const Uint32 Row{Y * Squares / Height};
+
+                    for (Uint32 X{}; X < Width; ++X) {
+                        const Uint32 Column{X * Squares / Width};
+                        Pixels[static_cast<std::size_t>(Y) * Width + X] = (Row + Column) % 2 == 0 ? Dark : Light;
+                    }
+                }
+
+                const D3D11_SUBRESOURCE_DATA Data{Pixels.data(), static_cast<UINT>(Width * sizeof(FPixel)), 0};
+
+                return SUCCEEDED(mDevice->CreateTexture2D(&Description, &Data, Background.GetAddressOf()));
+            }};
+
+            using FBytePixel = Core::TStaticArray<Uint8, 4>;
+
+            constexpr FBytePixel Dark{21, 27, 36, 255};
+            constexpr FBytePixel Light{31, 39, 50, 255};
+            bool Created{};
+
+            if (Float) {
+                const auto ToHalf{[](const FBytePixel& Pixel) {
+                    return DirectX::PackedVector::XMHALF4{Pixel[0] / 255.0f, Pixel[1] / 255.0f, Pixel[2] / 255.0f, Pixel[3] / 255.0f};
+                }};
+
+                Created = Create(ToHalf(Dark), ToHalf(Light));
+            } else {
+                Created = Create(Dark, Light);
+            }
+
+            if (!Created) {
                 return false;
             }
 
@@ -2030,7 +2210,11 @@ namespace Renderer {
 
         if (Built) {
             ID3D11RasterizerState* Rasterizer{OpaquePass && Family.mViewMode == Engine::EViewMode::Wireframe ? mWireframeRasterizer.Get() : Parameters.mRasterizer};
-            const Uint32 DrawCalls{SubmitMeshCommands(Rasterizer, Pass.GetType(), Commands, MarkDecalReceivers)};
+            Uint32 DrawCalls{SubmitMeshCommands(Rasterizer, Pass.GetType(), Commands, MarkDecalReceivers)};
+
+            if (OpaquePass && Family.mViewMode != Engine::EViewMode::Wireframe) {
+                DrawCalls += DrawOutlineMask(Parameters, Commands);
+            }
 
             if (auto* Output{Parameters.mLandscapeDebugCommands}; Output != nullptr) {
                 for (const auto& Command : Commands) {
@@ -2049,6 +2233,65 @@ namespace Renderer {
         }
 
         return Built;
+    }
+
+    Uint32 Renderer::FRenderer::DrawOutlineMask(const Renderer::FMeshPassParameters& Parameters, std::span<const Renderer::FMeshDrawCommand> Commands) {
+        if (mPlayerOutlinePass == nullptr || !mPlayerOutlinePass->IsReady()) {
+            return 0;
+        }
+
+        // 외곽선 대상만 고릅니다. 인스턴스 드로(스태틱 메시·군중)는 인스턴스 버퍼가 필요해 대상에서 뺍니다
+        const auto IsOutlined{[](const Renderer::FMeshDrawCommand& Command) {
+            return Command.mParticleInstance == nullptr && Command.mBatInstance == nullptr && !Command.mPipeline->IsInstanced() && Command.mPrimitive->mProxy->mRenderOutline;
+        }};
+
+        if (std::none_of(Commands.begin(), Commands.end(), IsOutlined)) {
+            return 0;
+        }
+
+        const Renderer::FPassTarget& Target{Parameters.mTarget};
+        const Uint32 Width{static_cast<Uint32>(Target.mViewport.TopLeftX + Target.mViewport.Width)};
+        const Uint32 Height{static_cast<Uint32>(Target.mViewport.TopLeftY + Target.mViewport.Height)};
+
+        if (!mPlayerOutlinePass->BeginMask(mDevice.Get(), mContext.Get(), Width, Height, Target.mViewport)) {
+            return 0;
+        }
+
+        mViewBuffer.Update(mContext.Get(), Parameters.mViewProjection);
+        mViewBuffer.Bind(mContext.Get(), RenderCore::EShaderStage::Vertex | RenderCore::EShaderStage::Pixel, 1);
+
+        Uint32 DrawCalls{};
+
+        for (const Renderer::FMeshDrawCommand& Command : Commands) {
+            if (!IsOutlined(Command)) {
+                continue;
+            }
+
+            const Renderer::FVertexFactory& VertexFactory{Command.mPipeline->GetVertexFactory()};
+
+            // 같은 정점 셰이더(스키닝 포함)로 모양을 그대로 그리고, 픽셀 셰이더는 빼서 깊이만 남깁니다
+            Command.mPipeline->Bind(mContext.Get(), nullptr);
+            mContext->PSSetShader(nullptr, nullptr, 0);
+            Command.mMesh->Bind(mContext.Get());
+
+            if (!VertexFactory.BindResources(mContext.Get(), *Command.mPrimitive, Command.mClothAssetIndex)) {
+                continue;
+            }
+
+            Command.mPrimitive->mObjectBuffer.Bind(mContext.Get(), RenderCore::EShaderStage::Vertex | RenderCore::EShaderStage::Pixel, 0);
+            mContext->DrawIndexed(Command.mIndexCount, static_cast<UINT>(Command.mFirstIndex), 0);
+            VertexFactory.UnbindResources(mContext.Get());
+            ++DrawCalls;
+        }
+
+        mOutlineMaskDrawn = mOutlineMaskDrawn || DrawCalls > 0;
+
+        // 불투명 패스 다음 단계(데칼·조명)가 기대하는 타깃과 상태로 되돌립니다
+        mContext->OMSetRenderTargets(static_cast<UINT>(Parameters.mColorAttachments.size()), Parameters.mColorAttachments.data(), Target.mDepth);
+        mContext->OMSetDepthStencilState(mDepthEnabled.Get(), 0);
+        mContext->RSSetState(mRasterizer.Get());
+
+        return DrawCalls;
     }
 
     Uint32 Renderer::FRenderer::DrawLandscapeDebugPass(const Renderer::FPassTarget& Target, std::span<const Renderer::FMeshDrawCommand> Commands, ELandscapeDebugMode Mode, const Engine::FLandscapeBrushPreview* Brush) {
@@ -2104,11 +2347,16 @@ namespace Renderer {
         })) {
             Core::TArray<Renderer::FMeshInstanceData> Instances{};
             Instances.reserve(Commands.size());
+            Uint32 BatUploaded{};
 
             for (const Renderer::FMeshDrawCommand& Command : Commands) {
                 const Engine::FParticleMeshInstance* Particle{Command.mParticleInstance};
                 if (Particle != nullptr) {
                     Instances.push_back({{Particle->mWorld, Particle->mWorldInverse}, Particle->mColor});
+                } else if (const Engine::FBatInstance* Bat{Command.mBatInstance}) {
+                    ++BatUploaded;
+                    // 행 번호는 float로 보내며 2^24 미만에서 정확합니다. 셰이더가 정수로 되돌려 Load합니다. 네 번째 값은 타들어 간 정도입니다.
+                    Instances.push_back({{Bat->mWorld, Bat->mWorldInverse}, {1.0f, 1.0f, 1.0f, 1.0f}, {static_cast<float>(Bat->mRowA), static_cast<float>(Bat->mRowB), Bat->mFrac, Bat->mBurn}, {static_cast<float>(Bat->mPrevRowA), static_cast<float>(Bat->mPrevRowB), Bat->mPrevFrac, Bat->mBlend}});
                 } else {
                     Instances.push_back({Command.mPrimitive->mObjectConstants});
                 }
@@ -2121,7 +2369,18 @@ namespace Renderer {
             }
 
             mMeshInstanceBuffer.Bind(mContext.Get(), 4);
+
+            if (BatUploaded > 0) {
+                Renderer::RendererStats::BatUploadBytes.Add(static_cast<double>(BatUploaded) * sizeof(Renderer::FMeshInstanceData));
+            }
         }
+
+        // 카메라를 가리는 메시는 표면 패스에서 화면 격자 무늬로 일부 픽셀을 버립니다(OcclusionFade.hlsli). 값이 바뀔 때만 올립니다
+        constexpr Index_t OcclusionFadeSlot{11};
+        float LastOcclusionFade{-1.0f};
+        const auto OcclusionFadeOf{[](const Renderer::FMeshDrawCommand& Command) {
+            return Command.mParticleInstance != nullptr || Command.mBatInstance != nullptr ? 0.0f : Command.mPrimitive->mProxy->mOcclusionFade;
+        }};
 
         Renderer::FMaterialPipeline* LastPipeline{};
         Asset::UMaterial* LastMaterial{};
@@ -2152,7 +2411,8 @@ namespace Renderer {
 
             if (Command.mPipeline->IsInstanced() && (!TranslucencyPass || Command.mParticleInstance != nullptr)) {
                 while (End < Commands.size() && Commands[End].mPipeline == Command.mPipeline && Commands[End].mMaterial == Command.mMaterial && Commands[End].mMesh == Command.mMesh && Commands[End].mFirstIndex == Command.mFirstIndex && Commands[End].mIndexCount == Command.mIndexCount) {
-                    if ((TranslucencyPass && Commands[End].mParticleInstance == nullptr) || (MarkDecalReceivers && ReceivesDecals(Commands[End]) != Receives)) {
+                    // 같은 메시라도 가림 페이드 값이 다르면 한 인스턴스 드로로 묶지 않습니다
+                    if ((TranslucencyPass && Commands[End].mParticleInstance == nullptr) || (MarkDecalReceivers && ReceivesDecals(Commands[End]) != Receives) || (SurfacePass && OcclusionFadeOf(Commands[End]) != OcclusionFadeOf(Command))) {
                         break;
                     }
 
@@ -2312,6 +2572,16 @@ namespace Renderer {
                 }
             }
 
+            if (SurfacePass && mOcclusionFadeBuffer.IsCreated()) {
+                const float OcclusionFade{OcclusionFadeOf(Command)};
+
+                if (OcclusionFade != LastOcclusionFade) {
+                    mOcclusionFadeBuffer.Update(mContext.Get(), FVector4{OcclusionFade, 0.0f, 0.0f, 0.0f});
+                    mOcclusionFadeBuffer.Bind(mContext.Get(), EShaderStage::Pixel, OcclusionFadeSlot);
+                    LastOcclusionFade = OcclusionFade;
+                }
+            }
+
             if (Command.mPipeline->IsInstanced()) {
                 mContext->DrawIndexedInstanced(Command.mIndexCount, InstanceCount, FirstIndex, 0, static_cast<UINT>(First));
             } else {
@@ -2332,12 +2602,29 @@ namespace Renderer {
                 Renderer::RendererStats::Triangles.Add(static_cast<double>(Command.mIndexCount / 3) * InstanceCount);
             }
 
+            // BAT 드로는 따로 셉니다. 인스턴싱이라 드로 콜은 (메시 섹션 × 캐릭터 종류)만큼이고 인스턴스 수와 무관합니다.
+            if (Command.mBatInstance != nullptr) {
+                if (SurfacePass) {
+                    Renderer::RendererStats::BatDrawCalls.Add();
+                    Renderer::RendererStats::BatInstances.Add(static_cast<double>(InstanceCount));
+                    Renderer::RendererStats::BatTriangles.Add(static_cast<double>(Command.mIndexCount / 3) * InstanceCount);
+                } else {
+                    Renderer::RendererStats::BatShadowDrawCalls.Add();
+                    Renderer::RendererStats::BatShadowInstances.Add(static_cast<double>(InstanceCount));
+                }
+            }
+
             ++DrawCalls;
             First = End;
         }
 
         mMeshInstanceBuffer.Unbind(mContext.Get(), 4);
         mLandscapeLodBuffer.Unbind(mContext.Get(), LodStages, 7);
+
+        if (LastOcclusionFade >= 0.0f) {
+            // 다른 경로의 드로가 지난 값을 읽지 않도록 풉니다. 묶지 않은 슬롯은 0(불투명)으로 읽힙니다
+            mOcclusionFadeBuffer.Unbind(mContext.Get(), EShaderStage::Pixel, OcclusionFadeSlot);
+        }
         if (Brush != nullptr) {
             mLandscapeBrushBuffer.Unbind(mContext.Get(), EShaderStage::Pixel, BrushConstantsSlot);
         }

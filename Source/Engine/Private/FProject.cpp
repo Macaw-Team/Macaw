@@ -6,6 +6,7 @@
 
 #include "Engine/FProject.h"
 #include "Engine/Particles/ParticleAssets.h"
+#include "Engine/GameLogic/EscapeCharacterSettingsAssets.h"
 #include "Engine/UI/WidgetAssets.h"
 #include "Core/FilePath.h"
 #include "Serialization/JsonArchive.h"
@@ -232,6 +233,7 @@ namespace Engine {
 
         Engine::RegisterParticleAssetTypes(*Assets);
 		Engine::RegisterWidgetAssetTypes(*Assets);
+		Engine::RegisterEscapeCharacterSettingsAssetTypes(*Assets);
 
         const std::filesystem::path RelativeScene{Core::FilePath::FromUtf8(StartupScene)};
 

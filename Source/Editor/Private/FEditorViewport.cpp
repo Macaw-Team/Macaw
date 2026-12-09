@@ -14,6 +14,7 @@
 #include "Editor/FAssetDragDrop.h"
 
 #include <imgui.h>
+#include <imgui_internal.h>
 #include <algorithm>
 #include <utility>
 
@@ -167,14 +168,26 @@ namespace Editor {
         SetPlayInputCaptured(false);
     }
 
-    void FEditorViewport::SetPlayInputCaptureHandlers(std::function<bool(const FVector2&, const FVector2&)> Capture, std::function<void()> Release) {
+    void FEditorViewport::SetPlayInputCaptureHandlers(std::function<bool(const FVector2&, const FVector2&, bool)> Capture, std::function<void()> Release) {
         SetPlayInputCaptured(false);
         mCapturePlayInput = std::move(Capture);
         mReleasePlayInput = std::move(Release);
     }
 
+    void FEditorViewport::SetPlayCursorVisible(bool Visible) {
+        mPlayCursorVisible = Visible;
+    }
+
+    const FVector2& FEditorViewport::GetImageOrigin() const {
+        return mImageOrigin;
+    }
+
+    const FVector2& FEditorViewport::GetImageSize() const {
+        return mImageSize;
+    }
+
     void FEditorViewport::SetPlayInputCaptured(bool Captured) {
-        mPlayInputCaptured = Captured && mImageSize.x > 0.0f && mImageSize.y > 0.0f && mCapturePlayInput && mCapturePlayInput(mImageOrigin, mImageSize);
+        mPlayInputCaptured = Captured && mImageSize.x > 0.0f && mImageSize.y > 0.0f && mCapturePlayInput && mCapturePlayInput(mImageOrigin, mImageSize, mPlayCursorVisible);
 
         if (!mPlayInputCaptured && mReleasePlayInput) {
             mReleasePlayInput();
@@ -292,6 +305,13 @@ namespace Editor {
                         SetPlayInputCaptured(false);
                     } else {
                         SetPlayInputCaptured(mPlayInputCaptured);
+                    }
+
+                    // 뷰포트는 자식 창이라 소유자 없는 Escape가 눌리면 ImGui 내비게이션이 포커스를 부모로 옮겨 캡처가 풀린다
+                    // 캡처 중에는 Escape를 뷰포트 소유로 잡아 게임(Shift+Esc 일시정지 등)에 넘긴다
+                    // 소유는 다음 프레임부터 적용되고, Esc 단독의 PIE 정지는 엔진 입력으로 판정하므로 영향이 없다
+                    if (mPlayInputCaptured) {
+                        ImGui::SetKeyOwner(ImGuiKey_Escape, ImGui::GetID("##PlayInputEscape"));
                     }
 
                     return;

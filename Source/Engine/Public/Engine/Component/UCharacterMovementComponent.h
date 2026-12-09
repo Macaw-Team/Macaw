@@ -51,6 +51,12 @@ namespace Engine {
 		float GetAirControl() const;
 		bool SetAirControl(float Control);
 
+		float GetAirSpeedScale() const;
+		bool SetAirSpeedScale(float Scale);
+
+		float GetFallGravityMultiplier() const;
+		bool SetFallGravityMultiplier(float Multiplier);
+
 		float GetWalkableFloorZ() const;
 		bool SetWalkableFloorZ(float FloorZ);
 
@@ -60,11 +66,16 @@ namespace Engine {
 		float GetRotationRateYaw() const;
 		bool SetRotationRateYaw(float RateDegreesPerSecond);
 
+		float GetMaxStepHeight() const;
+		bool SetMaxStepHeight(float Height);
+
 	private:
 		FQuat ComputeNextRotation(const FQuat& CurrentRotation, const FVector& HorizontalVelocity, float DeltaTime) const;
 		void SimulateWalking(float DeltaTime, const FVector& InputVector);
 		void SimulateFalling(float DeltaTime, const FVector& InputVector);
 		void SimulateFlying(float DeltaTime, const FVector& InputVector);
+		// 걷다가 턱(벽처럼 서 있는 면)에 막혔을 때: 올라서기 → 앞으로 → 내려앉기. 걸을 수 있는 바닥에 내려앉으면 true, 아니면 제자리로 되돌리고 false
+		bool TryStepUp(const FVector& HorizontalDelta, const FQuat& Rotation);
 
 	private:
 		UPROPERTY(Edit, Serialize, Category = "Character Movement", Getter = GetMovementMode, Setter = SetMovementMode)
@@ -88,6 +99,14 @@ namespace Engine {
 		UPROPERTY(Edit, Serialize, Category = "Character Movement", Getter = GetAirControl, Setter = SetAirControl)
 		float mAirControl{0.35f};
 
+		// 공중에서 낼 수 있는 최대 수평 속도 = MaxWalkSpeed * 이 값. 1 이면 지상 최대 속도와 같음. 낮추면 점프 거리가 줄어듦
+		UPROPERTY(Edit, Serialize, Category = "Character Movement", Getter = GetAirSpeedScale, Setter = SetAirSpeedScale)
+		float mAirSpeedScale{1.0f};
+
+		// 내려가는 중(위로 오르는 중이 아닐 때)에만 중력에 곱함. 1 이면 상승/하강 대칭. 키우면 하강이 빨라져 점프가 묵직해짐
+		UPROPERTY(Edit, Serialize, Category = "Character Movement", Getter = GetFallGravityMultiplier, Setter = SetFallGravityMultiplier)
+		float mFallGravityMultiplier{1.0f};
+
 		UPROPERTY(Edit, Serialize, Category = "Character Movement", Getter = GetWalkableFloorZ, Setter = SetWalkableFloorZ)
 		float mWalkableFloorZ{0.71f};
 
@@ -96,6 +115,10 @@ namespace Engine {
 
 		UPROPERTY(Edit, Serialize, Category = "Character Movement", Getter = GetRotationRateYaw, Setter = SetRotationRateYaw)
 		float mRotationRateYaw{540.0f};
+
+		// 걷다가 넘어갈 수 있는 턱 높이(m). 메시 이음매·장식 턱에 끼지 않게 함. 0이면 턱 오르기 없음
+		UPROPERTY(Edit, Serialize, Category = "Character Movement", Getter = GetMaxStepHeight, Setter = SetMaxStepHeight)
+		float mMaxStepHeight{0.45f};
 
 		FVector mWalkingFloorNormal{0.0f, 0.0f, 1.0f};
 	};

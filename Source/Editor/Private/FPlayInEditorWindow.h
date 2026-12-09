@@ -70,9 +70,10 @@ namespace Editor {
 
         /**
          * @brief PIE 창의 입력 캡처 상태를 갱신하고 조회합니다.
+         * @param[in] ShowCursor 캡처 중 커서를 보이고 자유롭게 둘지 여부입니다.
          * @return 게임 입력이 캡처되어 있으면 true입니다.
          */
-        bool IsInputCaptured();
+        bool IsInputCaptured(bool ShowCursor = false);
 
         /**
          * @brief 게임의 마우스 캡처를 해제하고 입력 전달 상태를 정리합니다.

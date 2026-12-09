@@ -5,10 +5,13 @@
  */
 
 #include "Editor/FEditorContext.h"
+#include "Asset/FAssetManager.h"
 #include "Core/FilePath.h"
+#include "Core/StatCapture.h"
 #include "Core/Stats.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "Editor/FEditorViewport.h"
+#include "FHumanityReimport.h"
 #include "Engine/ACharacter.h"
 #include "Engine/APawn.h"
 #include "Engine/APlayerController.h"
@@ -16,6 +19,9 @@
 #include "Engine/Component/UCharacterMovementComponent.h"
 #include "Engine/EPrimitiveType.h"
 #include "Engine/Engine.h"
+#include "Engine/Crowd/FCrowdAnimationBaker.h"
+#include "Engine/FCrowdBench.h"
+#include "Engine/FProject.h"
 #include "Engine/ULevel.h"
 #include "Engine/UWorld.h"
 #include "RenderCore/IRendererModule.h"
@@ -236,6 +242,222 @@ namespace Editor {
 			AddLog(Message);
 		}});
 
+        // 군중 렌더링 측정용 더미 액터를 배치합니다. 플레이 중인 월드(PIE)에서만 동작합니다.
+        mConsoleCommands.Register({"crowdbench", "<count> [walk/still/prim/bat] [spacing] [z] | clear | status", {"clear", "status", "walk", "still", "prim", "bat"}, [this](const Editor::FConsoleInvocation& Invocation) {
+            Engine::UWorld* TargetWorld{mEngine != nullptr ? mEngine->GetWorld() : nullptr};
+
+            if (TargetWorld == nullptr) {
+                AddLog("crowdbench: active world is unavailable.");
+
+                return;
+            }
+
+            std::istringstream Input{Core::FString{Invocation.mArguments}};
+            Core::FString First{};
+            Input >> First;
+
+            if (First == "clear") {
+                AddLog("crowdbench: removed " + std::to_string(Engine::FCrowdBench::Clear(*TargetWorld)) + " actors.");
+
+                return;
+            }
+
+            if (First == "status" || First.empty()) {
+                AddLog("crowdbench: " + std::to_string(Engine::FCrowdBench::Count(*TargetWorld)) + " actors. " + MakeUsage(Invocation));
+
+                return;
+            }
+
+            Uint32 Count{};
+            const auto [End, Code]{std::from_chars(First.data(), First.data() + First.size(), Count)};
+
+            if (Code != std::errc{} || End != First.data() + First.size()) {
+                AddLog(MakeUsage(Invocation));
+
+                return;
+            }
+
+            Engine::ECrowdBenchMode Mode{Engine::ECrowdBenchMode::Walk};
+            Core::FString ModeText{};
+            float Spacing{0.7f};
+            float GroundZ{0.0f};
+
+            if (Input >> ModeText && !Engine::FCrowdBench::ParseMode(ModeText, Mode)) {
+                AddLog("crowdbench: mode must be walk, still, prim or bat.");
+
+                return;
+            }
+
+            if (!ModeText.empty() && Input >> Spacing) {
+                Input >> GroundZ;
+            }
+
+            Core::FString Message{};
+            Engine::FCrowdBench::Spawn(*TargetWorld, Count, Mode, Spacing, GroundZ, Message);
+            AddLog(Message);
+        }});
+        // 캐릭터 폴더의 Idle/Walk 클립을 BAT로 굽고 저장·재로드해 검증합니다. 전용 창이 생기기 전의 확인용입니다.
+        mConsoleCommands.Register({"batbake", "<CharacterFolder e.g. SK_AdultMale_Regular_Pants> [outTexturePath]", {}, [this](const Editor::FConsoleInvocation& Invocation) {
+            std::istringstream Input{Core::FString{Invocation.mArguments}};
+            Core::FString Folder{};
+            Core::FString Out{};
+            Input >> Folder >> Out;
+
+            Asset::FAssetManager* Assets{GetProject() != nullptr ? GetProject()->GetAssets() : nullptr};
+
+            if (Assets == nullptr || Folder.empty()) {
+                AddLog("batbake: " + MakeUsage(Invocation));
+
+                return;
+            }
+
+            if (Out.empty()) {
+                Out = "Characters/BAT/BAT_" + Folder + ".masset";
+            }
+
+            const Core::FString Base{"Characters/" + Folder + "/"};
+            Engine::FBatBakeRequest Request{};
+            Request.mMeshPath = Base + Folder + ".masset";
+            Request.mSkeletonPath = Base + Folder + "_Skeleton.masset";
+            Request.mClips.push_back({"Idle", Base + "Animations/" + Folder + "_Anim_Idle.masset", true, 0.0f});
+            Request.mClips.push_back({"Walk", Base + "Animations/" + Folder + "_Anim_Walk.masset", true, 0.0f});
+
+            Engine::FBatBakeResult Result{};
+            Core::FString Error{};
+
+            if (!Engine::FCrowdAnimationBaker::Bake(*Assets, Request, Result, Error)) {
+                AddLog("batbake: bake failed: " + Error);
+
+                return;
+            }
+
+            AddLog("batbake: " + Result.mReport.mLog);
+            AddLog("batbake: orthogonality=" + std::to_string(Result.mReport.mMaxOrthogonalityError) + " halfFrame=" + std::to_string(Result.mReport.mMaxHalfFrameError) + " loopSeam=" + std::to_string(Result.mReport.mMaxLoopSeamError) + " maxFrameStep=" + std::to_string(Result.mReport.mMaxFrameStep) + " rootLockedClips=" + std::to_string(Result.mReport.mRootLockedClips));
+
+            if (!Engine::FCrowdAnimationBaker::Save(*Assets, Out, Request, Result, Error)) {
+                AddLog("batbake: save failed: " + Error);
+
+                return;
+            }
+
+            Engine::FBatBakeRequest LoadedRequest{};
+            Engine::FBatBakeResult Loaded{};
+
+            if (!Engine::FCrowdAnimationBaker::Load(*Assets, Out, LoadedRequest, Loaded, Error)) {
+                AddLog("batbake: reload failed: " + Error);
+
+                return;
+            }
+
+            const bool Same{Loaded.mTexels == Result.mTexels && Loaded.mClips.size() == Result.mClips.size() && Loaded.mWidth == Result.mWidth && Loaded.mHeight == Result.mHeight};
+            AddLog(Core::FString{"batbake: saved '"} + Out + "' and reloaded, texels " + (Same ? "identical." : "DIFFER."));
+        }});
+        // Humanity FBX(군중 10종, VIP 4종, 애니메이션)로 이미 임포트된 에셋을 제자리에서 갱신하고 BAT를 다시 굽습니다. apply를 빼면 검사만 하고 아무것도 쓰지 않습니다.
+        mConsoleCommands.Register({"humanity.reimport", "<FBX folder> [apply]", {"apply"}, [this](const Editor::FConsoleInvocation& Invocation) {
+            Asset::FAssetManager* Assets{GetProject() != nullptr ? GetProject()->GetAssets() : nullptr};
+            Core::FString Arguments{Invocation.mArguments};
+            bool Apply{};
+
+            if (Arguments.size() >= 5 && Arguments.substr(Arguments.size() - 5) == "apply") {
+                Apply = true;
+                Arguments.erase(Arguments.size() - 5);
+            }
+
+            while (!Arguments.empty() && std::isspace(static_cast<unsigned char>(Arguments.back()))) {
+                Arguments.pop_back();
+            }
+
+            if (Assets == nullptr || Arguments.empty()) {
+                AddLog("humanity: " + MakeUsage(Invocation));
+
+                return;
+            }
+
+            Editor::ReimportHumanity(*Assets, Core::FilePath::FromUtf8(Arguments), Apply, [this](const Core::FString& Line) {
+                AddLog(Line);
+            });
+        }});
+        // fps와 군중 통계를 프레임마다 CSV로 저장해 최적화 전후를 비교합니다.
+        mConsoleCommands.Register({"statlog", "start [name] [frames] [warmup] [note...] | cancel | status", {"start", "cancel", "status"}, [this](const Editor::FConsoleInvocation& Invocation) {
+            std::istringstream Input{Core::FString{Invocation.mArguments}};
+            Core::FString Action{};
+            Input >> Action;
+
+            if (Action == "cancel") {
+                AddLog(Core::FStatCapture::Get().Cancel() ? "statlog: canceled." : "statlog: no capture is running.");
+
+                return;
+            }
+
+            if (Action == "status" || Action.empty()) {
+                AddLog("statlog: " + Core::FStatCapture::Get().GetStatus());
+
+                return;
+            }
+
+            if (Action != "start") {
+                AddLog(MakeUsage(Invocation));
+
+                return;
+            }
+
+            Core::FStatCaptureOptions Options{};
+            Core::FString Name{};
+            Uint32 Frames{600};
+            Uint32 Warmup{60};
+
+            if (Input >> Name) {
+                Options.mName = Name;
+            }
+
+            if (!Name.empty() && Input >> Frames) {
+                Input >> Warmup;
+            }
+
+            if (Frames == 0 || Frames > 100000) {
+                AddLog("statlog: frames must be between 1 and 100000.");
+
+                return;
+            }
+
+            Options.mFrameCount = Frames;
+            Options.mWarmupFrames = Warmup;
+
+            Core::FString Rest{};
+            std::getline(Input, Rest);
+            std::replace(Rest.begin(), Rest.end(), '\n', ' ');
+
+            Engine::UWorld* TargetWorld{mEngine != nullptr ? mEngine->GetWorld() : nullptr};
+            Engine::FProject* Project{GetProject()};
+
+            if (Project == nullptr || Project->GetAssets() == nullptr) {
+                AddLog("statlog: project is unavailable.");
+
+                return;
+            }
+
+            Options.mDirectory = Project->GetAssets()->GetContentRoot().parent_path() / "Saved/StatLogs";
+
+            Core::FString Note{"scene=" + GetScenePath().filename().string()};
+
+            if (TargetWorld != nullptr) {
+                const Engine::EWorldType Type{TargetWorld->GetWorldType()};
+                Note += Type == Engine::EWorldType::PIE ? " world=PIE" : Type == Engine::EWorldType::Game ? " world=Game" : " world=Editor";
+                Note += " bench_actors=" + std::to_string(Engine::FCrowdBench::Count(*TargetWorld));
+            }
+
+            Options.mNote = Rest.empty() ? Note : Note + " |" + Rest;
+
+            Core::FString Error{};
+
+            if (!Core::FStatCapture::Get().Start(Options, Error)) {
+                AddLog("statlog: " + Error);
+
+                return;
+            }
+
+            AddLog("statlog: started (" + std::to_string(Warmup) + " warmup + " + std::to_string(Frames) + " frames). Output: " + Options.mDirectory.string());
+        }});
         mConsoleCommands.Register({"Allow Tearing", "[on/off/status]", {"on", "off", "status"}, [this](const Editor::FConsoleInvocation& Invocation) {
             ExecuteAllowTearing(Invocation);
         }});
@@ -481,6 +703,7 @@ namespace Editor {
         RegisterShowFlag("ShowFlag.Fog", &Engine::FEngineShowFlags::mFog);
         RegisterShowFlag("ShowFlag.DepthOfField", &Engine::FEngineShowFlags::mDepthOfField);
         RegisterShowFlag("ShowFlag.FXAA", &Engine::FEngineShowFlags::mFXAA);
+        RegisterShowFlag("ShowFlag.Bloom", &Engine::FEngineShowFlags::mBloom);
         RegisterShowFlag("ShowFlag.Shadows", &Engine::FEngineShowFlags::mShadows);
         RegisterShowFlag("ShowFlag.Sky", &Engine::FEngineShowFlags::mSky);
 

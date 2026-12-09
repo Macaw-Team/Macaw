@@ -38,22 +38,42 @@ namespace Platform {
     public:
         /**
          * @brief 활성 창의 지정 영역에 커서를 제한하고 숨김·상대 입력 캡처를 시작합니다.
+         * @details KeepCursorVisible이 true이면 커서를 숨기거나 가두거나 중앙으로 옮기지 않고 캡처 상태만 유지합니다.
+         *          캡처 중 모드가 바뀌면 기존 캡처를 해제한 뒤 새 모드로 다시 캡처합니다.
          * @param[in] Window 마우스 캡처 또는 메시지 처리 대상 Win32 창입니다.
          * @param[in] Bounds 클라이언트 좌표 기준 대상 사각형입니다.
+         * @param[in] KeepCursorVisible 커서를 보이고 자유롭게 움직이게 둘지 여부입니다.
          * @return Win32 캡처와 원시 입력 등록 및 커서 제한에 성공하면 true입니다.
          */
-        bool Capture(HWND Window, const RECT& Bounds);
+        bool Capture(HWND Window, const RECT& Bounds, bool KeepCursorVisible = false);
 
         /**
          * @brief 원시 입력과 커서 제한·캡처를 해제하고 가능한 경우 이전 커서 상태를 복원합니다.
+         * @return 커서를 숨기고 가둔 캡처를 풀었으면 true입니다(커서가 캡처 전 위치로 옮겨졌을 수 있음).
+         *         Win32 캡처를 다른 코드가 먼저 가져간 뒤(WM_CAPTURECHANGED)에도 객체 상태 기준으로 판단합니다.
          */
-        void Release();
+        bool Release();
 
         /**
          * @brief 객체와 Win32의 마우스 캡처 상태가 모두 유효한지 검사합니다.
          * @return 현재 창이 캡처를 유지하고 있으면 true입니다.
          */
         bool IsCaptured() const;
+
+        /**
+         * @brief Win32 캡처 상태와 무관하게 아직 해제되지 않은 캡처 상태를 보관 중인지 검사합니다.
+         */
+        bool IsHolding() const;
+
+        /**
+         * @brief 다른 코드가 Win32 캡처를 아무 창에도 넘기지 않고 풀었을 때(WM_CAPTURECHANGED) 캡처를 유지할지 정합니다.
+         * @details 에디터의 ImGui 는 좌클릭을 뗄 때마다 ReleaseCapture 를 부릅니다. 이때 캡처를 모두 풀면 커서가 캡처 전 위치로
+         *          순간이동하고, 그 이동이 마우스 이동량으로 들어가 시점이 한 번 휙 돕니다. 그래서 커서를 숨기고 가둔 캡처는
+         *          커서 숨김·제한·원시 입력을 그대로 두고, 다음 Capture 호출에서 Win32 캡처만 다시 가져옵니다.
+         * @param[in] NewOwner 캡처를 새로 가져간 창입니다(WM_CAPTURECHANGED 의 LPARAM). 없으면 nullptr 입니다.
+         * @return 캡처를 유지하기로 했으면 true, 호출한 쪽이 Release 해야 하면 false 입니다.
+         */
+        bool KeepAfterExternalRelease(HWND NewOwner);
 
         /**
          * @brief 캡처 중인 WM_INPUT 상대 마우스 이동을 프레임 입력에 누적합니다.
@@ -92,5 +112,15 @@ namespace Platform {
          * @brief 캡처용 원시 마우스 입력을 등록했는지 나타냅니다.
          */
         bool mRawInputRegistered{};
+
+        /**
+         * @brief 현재 캡처가 커서를 보이고 자유롭게 두는 모드인지 나타냅니다.
+         */
+        bool mShowCursor{};
+
+        /**
+         * @brief 다른 코드가 Win32 캡처를 풀었지만 캡처 상태는 유지 중이어서, 다음 Capture 에서 Win32 캡처를 다시 가져와야 하는지 나타냅니다.
+         */
+        bool mWin32CaptureLost{};
     };
 }

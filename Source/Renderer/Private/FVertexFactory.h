@@ -28,8 +28,9 @@ namespace Renderer {
          * @param[in] DepthShader 깊이 패스 정점 셰이더 경로입니다.
          * @param[in] Instanced 인스턴스별 정점 입력을 사용하면 true입니다.
          * @param[in] Skinned 본과 가중치를 적용하는 정점 처리를 사용하면 true입니다.
+         * @param[in] BatSkinned 본 팔레트 대신 BAT 텍스처와 인스턴스별 행 번호를 쓰면 true입니다.
          */
-        FVertexFactory(const char* SurfaceShader, const char* DepthShader, bool Instanced, bool Skinned);
+        FVertexFactory(const char* SurfaceShader, const char* DepthShader, bool Instanced, bool Skinned, bool BatSkinned = false);
         /** @brief 파생 정점 팩토리 객체를 소멸시킵니다. */
         virtual ~FVertexFactory();
 
@@ -63,6 +64,11 @@ namespace Renderer {
         bool IsSkinned() const;
 
         /**
+         * @brief BAT를 읽어 인스턴스마다 변형하는 경로인지 반환합니다.
+         */
+        bool IsBatSkinned() const;
+
+        /**
          * @brief 씬 프록시에 필요한 정점 단계의 추가 GPU 자원을 준비합니다.
          * @param[in] Device 자원을 생성할 DX11 디바이스입니다.
          * @param[in] Proxy 이 팩토리 유형의 프리미티브 씬 프록시입니다.
@@ -88,5 +94,6 @@ namespace Renderer {
         const char* mDepthShader{}; ///< 깊이 패스가 사용하는 정점 셰이더 경로입니다.
         bool mInstanced{}; ///< 인스턴싱 입력 레이아웃과 드로우 경로의 사용 여부입니다.
         bool mSkinned{}; ///< 가중치와 본 팔레트를 사용하는 스키닝 경로 여부입니다.
+        bool mBatSkinned{}; ///< 본 팔레트 대신 BAT 텍스처와 인스턴스별 행 번호를 쓰는 경로 여부입니다.
     };
 }

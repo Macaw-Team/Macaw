@@ -28,7 +28,9 @@
 #include "Core/Types.h"
 
 #include <d3d11.h>
+#include <chrono>
 #include <span>
+#include <unordered_map>
 #include <wrl/client.h>
 
 namespace Asset {
@@ -62,6 +64,7 @@ namespace Renderer {
     class FTranslucencyMeshPass;
     class FDecalPass;
     class FDeferredLightingPass;
+    class FPlayerOutlinePass;
 
     enum class EMeshPass : Uint8;
 
@@ -435,6 +438,12 @@ namespace Renderer {
         };
 
         Renderer::FMaterialPipeline* GetDepthPipeline(Engine::EVertexFactoryType FactoryType, bool Cloth, bool LandscapeHoles, ELandscapeDebugMode DebugMode, bool TwoSided);
+
+        /**
+         * @brief 파이프라인 캐시 키 문자열을 만들어 찾거나 새로 만듭니다. 호출이 잦은 경로는 GetMaterialPipeline의 프레임 캐시를 거칩니다.
+         */
+        Renderer::FMaterialPipeline* FindOrCreateMaterialPipeline(const Asset::UMaterial& Material, Engine::EViewMode Mode, Engine::EVertexFactoryType FactoryType, bool ReceiveShadows, bool Cloth, bool LandscapeHoles, Core::FString* Error);
+        Renderer::FMaterialPipeline* FindOrCreateDepthPipeline(Engine::EVertexFactoryType FactoryType, bool Cloth, bool LandscapeHoles, ELandscapeDebugMode DebugMode, bool TwoSided);
         Renderer::FMaterialPipeline* GetLandscapeDebugPipeline(ELandscapeDebugMode Mode, bool HasHoles, bool TwoSided);
         Uint32 DrawLandscapeDebugPass(const Renderer::FPassTarget& Target, std::span<const Renderer::FMeshDrawCommand> Commands, ELandscapeDebugMode Mode, const Engine::FLandscapeBrushPreview* Brush = nullptr);
 
@@ -447,6 +456,13 @@ namespace Renderer {
          * @return 제출한 드로 호출 수입니다.
          */
         Uint32 SubmitMeshCommands(ID3D11RasterizerState* Rasterizer, Renderer::EMeshPass Pass, std::span<const Renderer::FMeshDrawCommand> Commands, bool MarkDecalReceivers, const Engine::FLandscapeBrushPreview* Brush = nullptr);
+
+        /**
+         * @brief 불투명 패스 드로 목록 중 외곽선 대상(프록시 mRenderOutline)만 장면 깊이와 상관없이 플레이어 깊이 텍스처에 다시 그립니다.
+         * @details 픽셀 셰이더 없이 깊이만 씁니다. 끝나면 불투명 패스의 타깃과 깊이 상태를 되돌립니다.
+         * @return 제출한 드로 호출 수입니다.
+         */
+        Uint32 DrawOutlineMask(const Renderer::FMeshPassParameters& Parameters, std::span<const Renderer::FMeshDrawCommand> Commands);
         ID3D11BlendState* GetTranslucencyBlendState(const Asset::UMaterial* Material) const;
 
     private:
@@ -503,6 +519,16 @@ namespace Renderer {
         std::unique_ptr<Renderer::FDecalPass> mDecalPass{};
 
         /**
+         * @brief 플레이어 외곽선과 가려진 실루엣 패스의 소유 포인터입니다.
+         */
+        std::unique_ptr<Renderer::FPlayerOutlinePass> mPlayerOutlinePass{};
+
+        /**
+         * @brief 이번 뷰에서 플레이어 깊이를 그렸는지 여부입니다. 그렸을 때만 후처리 뒤에 외곽선을 합성합니다.
+         */
+        bool mOutlineMaskDrawn{};
+
+        /**
          * @brief GBuffer 조명 합성 패스의 소유 포인터입니다.
          */
         std::unique_ptr<Renderer::FDeferredLightingPass> mDeferredLightingPass{};
@@ -529,6 +555,32 @@ namespace Renderer {
          * @brief 셰이더와 양면 정책별 파이프라인 캐시입니다.
          */
         Core::TMap<Core::FString, std::unique_ptr<Renderer::FMaterialPipeline>> mMaterialPipelines{};
+
+        /**
+         * @brief 뷰 렌더링 한 번 동안만 쓰는 파이프라인 조회 캐시의 키입니다. 입력 인자를 그대로 묶어 문자열을 만들지 않고 비교합니다.
+         */
+        struct FPipelineCacheKey {
+            const void* mMaterial{};
+            Uint32 mPacked{};
+
+            bool operator==(const FPipelineCacheKey& Other) const = default;
+        };
+
+        struct FPipelineCacheKeyHash {
+            std::size_t operator()(const FPipelineCacheKey& Key) const {
+                return std::hash<const void*>{}(Key.mMaterial) * 31u + Key.mPacked;
+            }
+        };
+
+        /**
+         * @brief BeginRenderingViewFamily 안에서만 유효한 파이프라인 조회 캐시입니다. 머티리얼·셰이더 변경은 뷰 사이에서 일어나므로 뷰가 끝나면 비웁니다.
+         */
+        std::unordered_map<FPipelineCacheKey, Renderer::FMaterialPipeline*, FPipelineCacheKeyHash> mPipelineCache{};
+
+        /**
+         * @brief 중첩된 뷰 렌더링 깊이이며 0이면 캐시를 쓰지 않습니다.
+         */
+        Uint32 mPipelineCacheDepth{};
 
         /**
          * @brief 코드·패스·인스턴싱·스키닝별 GPU 셰이더 캐시입니다.
@@ -621,6 +673,21 @@ namespace Renderer {
          * @brief 뷰·투영 상수 버퍼입니다.
          */
         RenderCore::TConstantBuffer<FMatrix> mViewBuffer{};
+
+        /**
+         * @brief 머티리얼 그래프 Time 표현식이 읽는 프레임 상수(x = 렌더러 초기화 뒤 흐른 초)입니다.
+         */
+        RenderCore::TConstantBuffer<FVector4> mMaterialGraphFrameBuffer{};
+
+        /**
+         * @brief 카메라를 가리는 메시를 비워 그리는 정도(x)를 픽셀 셰이더 b11에 넘기는 상수 버퍼입니다. OcclusionFade.hlsli와 짝입니다.
+         */
+        RenderCore::TConstantBuffer<FVector4> mOcclusionFadeBuffer{};
+
+        /**
+         * @brief Time 표현식의 기준 시각입니다.
+         */
+        std::chrono::steady_clock::time_point mMaterialGraphStartTime{std::chrono::steady_clock::now()};
 
         struct alignas(16) FLandscapeLodConstants {
             Uint32 mBaseQuads{};

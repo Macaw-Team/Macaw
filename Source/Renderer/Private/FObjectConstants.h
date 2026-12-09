@@ -41,6 +41,16 @@ namespace Renderer {
     public:
         Renderer::FObjectConstants mObject{};
         FVector4 mParticleColor{1.0f, 1.0f, 1.0f, 1.0f};
+
+        /**
+         * @brief BAT 인스턴스의 (앞쪽 행, 뒤쪽 행, 보간 비율, 예약)입니다. BAT가 아닌 인스턴스에서는 쓰지 않습니다.
+         */
+        FVector4 mBat{};
+
+        /**
+         * @brief 클립이 바뀌는 중일 때 이전 클립의 (앞쪽 행, 뒤쪽 행, 보간 비율, 가중치)입니다. 가중치 0이면 크로스페이드를 하지 않습니다.
+         */
+        FVector4 mBatPrev{};
     };
 
     static_assert(sizeof(FMatrix) == 64 && alignof(FMatrix) == 16 && std::is_trivially_copyable_v<FMatrix>);

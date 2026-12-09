@@ -68,6 +68,17 @@ struct FDepthInput {
     float4 mInverse0 : INSTANCE_INVERSE0;
     float4 mInverse1 : INSTANCE_INVERSE1;
     float4 mInverse2 : INSTANCE_INVERSE2;
+#ifdef MacawBatSkinned
+    /**
+     * @brief BAT 인스턴스의 (앞쪽 행, 뒤쪽 행, 보간 비율, 예약)입니다.
+     */
+    float4 mBat : INSTANCE_BAT0;
+
+    /**
+     * @brief 클립이 바뀌는 중일 때 이전 클립의 (앞쪽 행, 뒤쪽 행, 보간 비율, 가중치)입니다.
+     */
+    float4 mBatPrev : INSTANCE_BAT1;
+#endif
 #endif
 };
 
@@ -84,7 +95,11 @@ float4 VertexMain(FDepthInput Input) : SV_POSITION {
 
 #ifdef MacawSkinned
     // 그림자도 현재 포즈의 위치를 사용하여 본체와 실루엣을 일치시킵니다.
+#ifdef MacawBatSkinned
+    SkinVertexBat(Input.mPosition, Normal, Tangent, Input.mBoneIndices, Input.mBoneWeights, Input.mBat, Input.mBatPrev);
+#else
     SkinVertex(Input.mPosition, Normal, Tangent, Input.mBoneIndices, Input.mBoneWeights);
+#endif
 #endif
 #ifdef MacawCloth
     // 천 섹션의 그림자도 본체와 같은 천 모양을 따릅니다.

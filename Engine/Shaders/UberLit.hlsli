@@ -4,6 +4,7 @@
  */
 
 #include "LightingCommon.hlsli"
+#include "OcclusionFade.hlsli"
 
 #if defined(MACAW_LANDSCAPE_SPLAT) && !defined(MACAW_MATERIAL_GRAPH)
 #include "LandscapeSplat.hlsli"
@@ -113,6 +114,9 @@ struct FGBufferOutput {
 };
 
 FGBufferOutput PixelMain(FPixelInput Input, bool IsFrontFace : SV_IsFrontFace) {
+    // 카메라를 가리는 메시면 화면 격자 무늬로 일부 픽셀을 버려 뒤가 비쳐 보이게 함
+    ApplyOcclusionFade(Input.mPosition.xy);
+
     const FSurfaceMaterial Surface = {ReadSurfaceMaterial(Input, IsFrontFace)};
     FGBufferOutput Output = {(FGBufferOutput)0};
     Output.mColor = Surface.mColor;
@@ -142,6 +146,8 @@ FGBufferOutput PixelMain(FPixelInput Input, bool IsFrontFace : SV_IsFrontFace) {
 }
 #else
 float4 PixelMain(FPixelInput Input, bool IsFrontFace : SV_IsFrontFace) : SV_TARGET {
+    ApplyOcclusionFade(Input.mPosition.xy);
+
     const FSurfaceMaterial Surface = {ReadSurfaceMaterial(Input, IsFrontFace)};
 
 #if defined(WORLD_NORMAL)
