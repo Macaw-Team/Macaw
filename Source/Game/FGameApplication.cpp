@@ -12,6 +12,7 @@
 #include "Core/FilePath.h"
 #include "Core/Log/Log.h"
 #include "Core/Stats.h"
+#include "Engine/APlayerController.h"
 #include "Engine/FWorldContext.h"
 #include "Engine/UGameInstance.h"
 #include "Engine/SceneSerializer.h"
@@ -59,6 +60,7 @@ namespace Game {
 
         while (mPlatform.PumpMessages()) {
             if (mPlatform.IsMinimized()) {
+                mPlatform.ReleaseMouseCapture();
                 mPlatform.GetInput().SetGameInputEnabled(false);
                 mTimer.Tick();
                 MsgWaitForMultipleObjects(0, nullptr, false, 16, QS_ALLINPUT);
@@ -78,6 +80,21 @@ namespace Game {
             mPlatform.GetInput().SetGameInputEnabled(true);
 
 			Engine::UWorld* InputWorld{mEngine.GetWorld()};
+
+            // 인게임은 커서를 숨기고 창 안에 가둬 상대 입력으로 시점을 돌리고(화면 끝에서 멈추지 않음),
+            // UI 화면(커서 표시 또는 UI 입력 모드)에서는 커서를 그대로 보여 마우스로 클릭하게 한다
+            {
+                const Engine::APlayerController* Controller{InputWorld != nullptr ? InputWorld->GetFirstPlayerController() : nullptr};
+
+                if (Controller == nullptr) {
+                    mPlatform.ReleaseMouseCapture();
+                } else {
+                    const bool ShowCursor{Controller->ShouldShowMouseCursor() || Controller->GetInputMode() != Engine::EPlayerInputMode::GameOnly};
+                    const RECT Bounds{0, 0, static_cast<LONG>(mPlatform.GetWidth()), static_cast<LONG>(mPlatform.GetHeight())};
+
+                    mPlatform.CaptureMouse(Bounds, ShowCursor);
+                }
+            }
 
             // 일시정지 중에도 입력을 넘겨 일시정지 메뉴 등이 받을 수 있게 한다
             if (InputWorld != nullptr && (InputWorld->GetPlayState() == Engine::EWorldPlayState::Playing || InputWorld->GetPlayState() == Engine::EWorldPlayState::Paused)) {
